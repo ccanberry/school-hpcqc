@@ -1,0 +1,70 @@
+# Python bytecode and cache
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+coverage/
+htmlcov/
+
+# Build and packaging artifacts
+build/
+dist/
+wheels/
+site/
+*.egg
+*.egg-info/
+pip-wheel-metadata/
+
+# Virtual environments and local Python config
+.venv/
+venv/
+env/
+ENV/
+.python-version
+
+# Jupyter and notebook checkpoints
+.ipynb_checkpoints/
+
+# Results, logs, and generated data
+results/
+logs/
+*.log
+
+# Native/compiled and GPU artifacts
+*.so
+*.dylib
+*.dll
+*.pyd
+*.o
+*.obj
+*.a
+*.lib
+*.out
+*.exe
+
+# IDE/editor files
+.idea/
+.vscode/
+.vs/
+*.swp
+*.swo
+*~
+
+# OS files
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Package/tool caches
+.cache/
+.tox/
+.nox/
+uv_cache/
+
+# User planning artifacts
+*_commit_plan.txt
+hpcqc_commit_plan.txt

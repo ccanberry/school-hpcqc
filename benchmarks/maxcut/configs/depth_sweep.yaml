@@ -1,0 +1,35 @@
+# benchmarks/maxcut/configs/depth_sweep.yaml
+experiment:
+  name: "maxcut_depth_sweep"
+  epochs: 150
+  num_runs: 1
+
+problem:
+  name: "maxcut"
+  num_nodes: 5
+  edge_probability: 0.6
+  min_weight: 1
+  max_weight: 10
+  seed: 789
+
+qaoa:
+  depths: [1, 2, 3, 4]
+  mixers: ["standard"]
+  initial_params: ["random"]
+  warm_start: 
+    method: "greedy"  # or "random", "spectral"
+    num_trials: 10    # for random/greedy methods
+
+optimizers:
+  - name: "adam"
+    learning_rate: 0.01
+
+gradient_method: "adjoint"
+
+acceleration:
+  use_jax: true
+  use_optax: true
+
+output:
+  log_dir: "../../hpcqc/results/maxcut/depth_sweep"
+  plot_dir: "../../hpcqc/results/maxcut/plots/depth_sweep"

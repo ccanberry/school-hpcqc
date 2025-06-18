@@ -1,0 +1,30 @@
+# benchmarks/tsp/configs/tsp_init_sweep.yaml
+experiment:
+  name: "tsp_init_sweep"
+  epochs: 100
+
+problem:
+  name: "tsp"
+  num_cities: 5
+  seed: 42
+  penalty_weight: 100
+
+qaoa:
+  depths: [2]
+  mixers: ["constrained_xy"]
+  initial_params: ["random", "uniform", "warm_start"]   # ← sweep init
+  warm_start: [0, 1, 2, 3, 4]   # ← warm start params
+
+optimizers:
+  - name: "adam"
+    learning_rate: 0.05
+
+gradient_method: "parameter_shift"
+
+acceleration:
+  use_jax: true
+  use_optax: true
+
+output:
+  log_dir: "../../hpcqc/results/tsp/tsp_init_sweep"
+  plot_dir: "../../hpcqc/results/tsp/plots/tsp_init_sweep"

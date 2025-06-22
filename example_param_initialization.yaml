@@ -1,0 +1,61 @@
+# Example configuration showing QAOA parameter initialization options
+
+# Option 1: Conventional initialization (default)
+qaoa:
+  depths: [2]
+  mixers: ["standard"]
+  initial_params: ["uniform"]
+  param_initialization: "conventional"  # Uses 0.1 for all gamma and beta values
+
+# Option 2: Random initialization
+qaoa:
+  depths: [2]
+  mixers: ["standard"]
+  initial_params: ["uniform"]
+  param_initialization: "random"  # Random values between 0 and 2π
+
+# Option 3: Heuristic initialization with specific values
+qaoa:
+  depths: [2]
+  mixers: ["standard"]
+  initial_params: ["uniform"]
+  param_initialization: "heuristic"
+  param_values:
+    gamma: [0.5, 1.0]  # Must have length equal to depth (p=2)
+    beta: [0.3, 0.7]   # Must have length equal to depth (p=2)
+
+# Full example config with heuristic initialization
+experiment:
+  name: "maxcut_heuristic_params"
+  epochs: 50
+  num_runs: 3
+
+problem:
+  name: "maxcut"
+  num_nodes: 8
+  edge_probability: 0.6
+  seed: 42
+
+qaoa:
+  depths: [3]
+  mixers: ["standard"]
+  initial_params: ["uniform"]
+  param_initialization: "heuristic"
+  param_values:
+    gamma: [0.2, 0.8, 1.5]  # Custom gamma values for 3-layer QAOA
+    beta: [0.1, 0.4, 0.9]   # Custom beta values for 3-layer QAOA
+
+optimizers:
+  - name: "adam"
+    learning_rate: 0.05
+
+gradient_method: "adjoint"
+device: "auto"
+
+acceleration:
+  use_jax: true
+  use_optax: true
+
+output:
+  log_dir: "../../hpcqc/results/maxcut/heuristic_params"
+  plot_dir: "../../hpcqc/results/maxcut/plots/heuristic_params"

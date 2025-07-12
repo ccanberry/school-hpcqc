@@ -1,0 +1,39 @@
+# benchmarks/maxcut/configs/optimizer_sweep.yaml
+experiment:
+  name: "maxcut_optimizer_sweep"
+  epochs: 100
+  num_runs: 2
+
+problem:
+  name: "maxcut"
+  num_nodes: 4
+  edge_probability: 0.5
+  min_weight: 1
+  max_weight: 10
+  seed: 42
+
+qaoa:
+  depths: [1, 2]
+  mixers: ["standard"]
+  initial_params: ["random", "uniform"]
+  warm_start: 
+    method: "greedy"  # or "random", "spectral"
+    num_trials: 10    # for random/greedy methods
+
+optimizers:
+  - name: "adam"
+    learning_rate: 0.01
+  - name: "sgd"
+    learning_rate: 0.1
+  - name: "spsa"
+    learning_rate: 0.1
+
+gradient_method: "parameter_shift"
+
+acceleration:
+  use_jax: true
+  use_optax: true
+
+output:
+  log_dir: "../../hpcqc/results/maxcut/optimizer_sweep"
+  plot_dir: "../../hpcqc/results/maxcut/plots/optimizer_sweep"

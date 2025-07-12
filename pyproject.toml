@@ -1,0 +1,26 @@
+[project]
+name = "hpcqc"
+version = "0.1.0"
+description = "hpcqc benchmark suite"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "custatevec-cu12>=1.9.0",
+    "jax[cuda11-pip,cuda12]<=0.4.28",
+    "jaxlib<=0.4.28",
+    "jaxopt>=0.8.5",
+    "matplotlib>=3.10.3",
+    "networkx>=3.4.2",
+    "numpy>=2.2.6",
+    "optax>=0.2.5",
+    "pennylane>=0.41.1",
+    "pennylane-lightning-gpu>=0.41.1",
+    "pyyaml>=6.0.2",
+]
+
+[dependency-groups]
+dev = [
+    "black>=25.1.0",
+    "flake8>=7.3.0",
+    "pytest>=8.4.1",
+]

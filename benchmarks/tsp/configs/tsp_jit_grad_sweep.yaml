@@ -1,0 +1,29 @@
+experiment:
+  name: "tsp_jit_grad_sweep"
+  epochs: 50
+  save_results: true
+
+problem:
+  name: "tsp"
+  num_cities: 5
+  seed: 42
+  penalty_weight: 100
+
+qaoa:
+  depths: [2]
+  mixers: ["standard"]
+  initial_params: ["random"]
+
+optimizers:
+  - name: "adam"
+    learning_rate: 0.1
+
+gradient_method: ["parameter_shift", "finite_diff", "adjoint"]
+
+acceleration:
+  use_optax: [false, true]
+  use_jax: [false, true]
+
+output:
+  log_dir: "../../hpcqc/results/tsp/tsp_jit_grad_sweep"
+  plot_dir: "../../hpcqc/results/tsp/plots/tsp_jit_grad_sweep"

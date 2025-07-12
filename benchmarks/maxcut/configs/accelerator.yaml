@@ -1,0 +1,44 @@
+# benchmarks/maxcut/configs/default.yaml
+experiment:
+  name: "maxcut_default"
+  epochs: 50
+  num_runs: 1
+
+problem:
+  name: "maxcut"
+  num_nodes: 20
+  edge_probability: 0.6
+  min_weight: 1
+  max_weight: 10
+  seed: 57
+
+qaoa:
+  depths: [1, 2, 5]
+  mixers: ["standard"] # Options: "standard"
+  initial_params: ["uniform", "warm_start"] # Options: "random", "uniform", "warm_start"
+  greedy_num_trials: 1
+  param_initialization: ["heuristic"] # Options: "random", "heuristic"
+  param_values:
+    gamma: 0.01 
+    beta: 0.01   
+
+optimizers:
+  - name: "adam"
+    learning_rate: 0.01
+  - name: "sgd"
+    learning_rate: 0.1
+  - name: "spsa"
+    learning_rate: 0.1
+
+gradient_method: ["parameter_shift", "adjoint"]
+
+# Device configuration for fair speed comparison
+device: "auto"  # options: "auto", "lightning.gpu", "lightning.qubit", "default.qubit"
+
+acceleration:
+  use_jax: false  # Enable JAX for acceleration
+  use_optax: false  # Enable Optax for optimization
+
+output:
+  log_dir: "../../hpcqc/results/maxcut/default"
+  plot_dir: "../../hpcqc/results/maxcut/default/plots/"

@@ -1,0 +1,81 @@
+[
+  {
+    "experiment_id": "exp001_d2_mconstrained_xy_iuniform_oadam_p100_gadjoint_piheuristic",
+    "run_id": 1,
+    "problem": "tsp",
+    "n_cities": 4,
+    "depth": 2,
+    "mixer": "constrained_xy",
+    "init": "uniform",
+    "optimizer": "adam",
+    "learning_rate": 0.01,
+    "gradient_method": "adjoint",
+    "param_init_method": "heuristic",
+    "device": "auto",
+    "use_jax": true,
+    "use_optax": true,
+    "penalty": 100,
+    "epochs": 10,
+    "param_init_values": {
+      "gamma": 0.01,
+      "beta": 0.01
+    },
+    "optimal_cost": 10.602828216869828,
+    "optimal_tour": [
+      0,
+      2,
+      3,
+      1
+    ],
+    "final_energy": 1572.829,
+    "final_epoch_cost": 1648.08,
+    "best_cost": 1572.829,
+    "best_epoch": 9,
+    "runtime_s": 39.436,
+    "convergence_epoch": 0,
+    "cost_history": [
+      1649.222,
+      1677.066,
+      1627.937,
+      1642.59,
+      1588.901,
+      1671.071,
+      1613.414,
+      1682.817,
+      1572.829,
+      1648.08
+    ],
+    "epoch_times": [
+      7.177,
+      2.59,
+      2.365,
+      2.301,
+      2.444,
+      2.268,
+      2.312,
+      2.361,
+      2.49,
+      2.572
+    ],
+    "best_params": [
+      [
+        0.087,
+        0.084
+      ],
+      [
+        0.0,
+        0.033
+      ]
+    ],
+    "best_bitstring": "1101001001010101",
+    "best_tour": [
+      0,
+      3,
+      1,
+      3
+    ],
+    "tour_cost": 14.028,
+    "quantum_states": [],
+    "plot": "/home/kronos/hpcqc/results/tsp/default/plots/tsp_p2_constrained_xy_adam_uniform_A100_run1.png"
+  }
+]

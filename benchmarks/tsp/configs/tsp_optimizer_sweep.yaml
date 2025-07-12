@@ -1,0 +1,33 @@
+experiment:
+  name: "tsp_optimizer_sweep"
+  epochs: 100
+  save_results: true
+
+problem:
+  name: "tsp"
+  num_cities: 5
+  seed: 42
+  penalty_weight: 100
+
+qaoa:
+  depths: [3]
+  mixers: ["standard"]
+  initial_params: ["random"]
+
+optimizers:
+  - name: "adam"
+    learning_rate: 0.1
+  - name: "sgd"
+    learning_rate: 0.05
+  - name: "spsa"
+    learning_rate: 0.2
+
+gradient_method: "parameter_shift"
+
+acceleration:
+  use_jax: true
+  use_optax: true
+
+output:
+  log_dir: "../../hpcqc/results/tsp/tsp_optimizer_sweep"
+  plot_dir: "../../hpcqc/results/tsp/plots/tsp_optimizer_sweep"

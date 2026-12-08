@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>hpcqc lab</title>
+<link rel="stylesheet" href="/static/style.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%232a6fdb'/%3E%3Cpath d='M6 16 L10 9 L14 13 L18 7' stroke='white' stroke-width='2' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <svg viewBox="0 0 24 24"><rect width="24" height="24" rx="6" fill="var(--accent)"/><path d="M6 16 L10 9 L14 13 L18 7" stroke="#fff" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    hpcqc <small>lab</small>
+  </div>
+  <nav class="tabs">
+    <button data-view="configure" class="active">Configure</button>
+    <button data-view="live">Live <span class="dot hidden" id="live-dot"></span></button>
+    <button data-view="results">Results</button>
+  </nav>
+  <div class="spacer"></div>
+  <div class="meters" id="meters" title="machine load: click for details">
+    <div class="meter"><span class="lbl">CPU</span><div class="bar"><i id="m-cpu"></i></div><span class="val" id="m-cpu-v">–</span></div>
+    <div class="meter"><span class="lbl">RAM</span><div class="bar"><i id="m-ram"></i></div><span class="val" id="m-ram-v">–</span></div>
+    <div class="meter"><span class="lbl">GPU</span><div class="bar"><i id="m-gpu"></i></div><span class="val" id="m-gpu-v">–</span></div>
+    <div class="meter"><span class="lbl">VRAM</span><div class="bar"><i id="m-vram"></i></div><span class="val" id="m-vram-v">–</span></div>
+  </div>
+  <button class="icon-btn" id="theme" title="light / dark">
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+  </button>
+</header>
+
+<main>
+<!-- ============================================================== CONFIGURE -->
+<section class="view active" id="view-configure">
+  <div class="grid-config">
+    <!-- problems -->
+    <div class="card">
+      <div class="hd"><span class="step-n">1</span><h2>Problems</h2><span class="sub" id="p-count"></span></div>
+      <div class="bd">
+        <div class="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input class="input" id="p-search" placeholder="Search presets (maxcut, tsp, h4, …)"></div>
+        <div id="p-presets"></div>
+        <div class="row" style="margin-top:12px">
+          <select class="input" id="p-type" style="flex:1"></select>
+          <button class="btn sm" id="p-add-custom">+ custom</button>
+        </div>
+        <div class="group-title">Selected</div>
+        <div id="p-selected"></div>
+      </div>
+    </div>
+
+    <!-- methods -->
+    <div class="card">
+      <div class="hd"><span class="step-n">2</span><h2>Methods</h2><span class="sub" id="m-count"></span></div>
+      <div class="bd">
+        <div class="row">
+          <div class="search" style="flex:1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input class="input" id="m-search" placeholder="Search methods, papers, rules…"></div>
+          <label class="switch" title="hide methods that do not run on the selected problems"><input type="checkbox" id="m-compat-only" checked><i></i>fits</label>
+        </div>
+        <div class="chips" id="m-fams" style="margin-top:8px"></div>
+        <div class="mlist" id="m-list"></div>
+        <div class="group-title">Selected <span class="faint" style="text-transform:none;letter-spacing:0;font-weight:500">— edit any parameter; a list such as <code>[city, pos]</code> sweeps it</span></div>
+        <div id="m-selected"></div>
+      </div>
+    </div>
+
+    <!-- run -->
+    <div class="stack">
+      <div class="card">
+        <div class="hd"><span class="step-n">3</span><h2>Run settings</h2></div>
+        <div class="bd">
+          <div class="form-grid">
+            <div class="field"><label>Experiment name</label><input class="input" id="c-name" value="lab"></div>
+            <div class="field"><label>Seed policy</label><select class="input" id="c-seeds"></select></div>
+            <div class="field"><label>Optimizer</label><select class="input" id="c-opt"></select></div>
+            <div class="field"><label>Optimizer options</label><input class="input mono" id="c-opt-args" placeholder="gtol: 1e-5, maxiter: 500"></div>
+            <div class="field"><label>Device</label><div class="seg" id="c-device"><button data-v="auto" class="on">auto</button><button data-v="cpu">cpu</button><button data-v="gpu">gpu</button></div></div>
+            <div class="field"><label>Parallel runs</label><input class="input" type="number" id="c-jobs" min="1" max="64" value="1"></div>
+            <div class="field"><label>Budget B (units)</label><input class="input" id="c-budget" placeholder="none: log only"></div>
+            <div class="field"><label>Time limit per run (s)</label><input class="input" id="c-wall" placeholder="none"></div>
+            <div class="field full">
+              <label>Diagnostics</label>
+              <div class="row wrap" style="gap:14px">
+                <label class="switch"><input type="checkbox" id="c-dla" checked><i></i>exact DLA</label>
+                <label class="switch"><input type="checkbox" id="c-dla-worker"><i></i>DLA in worker</label>
+                <span class="row"><span class="hint">cap</span><input class="input" id="c-dla-cap" style="width:64px;min-height:26px;padding:2px 6px" value="30"><span class="hint">s</span></span>
+                <label class="switch"><input type="checkbox" id="c-rank" checked><i></i>metric rank</label>
+              </div>
+            </div>
+            <div class="field full">
+              <label>Run options</label>
+              <div class="row wrap" style="gap:14px">
+                <label class="switch" title="start runs even if the estimate is above the time limit"><input type="checkbox" id="c-force"><i></i>ignore time estimate</label>
+                <label class="switch" title="skip runs whose JSON already exists"><input type="checkbox" id="c-resume"><i></i>resume</label>
+              </div>
+            </div>
+          </div>
+          <div class="row" style="margin-top:14px">
+            <button class="btn" id="btn-validate">Validate</button>
+            <button class="btn primary" id="btn-run" style="flex:1">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="M6 4l14 8-14 8z"/></svg> Run experiment
+            </button>
+          </div>
+          <div id="v-out" style="margin-top:12px"></div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="hd">
+          <h2>Config</h2><span class="sub" id="y-mode">generated from the form</span><div class="spacer"></div>
+          <select class="input" id="y-load" style="width:auto;min-height:28px;padding:2px 6px;font-size:12px"><option value="">load a config…</option></select>
+          <button class="btn sm ghost" id="y-edit">edit YAML</button>
+        </div>
+        <div class="bd">
+          <pre class="yaml" id="y-preview"></pre>
+          <textarea class="input yaml hidden" id="y-text" spellcheck="false"></textarea>
+          <div class="hint" style="margin-top:6px" id="y-hint">The same file runs from a terminal: <code>hpcqc run configs/gui/&lt;name&gt;.yaml</code></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================== LIVE -->
+<section class="view" id="view-live">
+  <div class="live-top">
+    <select class="input" id="l-dir" style="width:auto;min-width:300px"></select>
+    <span id="l-job"></span>
+    <div class="spacer"></div>
+    <span class="lbl-sm">Problem</span>
+    <select class="input" id="l-prob" style="width:auto"></select>
+    <span class="lbl-sm">Quality</span>
+    <select class="input" id="l-metric" style="width:auto"></select>
+    <span class="lbl-sm">Colour by</span>
+    <div class="seg" id="l-colorby"><button data-v="group" class="on">method</button><button data-v="run">run</button></div>
+  </div>
+  <div class="live-grid">
+    <div class="card">
+      <div class="hd"><h2>Runs</h2><span class="sub" id="l-runcount"></span></div>
+      <div class="runs" id="l-runs"></div>
+    </div>
+    <div>
+      <div class="kpis" id="l-kpis"></div>
+      <div class="charts" id="l-charts"></div>
+    </div>
+    <div class="side-r">
+      <div class="card inspector">
+        <div class="hd"><h2>Step inspector</h2><span class="sub" id="i-title"></span><div class="spacer"></div><label class="switch" title="follow the newest step"><input type="checkbox" id="i-follow" checked><i></i>follow</label></div>
+        <div class="bd" id="i-body"><div class="empty">Select a run.</div></div>
+      </div>
+      <div class="card">
+        <div class="hd"><h2>What the method is doing</h2><span class="sub">teaching narration</span></div>
+        <div class="bd"><div class="teach" id="t-body"><div class="empty">The method explains every step here.</div></div></div>
+      </div>
+      <div class="card">
+        <div class="hd"><h2>Circuit</h2><span class="sub" id="c-sub"></span></div>
+        <div class="bd"><div class="circuit" id="c-body"></div></div>
+      </div>
+      <div class="card" id="machine-card">
+        <div class="hd"><h2>Machine</h2><span class="sub" id="mc-sub"></span></div>
+        <div class="bd stack">
+          <div class="chart" style="height:130px" id="mc-chart"></div>
+          <div class="cores" id="mc-cores"></div>
+          <div class="gpu-stats" id="mc-gpu"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================== RESULTS -->
+<section class="view" id="view-results">
+  <div class="results-grid">
+    <div class="card">
+      <div class="hd"><h2>Result folders</h2><span class="sub" id="r-sel"></span></div>
+      <div class="bd">
+        <div class="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input class="input" id="r-search" placeholder="Filter folders"></div>
+        <div class="dirlist" id="r-dirs"></div>
+      </div>
+    </div>
+    <div class="stack">
+      <div class="card">
+        <div class="hd">
+          <h2>Compare</h2><span class="sub">medians over seeds; [q25, q75] for quality</span><div class="spacer"></div>
+          <span class="lbl-sm">group by</span><div class="chips" id="r-by"></div>
+          <input class="input mono" id="r-where" placeholder="filter: method=adapt_qaoa" style="width:220px;min-height:28px">
+          <button class="btn sm primary" id="r-go">Compare</button>
+          <button class="btn sm" id="r-figs">Make figures</button>
+          <button class="btn sm ghost" id="r-open-live">Open in Live</button>
+        </div>
+        <div class="bd"><div class="tbl-wrap" id="r-cmp"><div class="empty">Tick result folders on the left, then Compare.</div></div></div>
+      </div>
+      <div class="card">
+        <div class="hd"><h2>Runs</h2><span class="sub" id="r-n"></span></div>
+        <div class="bd"><div class="tbl-wrap" id="r-runs"></div></div>
+      </div>
+      <div class="card">
+        <div class="hd"><h2>Figures</h2><span class="sub">the standard dashboards (<code>hpcqc figures</code>)</span></div>
+        <div class="bd"><div class="figs" id="r-figures"><div class="empty">No figures yet.</div></div></div>
+      </div>
+    </div>
+  </div>
+</section>
+</main>
+
+<div class="drawer-bg hidden" id="drawer-bg"></div>
+<aside class="drawer hidden" id="drawer">
+  <div class="hd"><h3 id="drawer-title"></h3><div class="spacer"></div><button class="icon-btn" id="drawer-close">✕</button></div>
+  <div class="bd" id="drawer-body"></div>
+</aside>
+
+<script src="/static/charts.js"></script>
+<script src="/static/app.js"></script>
+</body>
+</html>

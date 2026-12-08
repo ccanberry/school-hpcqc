@@ -1,6 +1,6 @@
-# STATUS (branch `thesis`)
+# STATUS (branch `refactor`, from `thesis` 7e1f859)
 
-Last update: 2026-12-07. Kept up to date during the plan stages (plan Section 1, rule 6).
+Last update: 2026-12-08 (repository refactor). Kept up to date during the plan stages (plan Section 1, rule 6).
 
 ## Decisions taken while implementing
 
@@ -40,7 +40,7 @@ Last update: 2026-12-07. Kept up to date during the plan stages (plan Section 1,
 - Gradient variance (spec 8.3, `diagnostics/gradvar.py`): the city/pos normalised variance ratio is 1.7–2.9 at
   4 and 5 cities (d = 4, 16), consistent with the pilot (≈ 2, range 1.2–2.6).
 
-## Findings so far (details in reports/d1_dla_before_after.md and reports/feasibility.md)
+## Findings so far (details in reports/generated/d1_dla_before_after.md and reports/generated/feasibility.md)
 
 - **D1, float closure is wrong with generic weights.** Weighted MaxCut-6 ADAPT-QAOA: {H_C, Z2Y3} gives a legacy
   dim of 14, but the exact dim is 13.
@@ -89,7 +89,7 @@ zero-gradient operator; it now stops ("stalled").
 ## Since the last update (2026-12-07 evening)
 
 - **Thesis log:** `reports/FINDINGS.md` holds the design decisions, measurements and decision log (with
-  reproduction commands); `scripts/bench/` + `reports/bench/` hold the benchmark scripts and their raw outputs.
+  reproduction commands); `scripts/bench/` + `reports/generated/bench/` hold the benchmark scripts and their raw outputs.
 - **GPU statevector engine:** `backend.device: cpu | gpu | auto`, using CuPy. Test N12 checks GPU = CPU. `auto`
   switches from 2^15.
 - **DLA:**
@@ -111,19 +111,19 @@ zero-gradient operator; it now stops ("stalled").
 
 ## 2026-12-08 night
 
-- **P3 done** (54 runs; `reports/probe_p3.json`); the feasibility report shows pooled and within-size correlations.
+- **P3 done** (54 runs; `reports/generated/probe_p3.json`); the feasibility report shows pooled and within-size correlations.
 - **Conditional-GQE runs end to end** with both published checkpoints (`checkpoint: general | finetuned`); both
   solve maxcut6 exactly with 2000 samples in about 90 s on the GPU.
 - **Wall study (author's request):** `scripts/bench/walls.py` grows the size per method with a 15-min CPU / 10-min GPU cap per run
   (lanes maxcut, molecule, tsp, search) and `scripts/bench/walls_report.py` fits time vs size, time per round and
-  memory per amplitude, and extrapolates to the laptop's and an A100's limits → `reports/walls.md`,
-  `reports/walls/*.png|pdf`. Runner support: `budget.max_wall_s` (stop_reason `time_limit`) and
+  memory per amplitude, and extrapolates to the laptop's and an A100's limits → `reports/generated/walls.md`,
+  `reports/generated/walls/*.png|pdf`. Runner support: `budget.max_wall_s` (stop_reason `time_limit`) and
   `output.partial` (`<run>.json.partial` after each step).
 - New molecules for the ladder: H6 (12 qubits), BeH2 (14), H8 (16); molecule run ids include the molecule name.
 
 ## 2026-12-08 morning
 
-- **Wall study done** (02:47–06:50, 179 runs; FINDINGS Section 4.1, `reports/walls.md`, feasibility Section 6b).
+- **Wall study done** (02:47–06:50, 179 runs; FINDINGS Section 4.1, `reports/generated/walls.md`, feasibility Section 6b).
   - The laptop reaches MaxCut 18 q (ADAPT-QAOA family ≤ 2 min, target in ≈ 10 s), H8 16 q (only FQA meets
     chemical accuracy in 10 min), feasible TSP 8–9 cities.
   - Most walls are set by the ADAPT stop rule (runs go on long after the target), not by the size.
@@ -152,7 +152,7 @@ zero-gradient operator; it now stops ("stalled").
   - VAns blocks (now ported from qvans);
   - AHWO start state;
   - 10–35 s start-up spent importing PennyLane.
-- New tests: `tests/test_demo.py`, `test_nova_angle.py`, `test_export_plot.py`.
+- New tests: `tests/integration/test_demo.py`, `test_nova_angle.py`, `test_export_plot.py`.
 - The wall-study NoVa molecule row is invalid and needs a rerun. H4/H6 can run on the CPU; H8 needs the GPU.
 - **GPU hung since about 07:05** (`cudaErrorUnknown` in two P1 runs; a one-line CuPy test does not return in
   60 s). The 5 remaining 16-qubit one-hot TSP-5 P1 runs are stuck, use one core each, and hold 7.6 GB of GPU
@@ -162,7 +162,7 @@ zero-gradient operator; it now stops ("stalled").
 
 - `hpcqc estimate`: time and memory on the laptop and the A100, with and without the DLA, from the measured wall
   study.
-  - Tables: `reports/estimates.md` and `reports/estimates_dla.md`.
+  - Tables: `reports/generated/estimates.md` and `reports/generated/estimates_dla.md`.
   - `demo` / `learn` / `run` refuse runs over `--max-time` or over the memory unless `--force`; `run --dry-run`
     lists the estimates.
 - `hpcqc figures`: the metric dashboard from any set of runs (directories or CSVs), median and band over seeds.
@@ -172,23 +172,64 @@ zero-gradient operator; it now stops ("stalled").
 - Tests: `test_estimate.py` added; `test_export_plot.py` now also covers the dashboard and the CNOT column.
 - The demos run before midday have no CNOT column: rerun them with `hpcqc demo --all` once the GPU is reset.
 
-## Not done yet
+## 2026-12-08 afternoon: repository refactor (branch `refactor`, not committed yet; FINDINGS 1.6, P42–P44)
+
+- **Layout.**
+  - The package lives in `src/hpcqc/`, in layers: `core`, `sim`, `dla`, `problems`, `diagnostics`, `methods`,
+    `analysis`, `experiments`, `cli`.
+  - `tests/unit/test_architecture.py` keeps imports pointing downward.
+  - Tests are split into `tests/unit/` and `tests/integration/`.
+  - Machine-written reports moved to `reports/generated/`.
+- **One catalogue.** Every method is one entry in `src/hpcqc/methods/catalog.py`.
+- **Commands.**
+  - `explain` shows the rule from the docstrings of the rules the method uses.
+  - `try` (alias `learn`) uses the same runner as `run`.
+  - `new` writes a commented starting config.
+  - `validate` reports every error with suggestions.
+  - `run --set` overrides config keys.
+  - `results` and `compare` turn the run JSONs into tables.
+- **Teaching mode.** `-vv` prints an intro and a plain-words narration after every step, and `-vvv` the raw
+  records.
+- **Tooling:** ruff, Makefile, pre-commit, GitHub Actions CI, the `dev` extra.
+- **Docs:** README (entry point), and `docs/` workflow, configs, metrics, methods, architecture, dla.
+- **Regression check:** 20 demos bit-identical before and after (`scripts/bench/refactor_regression.py`).
+- **Fixed on the way:** test T5 scanned nothing after the move; it is now guarded.
+
+## 2026-12-08 evening: browser GUI (`hpcqc gui`, branch `refactor`, not committed; FINDINGS P45, docs/gui.md)
+
+- **Configure.** Choose problems and methods from the catalogue, with compatibility filtering. Edit any
+  parameter; lists sweep. The live YAML preview can also be edited. Validate gives the same errors and estimates
+  as the CLI. Run writes `configs/gui/<name>.yaml` and starts `hpcqc run`.
+- **Live.**
+  - Shows any result folder: runs from the page, from a terminal, or old JSONs, which are replayed.
+  - Charts: quality per step and against budget, energy, dim g (lower bounds marked), metric rank against
+    parameters, CNOTs.
+  - A step inspector (candidate scores), the teaching narration, the circuit, and Stop / log.
+- **Machine.** CPU per core, RAM, GPU utilisation, VRAM, temperature and power, and the hpcqc processes.
+- **Results.** The `compare` and `results` tables, sortable, and the standard dashboards.
+- **Backend.**
+  - Every run writes `live/<run_id>.jsonl` (`output.events`, default on).
+  - `teach` now produces paragraphs, which the console wraps (console output unchanged).
+  - `results` / `compare` expose their cells.
+- **Tests:** `tests/integration/test_gui.py` (11 tests). The architecture test now includes the `gui` layer.
+
 
 - P1 without the DLA: 125 of 132 done. 2 runs crashed on the GPU error; 5 are stuck (author's decision: stop and
   summarise). Then P2 TSP and the P1/P2 summaries.
-- Rerun the wall-study NoVa molecule lane with the fixed angle rule.
-- VAns: check the simplifier and the blocks-per-step rule against qvans `simplifier.py`.
+- Rerun the wall-study lanes of the methods changed in FINDINGS 3.7 (NoVa molecule lane first).
 - Feasibility verdicts (`reports/feasibility_verdicts.md`) and direction A–F.
 - CPU timings of the neural-network adapters (DQAS, QuantumNAS, RL-QAS), to set their `auto` device.
 - Learning runs of all methods (`configs/learn/group_*.yaml`) and the official-code cross-checks.
-- Nothing is committed yet: every commit waits for the author's OK.
+- Commits: `thesis` is committed and pushed (7e1f859). The `refactor` branch waits for the author's OK to commit,
+  push and merge into `thesis`.
+- Unused 4.9 GB `.venv` inside the repo (the environment is `~/.venvs/hpcqc`): delete only with the author's OK.
 
 ## Wall times (laptop, WSL2, 22 cores; single-thread BLAS)
 
 | task | time |
 |---|---|
-| fast test suite (`pytest -q`, slow tests deselected) | 38 s |
+| default test suite (`make test`: unit + integration, slow deselected; 161 passed, 1 skipped) | 92 s |
 | weighted MaxCut-6 QAOA closure {H_C, ΣX} (dim 2046) | ~100 s before; 8.8 s with the string bound |
-| heis8 / exchange D1 sequence (dim 6307) | 1989 s before; 4.6 s sparse (reports/bench) |
+| heis8 / exchange D1 sequence (dim 6307) | 1989 s before; 4.6 s sparse (reports/generated/bench) |
 | H4 fermionic sector closure (dim 630), rung R4 | 17 s |
 | D1 MaxCut-6 case (5 steps + one selection step) | ~8 min |

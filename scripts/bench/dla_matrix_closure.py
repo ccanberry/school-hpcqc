@@ -1,8 +1,9 @@
 """Exact matrix DLA (feasible-subspace TSP etc.), sparse vs dense, with a time cap (FINDINGS 2.3, decision D9).
 
 Generators: H_C plus either the mixer H_M ("HM") or a named pool. Generic weights draw 0.
-Usage: python scripts/bench/dla_matrix_closure.py tsp6f city 120 > reports/bench/dla_matrix_tsp6f_city.txt
+Usage: python scripts/bench/dla_matrix_closure.py tsp6f city 120 > reports/generated/bench/dla_matrix_tsp6f_city.txt
 """
+
 import os
 import sys
 import time
@@ -10,7 +11,7 @@ import time
 sys.path.insert(0, os.path.dirname(__file__))
 from _env import header  # noqa: E402
 
-from hpcqc.diagnostics.dla.gfp import LieClosure  # noqa: E402
+from hpcqc.dla.gfp import LieClosure  # noqa: E402
 from hpcqc.problems import make_problem  # noqa: E402
 
 preset, pool, cap = sys.argv[1], sys.argv[2], float(sys.argv[3])

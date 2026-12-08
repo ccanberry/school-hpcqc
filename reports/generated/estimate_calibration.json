@@ -1,0 +1,207 @@
+{
+ "_about": "Measured inputs of the run-time estimator (hpcqc.experiments.estimate). onehot: probe P1 one-hot TSP anchors, cities -> method -> seconds at the default round limit (no DLA); onehot_lower: [cities, method] pairs that are lower bounds (unfinished runs). dla_add: P1 DLA overhead as added seconds per run, lane -> class (fixed|grow) -> size -> [lo, hi]. dla_method: the same per measured method. dla_exact: lane -> [largest size with an exact dim g, note] (P2). Measured 2026-12-08 on the RTX 4070 laptop; update by hand from new probe runs (FINDINGS 3.5).",
+ "onehot": {
+  "3": {
+   "qaoa_layerwise": 0.2,
+   "falqon": 2.9,
+   "_any": 3.0
+  },
+  "4": {
+   "qaoa_layerwise": 26.0,
+   "falqon": 52.0,
+   "_any": 60.0
+  },
+  "5": {
+   "qaoa_layerwise": 4164.0,
+   "falqon": 10800.0,
+   "_any": 4164.0
+  }
+ },
+ "onehot_lower": [
+  [
+   5,
+   "falqon"
+  ]
+ ],
+ "dla_add": {
+  "maxcut": {
+   "fixed": {
+    "6": [
+     27,
+     28
+    ],
+    "8": [
+     40,
+     40
+    ],
+    "10": [
+     62,
+     65
+    ],
+    "12": [
+     249,
+     260
+    ]
+   },
+   "grow": {
+    "6": [
+     1,
+     9
+    ],
+    "8": [
+     7,
+     15
+    ],
+    "10": [
+     23,
+     650
+    ],
+    "12": [
+     33,
+     3500
+    ]
+   }
+  },
+  "tsp": {
+   "fixed": {
+    "4": [
+     0,
+     4
+    ],
+    "5": [
+     0,
+     1
+    ],
+    "6": [
+     34,
+     53
+    ]
+   },
+   "grow": {
+    "4": [
+     0,
+     1
+    ],
+    "5": [
+     0,
+     1
+    ],
+    "6": [
+     180,
+     240
+    ]
+   }
+  },
+  "onehot": {
+   "fixed": {
+    "3": [
+     0,
+     1
+    ],
+    "4": [
+     30,
+     60
+    ]
+   }
+  }
+ },
+ "dla_method": {
+  "maxcut": {
+   "adapt_qaoa": {
+    "6": 0.9,
+    "8": 7.4,
+    "10": 25,
+    "12": 36
+   },
+   "pruned_adapt": {
+    "6": 0.9,
+    "8": 10,
+    "10": 23,
+    "12": 33
+   },
+   "geo_adapt_diag": {
+    "6": 6.1,
+    "8": 10.5,
+    "10": 140,
+    "12": 3476
+   },
+   "random_adapt": {
+    "6": 8.9,
+    "8": 15,
+    "10": 647
+   },
+   "qaoa_layerwise": {
+    "6": 28,
+    "8": 40,
+    "10": 62,
+    "12": 249
+   },
+   "falqon": {
+    "6": 27,
+    "8": 40,
+    "10": 65,
+    "12": 259
+   }
+  },
+  "tsp": {
+   "adapt_qaoa": {
+    "4": 0,
+    "5": 0.2,
+    "6": 224
+   },
+   "geo_adapt": {
+    "6": 196
+   },
+   "pruned_adapt": {
+    "6": 218
+   },
+   "random_adapt": {
+    "6": 224
+   },
+   "qaoa_layerwise": {
+    "6": 34
+   },
+   "falqon": {
+    "4": 4,
+    "5": 0.3,
+    "6": 53
+   }
+  },
+  "onehot": {
+   "falqon": {
+    "3": 0,
+    "4": 45
+   },
+   "qaoa_layerwise": {
+    "3": 0,
+    "4": 32
+   }
+  }
+ },
+ "dla_exact": {
+  "maxcut": [
+   10,
+   "ADAPT generator sets exact to n = 10 (0.4 s); the QAOA set {H_C, sum X} only to n = 6 (21 s)"
+  ],
+  "chain": [
+   20,
+   "ring / path closures exact to n = 20 in < 1 s"
+  ],
+  "molecule": [
+   10,
+   "reachable block / sector exact to 10 qubits (LiH, 20 s); full-space qubit pool to 10 q"
+  ],
+  "tsp": [
+   5,
+   "feasible subspace exact to 5 cities; 6 cities via R-sectors takes hours (7199 / 14 400)"
+  ],
+  "onehot": [
+   3,
+   "one-hot TSP: exact only at 3 cities; 4 cities already times out at 30 s"
+  ],
+  "search": [
+   12,
+   "gate-level rule, computed once at the end"
+  ]
+ }
+}

@@ -1,7 +1,7 @@
 """Figures, fits and the markdown summary of the wall study (scripts/bench/walls.py).
 
-Reads results/walls/<lane>.jsonl only. Writes reports/walls/<lane>_{time,rounds,memory}.{png,pdf} and
-reports/walls.md + reports/walls.json.
+Reads results/walls/<lane>.jsonl only. Writes reports/generated/walls/<lane>_{time,rounds,memory}.{png,pdf} and
+reports/generated/walls.md + reports/generated/walls.json.
 
 Models (all fitted, never assumed, except the A100 factor):
 - time to finish T(size): see fit_time - the time of the first K rounds is fitted against the size (log-linear, last
@@ -14,6 +14,7 @@ Models (all fitted, never assumed, except the A100 factor):
   the largest q fitting 8 GB (RTX 4070 Laptop), 40 GB and 80 GB (A100).
 A100 time = laptop time / ASSUMED_A100_SPEEDUP for GPU-sized runs (memory-bandwidth ratio, not measured here).
 """
+
 import json
 import math
 import os
@@ -33,19 +34,45 @@ ASSUMED_A100_SPEEDUP = 6.0
 COLORS = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647"]
 INK, INK2, GRID = "#191919", "#666666", "#e6e6e6"
 
-FAMILY = {"qaoa": 0, "qaoa_layerwise": 0, "hea_vqe": 0, "random_adapt": 0, "adapt_qaoa": 1,
-          "dynamic_adapt_qaoa": 1, "geo_adapt": 1, "geo_adapt_diag": 1, "tetris_adapt": 1, "adapt_vqe": 1,
-          "qubit_adapt": 1, "qeb_adapt": 1, "ceo_adapt": 1, "pruned_adapt": 2, "ha_adapt": 2, "pect": 2,
-          "quantum_dropout": 2, "vans": 2, "falqon": 3, "fqa": 3, "nova_adapt": 3}
-PANELS = {0: "controls (fixed ansatz, random)", 1: "Family 1: grow from a pool", 2: "Family 2: grow and prune",
-          3: "Family 3: feedback / non-variational", 4: "Family 4: outer search (official code)"}
+FAMILY = {
+    "qaoa": 0,
+    "qaoa_layerwise": 0,
+    "hea_vqe": 0,
+    "random_adapt": 0,
+    "adapt_qaoa": 1,
+    "dynamic_adapt_qaoa": 1,
+    "geo_adapt": 1,
+    "geo_adapt_diag": 1,
+    "tetris_adapt": 1,
+    "adapt_vqe": 1,
+    "qubit_adapt": 1,
+    "qeb_adapt": 1,
+    "ceo_adapt": 1,
+    "pruned_adapt": 2,
+    "ha_adapt": 2,
+    "pect": 2,
+    "quantum_dropout": 2,
+    "vans": 2,
+    "falqon": 3,
+    "fqa": 3,
+    "nova_adapt": 3,
+}
+PANELS = {
+    0: "controls (fixed ansatz, random)",
+    1: "Family 1: grow from a pool",
+    2: "Family 2: grow and prune",
+    3: "Family 3: feedback / non-variational",
+    4: "Family 4: outer search (official code)",
+}
 
 
 # ladder ends (sizes) per lane, for the "beyond the ladder" display of extrapolated crossings
-L_PROBS = {"maxcut": [{"lane": "maxcut", "qubits": 30, "problem": {}}],
-           "search": [{"lane": "search", "qubits": 30, "problem": {}}],
-           "molecule": [{"lane": "molecule", "qubits": 16, "problem": {}}],
-           "tsp": [{"lane": "tsp", "qubits": 100, "problem": {"cities": 10}}]}
+L_PROBS = {
+    "maxcut": [{"lane": "maxcut", "qubits": 30, "problem": {}}],
+    "search": [{"lane": "search", "qubits": 30, "problem": {}}],
+    "molecule": [{"lane": "molecule", "qubits": 16, "problem": {}}],
+    "tsp": [{"lane": "tsp", "qubits": 100, "problem": {"cities": 10}}],
+}
 
 
 def label(r):
@@ -58,7 +85,7 @@ def size_of(r):
 
 
 def run_time(r):
-    if r.get("status") == "killed":     # partial log only covers finished steps; use process wall
+    if r.get("status") == "killed":  # partial log only covers finished steps; use process wall
         return r["wall_s"]
     w = [x for x in (r.get("step_wall_s") or []) if x is not None]
     return w[-1] if w else r["wall_s"]
@@ -70,12 +97,12 @@ def load(lane):
         return []
     rows = [json.loads(l) for l in open(path)]
     last = {}
-    for r in rows:                      # last record per (method, params, size)
+    for r in rows:  # last record per (method, params, size)
         last[(label(r), size_of(r))] = r
     return list(last.values())
 
 
-FULL_CAP = {"cpu": 900.0, "gpu": 600.0}     # walls.py --cap-cpu / --cap-gpu used for this study
+FULL_CAP = {"cpu": 900.0, "gpu": 600.0}  # walls.py --cap-cpu / --cap-gpu used for this study
 
 
 def dev(r):
@@ -85,13 +112,16 @@ def dev(r):
 def deadline_cut(r):
     """A time_limit/killed run whose cap was shortened by the study deadline (both full caps are >= 600 s):
     not a wall, not measured."""
-    return (r["status"] in ("time_limit", "killed") and r.get("cap_s") is not None
-            and r["cap_s"] < min(FULL_CAP.values()) - 1)
+    return (
+        r["status"] in ("time_limit", "killed")
+        and r.get("cap_s") is not None
+        and r["cap_s"] < min(FULL_CAP.values()) - 1
+    )
 
 
 def amps(lane, s):
     """Statevector length at size s: 2^q, TSP feasible (n-1)!."""
-    return float(math.factorial(int(round(s)) - 1)) if lane == "tsp" else 2.0 ** s
+    return float(math.factorial(int(round(s)) - 1)) if lane == "tsp" else 2.0**s
 
 
 def time_to_target(r):
@@ -124,8 +154,11 @@ def fit_time(rs):
        most the method's round cap; rounds exponent from the round model of the largest point
        (t_k ~ k^b => T(R) ~ T_K (R/K)^(1+b), b clipped to [0, 3]).
     Returns None for < 2 usable points."""
-    use = [r for r in rs if (r["status"] == "done" or (r["status"] == "time_limit" and not deadline_cut(r)))
-           and r.get("step_wall_s")]
+    use = [
+        r
+        for r in rs
+        if (r["status"] == "done" or (r["status"] == "time_limit" and not deadline_cut(r))) and r.get("step_wall_s")
+    ]
     if not use:
         return None
     top = max(use, key=size_of)
@@ -156,14 +189,19 @@ def fit_time(rs):
     model, alpha, beta = "log-linear", None, None
     if math.exp(b * step) < d_ratio:
         from scipy.optimize import nnls
+
         D = np.array([amps(lane, v) for v in x])
         sc = D.max()
         (alpha, beta_s), _ = nnls(np.c_[np.ones_like(D), D / sc], t)
         beta = beta_s / sc
         model = "overhead + c·d" if beta > 0 else "no growth"
     fin = sorted([r for r in rs if r["status"] == "done" and r.get("steps")], key=size_of)
-    R = {"slope": 0.0, "icpt": float(fin[-1]["steps"]) if fin else None, "min": max([r["steps"] for r in fin] or [0]),
-         "cap": rounds_cap(top)}
+    R = {
+        "slope": 0.0,
+        "icpt": float(fin[-1]["steps"]) if fin else None,
+        "min": max([r["steps"] for r in fin] or [0]),
+        "cap": rounds_cap(top),
+    }
     if len(fin) >= 2:
         f3 = fin[-3:]
         R["slope"], R["icpt"] = (float(v) for v in np.polyfit([size_of(r) for r in f3], [r["steps"] for r in f3], 1))
@@ -177,9 +215,21 @@ def fit_time(rs):
         floor_T[size_of(r)] = max(run_time(r), est["T"] if est else 0.0)
     rm = round_model(top)
     bexp = float(np.clip(rm["b"], 0, 3)) if rm else 1.0
-    fit = {"a": float(a), "b": float(b), "sizes": x.tolist(), "K": K, "mode": mode, "device": dev(top),
-           "lane": lane, "model": model, "alpha": alpha, "beta": beta, "rounds": R, "round_exp": bexp,
-           "flat": model == "no growth"}
+    fit = {
+        "a": float(a),
+        "b": float(b),
+        "sizes": x.tolist(),
+        "K": K,
+        "mode": mode,
+        "device": dev(top),
+        "lane": lane,
+        "model": model,
+        "alpha": alpha,
+        "beta": beta,
+        "rounds": R,
+        "round_exp": bexp,
+        "flat": model == "no growth",
+    }
     fit["floor_T"] = floor_T
     fin_top = fin[-1] if fin else None
     fit["T_last"] = run_time(fin_top) if fin_top else None
@@ -262,7 +312,7 @@ def round_model(r):
     w = [x for x in (r.get("step_wall_s") or []) if x is not None]
     if len(w) < 4:
         return None
-    t = np.diff(w)[1:]                  # drop step 0 -> 1 (contains set-up)
+    t = np.diff(w)[1:]  # drop step 0 -> 1 (contains set-up)
     k = np.arange(2, len(t) + 2, dtype=float)
     ok = t > 0
     if ok.sum() < 3:
@@ -293,28 +343,39 @@ def estimate_capped(r, rs):
     if need <= done:
         return {"T": T, "rounds_needed": need, "rounds_done": done, "lower_bound": True}
     k = np.arange(done + 1, need + 1, dtype=float)
-    return {"T": float(T + np.sum(np.exp(rm["a"]) * k ** rm["b"])), "rounds_needed": need, "rounds_done": done,
-            "lower_bound": False}
+    return {
+        "T": float(T + np.sum(np.exp(rm["a"]) * k ** rm["b"])),
+        "rounds_needed": need,
+        "rounds_done": done,
+        "lower_bound": False,
+    }
 
 
 def mem_model(rs):
     """GPU memory = m0 + c * d over the GPU runs (>= 2 sizes): c bytes per amplitude, m0 the CUDA context etc.
     Falls back to host RSS of the CPU runs with d >= 2^12 when there are no GPU runs."""
-    for kind, key, ok in (("gpu", "peak_gpu_mem_mb", lambda r: (r.get("device") or "").startswith("gpu")),
-                          ("rss", "peak_rss_mb", lambda r: (r.get("d") or 0) >= 1 << 12)):
+    for kind, key, ok in (
+        ("gpu", "peak_gpu_mem_mb", lambda r: (r.get("device") or "").startswith("gpu")),
+        ("rss", "peak_rss_mb", lambda r: (r.get("d") or 0) >= 1 << 12),
+    ):
         pts = sorted({(r.get("d") or (1 << r["qubits"]), r[key]) for r in rs if r.get(key) and ok(r)})
         if len(pts) >= 2:
             d = np.array([p[0] for p in pts], float)
-            m = np.array([p[1] for p in pts], float) * 2 ** 20
+            m = np.array([p[1] for p in pts], float) * 2**20
             c, m0 = np.polyfit(d, m, 1)
             if c > 0:
-                return {"kind": kind, "bytes_per_amp": float(c), "base_mb": float(m0 / 2 ** 20), "d_max": int(d[-1]),
-                        "mb_max": float(m[-1] / 2 ** 20)}
+                return {
+                    "kind": kind,
+                    "bytes_per_amp": float(c),
+                    "base_mb": float(m0 / 2**20),
+                    "d_max": int(d[-1]),
+                    "mb_max": float(m[-1] / 2**20),
+                }
     return None
 
 
 def q_for_bytes(bpa, GB, base_mb=0.0):
-    free = GB * 2 ** 30 - max(base_mb, 0) * 2 ** 20
+    free = GB * 2**30 - max(base_mb, 0) * 2**20
     return math.floor(math.log2(free / bpa)) if free > 0 else None
 
 
@@ -345,11 +406,13 @@ def style(ax, xlabel, ylabel):
 
 def plot_time(lane, rows, fits, out):
     import matplotlib
+
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
+
     labels = sorted({label(r) for r in rows}, key=lambda l: (FAMILY.get(l.split("[")[0], 4), l))
     fams = sorted({FAMILY.get(l.split("[")[0], 4) for l in labels})
-    color = {l: COLORS[i % len(COLORS)] for i, l in enumerate(labels)}   # fixed per method within the lane
+    color = {l: COLORS[i % len(COLORS)] for i, l in enumerate(labels)}  # fixed per method within the lane
     fig, axes = plt.subplots(1, len(fams), figsize=(max(4.2 * len(fams), 10.5), 3.8), sharey=True, squeeze=False)
     xl = "cities (feasible dim (n-1)!)" if lane == "tsp" else "qubits"
     for ax, f in zip(axes[0], fams):
@@ -357,12 +420,29 @@ def plot_time(lane, rows, fits, out):
             rs = sorted([r for r in rows if label(r) == l], key=size_of)
             fin = [r for r in rs if r["status"] == "done"]
             bad = [r for r in rs if r["status"] != "done"]
-            ax.plot([size_of(r) for r in fin], [run_time(r) for r in fin], "-o", color=color[l], lw=2, ms=6,
-                    label=l, mec="white", mew=1)
+            ax.plot(
+                [size_of(r) for r in fin],
+                [run_time(r) for r in fin],
+                "-o",
+                color=color[l],
+                lw=2,
+                ms=6,
+                label=l,
+                mec="white",
+                mew=1,
+            )
             for r in [r for r in bad if not deadline_cut(r)]:
                 capped = r["status"] in ("time_limit", "killed")
-                ax.plot([size_of(r)], [run_time(r)], marker="^" if capped else "x",
-                        color=color[l], ms=9, mfc="white", mew=2, ls="none")
+                ax.plot(
+                    [size_of(r)],
+                    [run_time(r)],
+                    marker="^" if capped else "x",
+                    color=color[l],
+                    ms=9,
+                    mfc="white",
+                    mew=2,
+                    ls="none",
+                )
                 est = estimate_capped(r, rs) if capped else None
                 if est and not est["lower_bound"]:
                     ax.plot([size_of(r), size_of(r)], [run_time(r), est["T"]], color=color[l], lw=1, ls=":")
@@ -374,8 +454,7 @@ def plot_time(lane, rows, fits, out):
                 xs = np.arange(s0, s0 + 3 * step + 0.1, step)
                 ys = [predict(fit, s) for s in xs]
                 if None not in ys:
-                    ax.plot(xs, ys, ls=(0, (1, 2)) if fit["flat"] else (0, (3, 2)), color=color[l], lw=1.2,
-                            alpha=0.8)
+                    ax.plot(xs, ys, ls=(0, (1, 2)) if fit["flat"] else (0, (3, 2)), color=color[l], lw=1.2, alpha=0.8)
         ax.axhline(CAP_S, color=INK2, lw=0.8, ls=":")
         ax.text(ax.get_xlim()[1], CAP_S * 1.15, "30 min", color=INK2, fontsize=8, ha="right")
         ax.axhline(86400, color=INK2, lw=0.8, ls=":")
@@ -384,10 +463,15 @@ def plot_time(lane, rows, fits, out):
         ax.set_title(PANELS[f], fontsize=10, color=INK, loc="left")
         style(ax, xl, "wall time to finish [s]" if f == fams[0] else "")
         ax.legend(fontsize=7, frameon=False, loc="upper left")
-    fig.suptitle(f"Wall study, {lane}: time to finish on the laptop (o finished, ^ stopped at its cap, "
-                 f"◇ estimated total from its time per round, x error;\ndashed = fitted extrapolation, dotted = scaled "
-                 f"estimate T·d/d_last where no growth was measured)",
-                 fontsize=9, color=INK, x=0.01, ha="left")
+    fig.suptitle(
+        f"Wall study, {lane}: time to finish on the laptop (o finished, ^ stopped at its cap, "
+        f"◇ estimated total from its time per round, x error;\ndashed = fitted extrapolation, dotted = scaled "
+        f"estimate T·d/d_last where no growth was measured)",
+        fontsize=9,
+        color=INK,
+        x=0.01,
+        ha="left",
+    )
     fig.tight_layout()
     for ext in ("png", "pdf"):
         fig.savefig(f"{out}_time.{ext}", dpi=160)
@@ -397,8 +481,10 @@ def plot_time(lane, rows, fits, out):
 
 def plot_rounds(lane, rows, color, out):
     import matplotlib
+
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
+
     fig, ax = plt.subplots(figsize=(6.5, 3.8))
     any_ = False
     for l in color:
@@ -424,22 +510,27 @@ def plot_rounds(lane, rows, color, out):
 
 def plot_memory(lane, rows, color, out):
     import matplotlib
+
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
+
     if lane == "tsp":
         return
     fig, ax = plt.subplots(figsize=(6.5, 3.8))
     for l in color:
         rs = sorted([r for r in rows if label(r) == l], key=size_of)
-        pts = [(size_of(r), r["peak_gpu_mem_mb"] / 1024) for r in rs
-               if r.get("peak_gpu_mem_mb") and (r.get("device") or "").startswith("gpu")]
+        pts = [
+            (size_of(r), r["peak_gpu_mem_mb"] / 1024)
+            for r in rs
+            if r.get("peak_gpu_mem_mb") and (r.get("device") or "").startswith("gpu")
+        ]
         if pts:
             ax.plot(*zip(*pts), "-o", color=color[l], lw=2, ms=6, mec="white", label=f"{l} (GPU)")
         pts = [(size_of(r), r["peak_rss_mb"] / 1024) for r in rs if r.get("peak_rss_mb")]
         if pts:
             ax.plot(*zip(*pts), ":", color=color[l], lw=1.2)
     q = np.arange(6, 35)
-    ax.plot(q, 16 * 2.0 ** q / 2 ** 30, color=INK, lw=1, ls="--", label="one complex128 state 16·2^q B")
+    ax.plot(q, 16 * 2.0**q / 2**30, color=INK, lw=1, ls="--", label="one complex128 state 16·2^q B")
     for GB, txt in ((GPU_GB, "RTX 4070 Laptop 8 GB"), (40, "A100 40 GB"), (80, "A100 80 GB")):
         ax.axhline(GB, color=INK2, lw=0.8, ls=":")
         ax.text(6.2, GB * 1.12, txt, color=INK2, fontsize=8)
@@ -457,18 +548,22 @@ def plot_memory(lane, rows, color, out):
 def main(lanes=("maxcut", "molecule", "tsp", "search")):
     od = os.path.join(ROOT, "reports", "walls")
     os.makedirs(od, exist_ok=True)
-    md = ["# Wall study: where the laptop stops and an A100 is needed", "",
-          "Generated by `scripts/bench/walls_report.py` from `results/walls/*.jsonl` (runs by "
-          "`scripts/bench/walls.py`). Laptop: RTX 4070 Laptop 8 GB, 22 cores, 15 GB RAM.",
-          f"A100 times are laptop GPU times / {ASSUMED_A100_SPEEDUP:g} (memory-bandwidth ratio; an assumption, "
-          "not measured). Size = qubits (TSP: cities, feasible dimension (n-1)!).",
-          "Caps: 15 min per CPU run, 10 min per GPU run (+2 min grace before a kill). Up to 9 runs and the P2 DLA "
-          "probe ran at the same time, so CPU times include contention; GPU runs took turns on the GPU through a "
-          "lock, so each had the whole GPU. Runs whose cap was shortened by the study deadline are listed as "
-          "'cut by deadline' and are not walls.",
-          "Predictions: anchored at the largest finished run; '≥' = set by a run that hit its cap (lower bound); "
-          "'~' = no growth measured yet, scaled as T·d/d_last; † = beyond the sizes run here (extrapolated "
-          "further than the ladder).", ""]
+    md = [
+        "# Wall study: where the laptop stops and an A100 is needed",
+        "",
+        "Generated by `scripts/bench/walls_report.py` from `results/walls/*.jsonl` (runs by "
+        "`scripts/bench/walls.py`). Laptop: RTX 4070 Laptop 8 GB, 22 cores, 15 GB RAM.",
+        f"A100 times are laptop GPU times / {ASSUMED_A100_SPEEDUP:g} (memory-bandwidth ratio; an assumption, "
+        "not measured). Size = qubits (TSP: cities, feasible dimension (n-1)!).",
+        "Caps: 15 min per CPU run, 10 min per GPU run (+2 min grace before a kill). Up to 9 runs and the P2 DLA "
+        "probe ran at the same time, so CPU times include contention; GPU runs took turns on the GPU through a "
+        "lock, so each had the whole GPU. Runs whose cap was shortened by the study deadline are listed as "
+        "'cut by deadline' and are not walls.",
+        "Predictions: anchored at the largest finished run; '≥' = set by a run that hit its cap (lower bound); "
+        "'~' = no growth measured yet, scaled as T·d/d_last; † = beyond the sizes run here (extrapolated "
+        "further than the ladder).",
+        "",
+    ]
     summary = {}
     for lane in lanes:
         rows = load(lane)
@@ -479,10 +574,15 @@ def main(lanes=("maxcut", "molecule", "tsp", "search")):
         color = plot_time(lane, rows, fits, os.path.join(od, lane))
         plot_rounds(lane, rows, color, os.path.join(od, lane))
         plot_memory(lane, rows, color, os.path.join(od, lane))
-        md += [f"## {lane}", "", f"![time](walls/{lane}_time.png)", "",
-               "| method | largest finished (time, rounds, target) | target first met at the largest size (time, round) | first not finished | growth per size step | "
-               "predicted next sizes | size at 30 min / 24 h (laptop) | memory: bytes/amplitude, max qubits 8 / 80 GB |",
-               "|---|---|---|---|---|---|---|---|"]
+        md += [
+            f"## {lane}",
+            "",
+            f"![time](walls/{lane}_time.png)",
+            "",
+            "| method | largest finished (time, rounds, target) | target first met at the largest size (time, round) | first not finished | growth per size step | "  # noqa: E501
+            "predicted next sizes | size at 30 min / 24 h (laptop) | memory: bytes/amplitude, max qubits 8 / 80 GB |",
+            "|---|---|---|---|---|---|---|---|",
+        ]
         summary[lane] = {}
         for l in labels:
             rs = sorted([r for r in rows if label(r) == l], key=size_of)
@@ -502,42 +602,83 @@ def main(lanes=("maxcut", "molecule", "tsp", "search")):
                     T = predict(fit, s)
                     if T is None:
                         continue
-                    nxt.append(f"{s}: {'≥ ' if is_floor(fit, s) else le}{fmt_t(T)}" + (f" (A100 {fmt_t(T / ASSUMED_A100_SPEEDUP)})"
-                                                      if lane != "tsp" and s >= 15 else ""))
+                    nxt.append(
+                        f"{s}: {'≥ ' if is_floor(fit, s) else le}{fmt_t(T)}"
+                        + (f" (A100 {fmt_t(T / ASSUMED_A100_SPEEDUP)})" if lane != "tsp" and s >= 15 else "")
+                    )
             c30, c24 = cross(fit, CAP_S), cross(fit, 86400)
             top = max(size_of(r) for r in L_PROBS[lane]) if lane in L_PROBS else None
 
-            def show(c):
+            def show(c, top=top):
                 if c is None:
                     return "-"
                 return f"{c:.1f}†" if top is not None and c > top else f"{c:.1f}"
+
             mem = "-"
             if mm:
-                mem = (f"{mm['bytes_per_amp']:.0f} B + {mm['base_mb']:.0f} MB ({mm['kind']}), "
-                       f"{q_for_bytes(mm['bytes_per_amp'], GPU_GB, mm['base_mb'])} / "
-                       f"{q_for_bytes(mm['bytes_per_amp'], 80, mm['base_mb'])}")
+                mem = (
+                    f"{mm['bytes_per_amp']:.0f} B + {mm['base_mb']:.0f} MB ({mm['kind']}), "
+                    f"{q_for_bytes(mm['bytes_per_amp'], GPU_GB, mm['base_mb'])} / "
+                    f"{q_for_bytes(mm['bytes_per_amp'], 80, mm['base_mb'])}"
+                )
             hits = [(size_of(r), time_to_target(r)) for r in rs if time_to_target(r)]
-            tt_txt = (f"{hits[-1][0]}: {fmt_t(hits[-1][1][0])}, round {hits[-1][1][1]}" if hits else "never")
+            tt_txt = f"{hits[-1][0]}: {fmt_t(hits[-1][1][0])}, round {hits[-1][1][1]}" if hits else "never"
             b0 = bad[0] if bad else None
             est = estimate_capped(b0, rs) if b0 and b0["status"] in ("time_limit", "killed") else None
-            badtxt = "-" if not b0 else (f"{size_of(b0)}: {b0['status']} after {fmt_t(run_time(b0))}, "
-                                         f"{b0.get('steps')} rounds done" +
-                                         (f"; est. total {'≥ ' if est['lower_bound'] else ''}{fmt_t(est['T'])} "
-                                          f"({est['rounds_needed']} rounds)" if est else ""))
-            md.append(f"| {l} | " + (f"{size_of(lf)}: {fmt_t(run_time(lf))}, {lf.get('steps')} rounds, "
-                                     f"{'reached' if lf.get('reached') else 'not reached'}" if lf else "-")
-                      + f" | {tt_txt} | {badtxt}" + ("".join(f"; {size_of(c)}: cut by deadline after {fmt_t(run_time(c))}, "
-                                                    f"{c.get('steps')} rounds" for c in cut))
-                      + " | " + ((f"×{fit['per_step_factor']:.1f} ({fit['mode']}, {fit['device']}, {fit['model']})"
-                                 + (": none measured; ~ = scaled estimate T·d/d_last, same rounds" if fit["flat"] else ""))
-                                 if fit else "-")
-                      + f" | {'; '.join(nxt) or '-'} | "
-                      + (f"{show(c30)} / {show(c24)}" if fit else "-") + f" | {mem} |")
-            summary[lane][l] = {"largest_finished": size_of(lf) if lf else None,
-                                "time_largest_s": run_time(lf) if lf else None,
-                                "first_unfinished": size_of(b0) if b0 else None,
-                                "status_unfinished": b0["status"] if b0 else None, "estimate_unfinished": est, "fit": fit, "round_model": rm,
-                                "memory": mm, "size_30min": c30, "size_24h": c24}
+            badtxt = (
+                "-"
+                if not b0
+                else (
+                    f"{size_of(b0)}: {b0['status']} after {fmt_t(run_time(b0))}, "
+                    f"{b0.get('steps')} rounds done"
+                    + (
+                        f"; est. total {'≥ ' if est['lower_bound'] else ''}{fmt_t(est['T'])} "
+                        f"({est['rounds_needed']} rounds)"
+                        if est
+                        else ""
+                    )
+                )
+            )
+            md.append(
+                f"| {l} | "
+                + (
+                    f"{size_of(lf)}: {fmt_t(run_time(lf))}, {lf.get('steps')} rounds, "
+                    f"{'reached' if lf.get('reached') else 'not reached'}"
+                    if lf
+                    else "-"
+                )
+                + f" | {tt_txt} | {badtxt}"
+                + (
+                    "".join(
+                        f"; {size_of(c)}: cut by deadline after {fmt_t(run_time(c))}, {c.get('steps')} rounds"
+                        for c in cut
+                    )
+                )
+                + " | "
+                + (
+                    (
+                        f"×{fit['per_step_factor']:.1f} ({fit['mode']}, {fit['device']}, {fit['model']})"
+                        + (": none measured; ~ = scaled estimate T·d/d_last, same rounds" if fit["flat"] else "")
+                    )
+                    if fit
+                    else "-"
+                )
+                + f" | {'; '.join(nxt) or '-'} | "
+                + (f"{show(c30)} / {show(c24)}" if fit else "-")
+                + f" | {mem} |"
+            )
+            summary[lane][l] = {
+                "largest_finished": size_of(lf) if lf else None,
+                "time_largest_s": run_time(lf) if lf else None,
+                "first_unfinished": size_of(b0) if b0 else None,
+                "status_unfinished": b0["status"] if b0 else None,
+                "estimate_unfinished": est,
+                "fit": fit,
+                "round_model": rm,
+                "memory": mm,
+                "size_30min": c30,
+                "size_24h": c24,
+            }
         md += ["", f"![rounds](walls/{lane}_rounds.png)", ""]
         if lane != "tsp":
             md += [f"![memory](walls/{lane}_memory.png)", ""]
@@ -545,8 +686,10 @@ def main(lanes=("maxcut", "molecule", "tsp", "search")):
         for l, sdict in summary[lane].items():
             rm = sdict["round_model"]
             if rm:
-                md.append(f"- {l}: b = {rm['b']:.2f} over {rm['rounds']} rounds; last round {fmt_t(rm['t_last'])}"
-                          f"; 2x the rounds costs about x{2 ** (rm['b'] + 1):.1f} the time")
+                md.append(
+                    f"- {l}: b = {rm['b']:.2f} over {rm['rounds']} rounds; last round {fmt_t(rm['t_last'])}"
+                    f"; 2x the rounds costs about x{2 ** (rm['b'] + 1):.1f} the time"
+                )
         md.append("")
     open(os.path.join(ROOT, "reports", "walls.md"), "w").write("\n".join(md) + "\n")
     json.dump(summary, open(os.path.join(ROOT, "reports", "walls.json"), "w"), indent=1, default=float)

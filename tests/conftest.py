@@ -1,8 +1,15 @@
+"""Shared test setup: single-threaded BLAS (stable timings, no oversubscription with --jobs), and the
+`integration` marker on everything under tests/integration/ (end-to-end runs; `make test-unit` skips them)."""
+
 import os
-import sys
+
+import pytest
 
 os.environ.setdefault("OMP_NUM_THREADS", "1")
 os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, ROOT)
-PILOT = os.environ.get("HPCQC_PILOT", "/mnt/c/Users/krono/Desktop/TUM/Thesis/experiments/pilot")
+
+
+def pytest_collection_modifyitems(config, items):
+    for item in items:
+        if f"{os.sep}integration{os.sep}" in str(item.fspath):
+            item.add_marker(pytest.mark.integration)

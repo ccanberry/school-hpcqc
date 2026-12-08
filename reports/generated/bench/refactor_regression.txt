@@ -1,0 +1,27 @@
+# refactor_regression: demos vs reference run JSONs
+# date 2026-12-08 14:51:30; git 7e1f859 (branch refactor, src/hpcqc/ dirty)
+# python 3.11.18; numpy 2.3.1; scipy 1.16.0; cupy 14.2.0
+# Linux-6.6.87.2-microsoft-standard-WSL2-x86_64-with-glibc2.35; cores 22; RAM 15.3 GB; GPU NVIDIA GeForce RTX 4070 Laptop GPU, 597.01; load avg (0.392578125, 0.3720703125, 0.4501953125)
+# HPCQC_THREADS=1 HPCQC_DEVICE=auto
+# command: scripts/bench/refactor_regression.py --out /tmp/claude-1000/s/666204739829/scratchpad/regress2
+qaoa                 same      E ref -2.2702957359 new -2.2702957359  |dE| 0.0e+00  steps 1 -> 1
+qaoa_layerwise       same      E ref -2.2494317630 new -2.2494317630  |dE| 0.0e+00  steps 3 -> 3
+hea_vqe              same      E ref -1.0402175581 new -1.0402175581  |dE| 0.0e+00  steps 1 -> 1
+adapt_qaoa           same      E ref -2.4567084810 new -2.4567084810  |dE| 0.0e+00  steps 4 -> 4
+adapt_vqe            same      E ref -1.0752064647 new -1.0752064647  |dE| 0.0e+00  steps 19 -> 19
+qubit_adapt          same      E ref -1.0752070752 new -1.0752070752  |dE| 0.0e+00  steps 30 -> 30
+ceo_adapt            same      E ref -1.0752072187 new -1.0752072187  |dE| 0.0e+00  steps 15 -> 15
+tetris_adapt         same      E ref -1.0750133405 new -1.0750133405  |dE| 0.0e+00  steps 17 -> 17
+geo_adapt            same      E ref -1.0737265581 new -1.0737265581  |dE| 0.0e+00  steps 40 -> 40
+dynamic_adapt_qaoa   same      E ref -2.4567084810 new -2.4567084810  |dE| 0.0e+00  steps 4 -> 4
+pruned_adapt         same      E ref -1.0737647589 new -1.0737647589  |dE| 0.0e+00  steps 14 -> 14
+ha_adapt             same      E ref -1.0752072194 new -1.0752072194  |dE| 0.0e+00  steps 20 -> 20
+pect                 same      E ref -1.0675313639 new -1.0675313639  |dE| 0.0e+00  steps 9 -> 9
+vans                 same      E ref -3.4270340889 new -3.4270340889  |dE| 0.0e+00  steps 40 -> 40
+quantum_dropout      same      E ref -1.6114349700 new -1.6114349700  |dE| 0.0e+00  steps 1 -> 1
+falqon               same      E ref -2.3784674352 new -2.3784674352  |dE| 0.0e+00  steps 200 -> 200
+falqon_c             same      E ref -14.5905993461 new -14.5905993461  |dE| 0.0e+00  steps 200 -> 200
+nova_adapt           same      E ref -1.0737706388 new -1.0737706388  |dE| 0.0e+00  steps 99 -> 99
+ahwo_qaoa            same      E ref -25.4783749305 new -25.4783749305  |dE| 0.0e+00  steps 5 -> 5
+fqa_multi            same      E ref -2.0918385573 new -2.0918385573  |dE| 0.0e+00  steps 1000 -> 1000
+different: 0   (new runs in /tmp/claude-1000/s/666204739829/scratchpad/regress2)

@@ -16,6 +16,7 @@ Output: results/walls/<lane>.jsonl (one summary line per run) + the run JSONs in
 Usage: python scripts/bench/walls.py --lane maxcut|molecule|tsp|search [--cap-cpu 900 --cap-gpu 600]
        [--workers 3] [--deadline "2026-12-08 06:50"] [--methods a,b]
 """
+
 import argparse
 import fcntl
 import json
@@ -33,46 +34,90 @@ ROOT = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, HERE)
 from _env import header  # noqa: E402
 
-GPU_MIN_QUBITS = 15            # auto device threshold d = 2^15 (FINDINGS 4)
+GPU_MIN_QUBITS = 15  # auto device threshold d = 2^15 (FINDINGS 4)
 
 LANES = {
     # weighted 3-regular MaxCut, calibration seed 1090
     "maxcut": dict(
         problems=[{"type": "maxcut", "n": n, "weighted": True, "seed": 1090} for n in range(6, 31, 2)],
         qubits=lambda p: p["n"],
-        methods=[("qaoa_layerwise", {}), ("adapt_qaoa", {"pool": "multi_qubit"}),
-                 ("dynamic_adapt_qaoa", {"pool": "multi_qubit"}), ("geo_adapt_diag", {"pool": "multi_qubit"}),
-                 ("geo_adapt", {"pool": "multi_qubit"}), ("pruned_adapt", {"pool": "multi_qubit"}),
-                 ("random_adapt", {"pool": "multi_qubit"}), ("falqon", {}), ("quantum_dropout", {}),
-                 ("tetris_adapt", {"pool": "multi_qubit"}), ("nova_adapt", {"pool": "multi_qubit"})]),
+        methods=[
+            ("qaoa_layerwise", {}),
+            ("adapt_qaoa", {"pool": "multi_qubit"}),
+            ("dynamic_adapt_qaoa", {"pool": "multi_qubit"}),
+            ("geo_adapt_diag", {"pool": "multi_qubit"}),
+            ("geo_adapt", {"pool": "multi_qubit"}),
+            ("pruned_adapt", {"pool": "multi_qubit"}),
+            ("random_adapt", {"pool": "multi_qubit"}),
+            ("falqon", {}),
+            ("quantum_dropout", {}),
+            ("tetris_adapt", {"pool": "multi_qubit"}),
+            ("nova_adapt", {"pool": "multi_qubit"}),
+        ],
+    ),
     # molecules, STO-3G: H2 4, H4 8, LiH(2e,5o) 10, H6 12, BeH2 14, H8 16 qubits
     "molecule": dict(
         problems=[{"type": "molecule", "name": m} for m in ("H2", "H4", "LiH", "H6", "BeH2", "H8")],
         qubits=lambda p: {"H2": 4, "H4": 8, "LiH": 10, "H6": 12, "BeH2": 14, "H8": 16}[p["name"]],
-        methods=[("adapt_vqe", {"pool": "fermionic"}), ("qubit_adapt", {}), ("qeb_adapt", {}), ("ceo_adapt", {}),
-                 ("tetris_adapt", {"pool": "fermionic"}), ("nova_adapt", {"pool": "fermionic"}),
-                 ("pruned_adapt", {"pool": "fermionic"}), ("ha_adapt", {"pool": "fermionic"}), ("pect", {}),
-                 ("fqa", {}), ("hea_vqe", {})]),
+        methods=[
+            ("adapt_vqe", {"pool": "fermionic"}),
+            ("qubit_adapt", {}),
+            ("qeb_adapt", {}),
+            ("ceo_adapt", {}),
+            ("tetris_adapt", {"pool": "fermionic"}),
+            ("nova_adapt", {"pool": "fermionic"}),
+            ("pruned_adapt", {"pool": "fermionic"}),
+            ("ha_adapt", {"pool": "fermionic"}),
+            ("pect", {}),
+            ("fqa", {}),
+            ("hea_vqe", {}),
+        ],
+    ),
     # TSP in the feasible subspace: F = (n-1)! = 6, 24, 120, 720, 5040, 40320, 362880 (4..10 cities)
     "tsp": dict(
         problems=[{"type": "tsp", "encoding": "feasible", "cities": c, "seed": 1090} for c in range(4, 11)],
-        qubits=lambda p: p["cities"] ** 2,      # one-hot qubits the feasible space stands for (label only)
-        methods=[("qaoa_layerwise", {}), ("adapt_qaoa", {"pool": "city"}), ("adapt_qaoa", {"pool": "pos"}),
-                 ("falqon", {}), ("geo_adapt", {"pool": "city"})]),
+        qubits=lambda p: p["cities"] ** 2,  # one-hot qubits the feasible space stands for (label only)
+        methods=[
+            ("qaoa_layerwise", {}),
+            ("adapt_qaoa", {"pool": "city"}),
+            ("adapt_qaoa", {"pool": "pos"}),
+            ("falqon", {}),
+            ("geo_adapt", {"pool": "city"}),
+        ],
+    ),
     # Family 4 adapters (official code, own simulators), fixed evaluation budget, MaxCut ladder
     "search": dict(
         problems=[{"type": "maxcut", "n": n, "weighted": True, "seed": 1090} for n in range(6, 31, 2)],
         qubits=lambda p: p["n"],
-        methods=[("conditional_gqe", {"budget_evals": 2000}), ("evqe", {"budget_evals": 2000}),
-                 ("dqas", {"budget_evals": 2000}), ("quantumnas", {"budget_evals": 2000}),
-                 ("rl_qas", {"budget_evals": 2000}), ("gqe", {"budget_evals": 2000})]),
+        methods=[
+            ("conditional_gqe", {"budget_evals": 2000}),
+            ("evqe", {"budget_evals": 2000}),
+            ("dqas", {"budget_evals": 2000}),
+            ("quantumnas", {"budget_evals": 2000}),
+            ("rl_qas", {"budget_evals": 2000}),
+            ("gqe", {"budget_evals": 2000}),
+        ],
+    ),
 }
 
 
 # step caps raised so the 30-min wall, not the default p_max = 40 / 400 FALQON layers, ends a run
-ADAPT_LIKE = {"qaoa_layerwise", "adapt_qaoa", "dynamic_adapt_qaoa", "geo_adapt", "geo_adapt_diag", "pruned_adapt",
-              "random_adapt", "tetris_adapt", "nova_adapt", "adapt_vqe", "qubit_adapt", "qeb_adapt", "ceo_adapt",
-              "ha_adapt"}
+ADAPT_LIKE = {
+    "qaoa_layerwise",
+    "adapt_qaoa",
+    "dynamic_adapt_qaoa",
+    "geo_adapt",
+    "geo_adapt_diag",
+    "pruned_adapt",
+    "random_adapt",
+    "tetris_adapt",
+    "nova_adapt",
+    "adapt_vqe",
+    "qubit_adapt",
+    "qeb_adapt",
+    "ceo_adapt",
+    "ha_adapt",
+}
 
 
 def with_caps(method, params):
@@ -85,11 +130,12 @@ def with_caps(method, params):
 
 def feasible_dim(p):
     import math
-    return math.factorial(p["cities"] - 1)      # both orientations of each tour are basis states
+
+    return math.factorial(p["cities"] - 1)  # both orientations of each tour are basis states
 
 
 def uses_gpu(lane, p):
-    if lane == "search":       # the adapters' torch/JAX/Aer code uses CUDA at every size
+    if lane == "search":  # the adapters' torch/JAX/Aer code uses CUDA at every size
         return True
     if lane == "tsp":
         return feasible_dim(p) >= 1 << GPU_MIN_QUBITS
@@ -102,28 +148,50 @@ def summarize(js, status, wall, lane, p, method, params):
     mon = (js or {}).get("monitor") or {}
     gpu_mem = [s.get("gpu_mem_mb") for s in mon.get("samples", []) if s.get("gpu_mem_mb") is not None]
     last = steps[-1] if steps else {}
-    return {"lane": lane, "method": method, "params": params, "problem": p, "qubits": LANES[lane]["qubits"](p),
-            "d": (js or {}).get("problem", {}).get("d"), "status": status, "wall_s": round(wall, 1),
-            "stop_reason": fin.get("stop_reason"), "steps": fin.get("steps", last.get("step")),
-            "step_wall_s": [s.get("wall_s") for s in steps], "n_params": [s.get("n_params") for s in steps],
-            "budget": [s.get("budget") for s in steps], "err": [(s.get("metrics") or {}).get("err") for s in steps],
-            "r": [(s.get("metrics") or {}).get("r") for s in steps],
-            "reached": fin.get("reached", any(s.get("reached") for s in steps)),
-            "first_hit": fin.get("first_hit"), "peak_rss_mb": mon.get("peak_rss_mb"),
-            "peak_gpu_mem_mb": max(gpu_mem) if gpu_mem else None,
-            "device": (js or {}).get("backend", {}).get("device_used"),
-            "extra": (last.get("extra") or {}) if lane == "search" else None,
-            "load_avg": os.getloadavg(), "time": time.strftime("%Y-%m-%d %H:%M:%S")}
+    return {
+        "lane": lane,
+        "method": method,
+        "params": params,
+        "problem": p,
+        "qubits": LANES[lane]["qubits"](p),
+        "d": (js or {}).get("problem", {}).get("d"),
+        "status": status,
+        "wall_s": round(wall, 1),
+        "stop_reason": fin.get("stop_reason"),
+        "steps": fin.get("steps", last.get("step")),
+        "step_wall_s": [s.get("wall_s") for s in steps],
+        "n_params": [s.get("n_params") for s in steps],
+        "budget": [s.get("budget") for s in steps],
+        "err": [(s.get("metrics") or {}).get("err") for s in steps],
+        "r": [(s.get("metrics") or {}).get("r") for s in steps],
+        "reached": fin.get("reached", any(s.get("reached") for s in steps)),
+        "first_hit": fin.get("first_hit"),
+        "peak_rss_mb": mon.get("peak_rss_mb"),
+        "peak_gpu_mem_mb": max(gpu_mem) if gpu_mem else None,
+        "device": (js or {}).get("backend", {}).get("device_used"),
+        "extra": (last.get("extra") or {}) if lane == "search" else None,
+        "load_avg": os.getloadavg(),
+        "time": time.strftime("%Y-%m-%d %H:%M:%S"),
+    }
 
 
 def run_case(lane, p, method, params, cap, grace, out_dir):
-    cfg = {"name": f"walls_{lane}", "seeds_policy": "calib" if p.get("seed") else None,
-           "problems": [p], "methods": [{"name": method, "params": params}],
-           "optimizers": [{"name": "bfgs", "gtol": 1e-5, "maxiter": 500}],   # runner uses "none" where unused
-           "backend": {"engine": "numpy", "device": "auto"}, "budget": {"B": None, "max_wall_s": cap},
-           "diagnostics": {"dla": {"enabled": False}, "metric_rank": False,
-                           "monitor": {"enabled": True, "interval_s": 2.0}},
-           "trace": {"verbosity": 1, "file": True}, "output": {"dir": out_dir, "plots": False, "partial": True}}
+    cfg = {
+        "name": f"walls_{lane}",
+        "seeds_policy": "calib" if p.get("seed") else None,
+        "problems": [p],
+        "methods": [{"name": method, "params": params}],
+        "optimizers": [{"name": "bfgs", "gtol": 1e-5, "maxiter": 500}],  # runner uses "none" where unused
+        "backend": {"engine": "numpy", "device": "auto"},
+        "budget": {"B": None, "max_wall_s": cap},
+        "diagnostics": {
+            "dla": {"enabled": False},
+            "metric_rank": False,
+            "monitor": {"enabled": True, "interval_s": 2.0},
+        },
+        "trace": {"verbosity": 1, "file": True},
+        "output": {"dir": out_dir, "plots": False, "partial": True},
+    }
     os.makedirs(out_dir, exist_ok=True)
     with tempfile.NamedTemporaryFile("w", suffix=".yaml", delete=False) as f:
         yaml.safe_dump(cfg, f)
@@ -132,8 +200,13 @@ def run_case(lane, p, method, params, cap, grace, out_dir):
     log = open(os.path.join(out_dir, "stdout.log"), "a")
     log.write(f"\n##### {method} {params} {p} {time.strftime('%H:%M:%S')} cap {cap:.0f}s\n")
     log.flush()
-    proc = subprocess.Popen([sys.executable, "-m", "hpcqc.cli", "run", path, "--jobs", "1"], cwd=ROOT,
-                            stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+    proc = subprocess.Popen(
+        [sys.executable, "-m", "hpcqc.cli", "run", path, "--jobs", "1"],
+        cwd=ROOT,
+        stdout=log,
+        stderr=subprocess.STDOUT,
+        start_new_session=True,
+    )
     try:
         rc = proc.wait(timeout=cap + grace)
         status = "done" if rc == 0 else f"error(rc={rc})"
@@ -181,8 +254,10 @@ def main():
     ap.add_argument("--max-qubits", type=int, default=None)
     a = ap.parse_args()
     deadline = time.mktime(time.strptime(a.deadline, "%Y-%m-%d %H:%M")) if a.deadline else float("inf")
-    header(f"walls lane={a.lane} cap_cpu={a.cap_cpu}s cap_gpu={a.cap_gpu}s grace={a.grace}s workers={a.workers} "
-           f"deadline={a.deadline}")
+    header(
+        f"walls lane={a.lane} cap_cpu={a.cap_cpu}s cap_gpu={a.cap_gpu}s grace={a.grace}s workers={a.workers} "
+        f"deadline={a.deadline}"
+    )
     L = LANES[a.lane]
     out_root = os.path.join(ROOT, "results", "walls", a.lane)
     jl = os.path.join(ROOT, "results", "walls", f"{a.lane}.jsonl")
@@ -192,14 +267,13 @@ def main():
             r = json.loads(line)
             prev[key_of(r["method"], r["params"], r["problem"])] = r
     want = None if not a.methods else set(a.methods.split(","))
-    chains = []                                   # one per method: list of (size index, problem)
+    chains = []  # one per method: list of (size index, problem)
     for method, params in L["methods"]:
         params = with_caps(method, params)
         if want and method not in want:
             continue
         probs = [p for p in L["problems"] if not (a.max_qubits and L["qubits"](p) > a.max_qubits)]
-        chains.append({"method": method, "params": params, "probs": probs, "next": 0, "busy": False,
-                       "stopped": False})
+        chains.append({"method": method, "params": params, "probs": probs, "next": 0, "busy": False, "stopped": False})
     # resume: skip finished sizes; a chain whose last recorded run did not finish is stopped
     for c in chains:
         while c["next"] < len(c["probs"]):
@@ -224,7 +298,7 @@ def main():
             ready = [c for c in chains if not c["busy"] and not c["stopped"] and c["next"] < len(c["probs"])]
             ready.sort(key=lambda c: c["next"])
             if not any(uses_gpu(a.lane, c["probs"][c["next"]]) for c in ready) and os.path.exists(my_wait):
-                os.remove(my_wait)              # nothing of this lane waits for the GPU now
+                os.remove(my_wait)  # nothing of this lane waits for the GPU now
             for c in ready:
                 p = c["probs"][c["next"]]
                 lock = None
@@ -250,10 +324,10 @@ def main():
                         lock.close()
                         continue
                     if not any(uses_gpu(a.lane, x["probs"][x["next"]]) for x in ready if x is not c):
-                        os.remove(my_wait)          # no further GPU run waiting in this lane
+                        os.remove(my_wait)  # no further GPU run waiting in this lane
                     else:
                         with open(my_wait, "w") as f:
-                            f.write(str(time.time()))   # back of the queue for the next GPU run
+                            f.write(str(time.time()))  # back of the queue for the next GPU run
                 c["busy"] = True
                 return c, p, lock
             return None, None, None
@@ -274,8 +348,10 @@ def main():
             gpu = lock is not None
             cap = min(a.cap_gpu if gpu else a.cap_cpu, deadline - now - a.grace)
             try:
-                tag = f"{c['method']}_{'_'.join(f'{k}{v}' for k, v in sorted(c['params'].items()))}_" \
-                      f"{'_'.join(f'{k}{v}' for k, v in sorted(p.items()))}"
+                tag = (
+                    f"{c['method']}_{'_'.join(f'{k}{v}' for k, v in sorted(c['params'].items()))}_"
+                    f"{'_'.join(f'{k}{v}' for k, v in sorted(p.items()))}"
+                )
                 rec = run_case(a.lane, p, c["method"], c["params"], cap, a.grace, os.path.join(out_root, tag))
             finally:
                 if lock:
@@ -284,9 +360,12 @@ def main():
             with mu:
                 with open(jl, "a") as f:
                     f.write(json.dumps(rec) + "\n")
-                print(f"{rec['time']} {c['method']} {c['params']} q={rec['qubits']} d={rec['d']} {rec['status']} "
-                      f"wall={rec['wall_s']}s cap={cap:.0f} steps={rec['steps']} reached={rec['reached']} "
-                      f"rss={rec['peak_rss_mb']} gpu={rec['peak_gpu_mem_mb']} dev={rec['device']}", flush=True)
+                print(
+                    f"{rec['time']} {c['method']} {c['params']} q={rec['qubits']} d={rec['d']} {rec['status']} "
+                    f"wall={rec['wall_s']}s cap={cap:.0f} steps={rec['steps']} reached={rec['reached']} "
+                    f"rss={rec['peak_rss_mb']} gpu={rec['peak_gpu_mem_mb']} dev={rec['device']}",
+                    flush=True,
+                )
                 c["busy"] = False
                 c["next"] += 1
                 if rec["status"] != "done":

@@ -16,3 +16,4 @@ adapters/*/.venv
 *.parquet
 .cache/
 .pytest_cache/
+.ruff_cache/

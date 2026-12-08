@@ -1,7 +1,0 @@
-# Shared learning problems (plan 5.1). The definitions live in hpcqc/problems/presets.py
-# (`hpcqc list presets`); this file is the list the group configs draw from, so one edit changes every group.
-qubit_cost:     [maxcut6, ring6, tsp4p]           # QAOA-type problems on qubits
-feasible_tsp:   [tsp4f, tsp5f]                    # TSP in the feasible subspace (city / pos pools)
-spin:           [tfim4, heis6]
-molecules:      [h2, h4, lih]
-optional:       [maxcut8, tsp6f, ring8, path6, ring6w, heis8, hubbard2x2, tsp4xy]

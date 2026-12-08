@@ -1,0 +1,286 @@
+"""Execute experiment runs: one expanded run (`run_one`) or a whole config (`run_config`).
+
+What to run comes from `hpcqc.experiments.config` (load, validate, expand); this module only executes: it builds the
+problem, the policy, the engine, the DLA tracker and the logger, runs the policy loop (`hpcqc.core.policy.grow`), and
+writes one JSON per run (plus a trace log and, at the end, the standard figures).
+"""
+
+from __future__ import annotations
+
+import os
+import time
+import traceback
+
+import numpy as np
+
+from hpcqc.experiments.config import expand, load_config, output_dir, shard
+
+
+def run_one(run, cfg, verbosity=None, out_dir=None, problem=None):
+    """Execute one expanded run. Returns the result dict (also written as JSON)."""
+    from hpcqc.core.budget import BudgetCounter
+    from hpcqc.core.policy import Ctx, grow
+    from hpcqc.dla import AlgebraTracker
+    from hpcqc.experiments.logger import RunLogger
+    from hpcqc.experiments.trace import Trace
+    from hpcqc.methods.registry import make_policy
+    from hpcqc.problems import make_problem
+
+    pr = problem or make_problem(run["problem"])
+    m = run["method"]
+    pol = make_policy(m["name"], **m["params"])
+    out_dir = out_dir or output_dir(cfg)
+    path = os.path.join(out_dir, run["run_id"] + ".json") if out_dir else None
+    v = cfg["trace"]["verbosity"] if verbosity is None else verbosity
+    tfile = os.path.join(out_dir, "traces", run["run_id"] + ".log") if (out_dir and cfg["trace"].get("file")) else None
+    if tfile:
+        os.makedirs(os.path.dirname(tfile), exist_ok=True)
+    trace = Trace(v, tag=f"{m['name']}|{pr.name}", file=tfile)
+    dcfg = cfg["diagnostics"]["dla"]
+    engine = _engine(cfg["backend"])
+    ctx = Ctx(
+        pr,
+        engine=engine,
+        budget=BudgetCounter(cfg["budget"].get("B")),
+        trace=trace,
+        opt_spec=None if run["optimizer"]["name"] == "none" else run["optimizer"],
+        rng=np.random.default_rng(m["params"].get("seed", 0)),
+        diagnostics={
+            "metric_rank": cfg["diagnostics"].get("metric_rank", True),
+            "dla_wait_at_end_s": dcfg.get("wait_at_end_s", 0.0),
+            "max_wall_s": cfg["budget"].get("max_wall_s"),
+        },
+    )
+    if dcfg.get("enabled", True):
+        hint = pol.hint_generators(ctx)
+        ctx.tracker = AlgebraTracker(
+            pr,
+            spaces=tuple(dcfg.get("spaces", ["auto"])),
+            backend=dcfg.get("backend", "auto"),
+            time_cap_s=dcfg.get("time_cap_s", 30),
+            dim_cap=dcfg.get("dim_cap", 20000),
+            mem_cap_gb=dcfg.get("mem_cap_gb", 8),
+            draws=tuple(dcfg.get("draws", [0])),
+            worker=dcfg.get("worker", False),
+            rule=_rule(pol),
+            hint_gens=hint,
+        )
+    mon = None
+    if cfg["diagnostics"].get("monitor", {}).get("enabled"):
+        from hpcqc.experiments.monitor import Monitor
+
+        mon = Monitor(cfg["diagnostics"]["monitor"].get("interval_s", 0.5)).start()
+    ctx.monitor = mon
+    header = {
+        "problem": pr.summary(),
+        "problem_spec": run["problem"],
+        "method": {**pol.describe(), "reference": pol.spec.reference, "code_source": pol.spec.code_source},
+        "optimizer": run["optimizer"],
+        "backend": {**cfg["backend"], **_device_used(cfg["backend"], pr)},
+        "budget_B": cfg["budget"].get("B"),
+        "config_name": cfg["name"],
+        "trace_file": tfile,
+    }
+    ctx.logger = RunLogger(path, run["run_id"], header, partial=bool(cfg["output"].get("partial")))
+    events = None
+    if out_dir and cfg["output"].get("events", True):
+        from hpcqc.experiments.live import EventStream, live_path
+
+        events = EventStream(live_path(out_dir, run["run_id"]), run["run_id"], pol)
+        events.start(header, pr)
+        ctx.logger.events = events
+    trace.policy = pol
+    if v >= 1:
+        trace.out(f"=== {run['run_id']}  ({pol.spec.doc})")
+    if v >= 2:
+        from hpcqc.experiments.teach import intro
+
+        for ln in intro(pol, pr):
+            trace.out(ln, 2)
+    t0 = time.time()
+    try:
+        grow(pol, ctx)
+    except BaseException:
+        if events is not None:
+            events.error()
+        raise
+    res = ctx.logger.as_dict()
+    res["final"]["total_wall_s"] = round(time.time() - t0, 3)
+    return res
+
+
+def _rule(pol):
+    """Which operators count as generators of the ansatz algebra for this method (written into every result)."""
+    return getattr(pol, "dla_rule", None) or (
+        "gate-level: rotations conjugated through later Clifford gates (plan 4.6)" if pol.family == 4 else ""
+    )
+
+
+def _device_used(backend, pr):
+    if backend.get("engine", "numpy") != "numpy":
+        return {}
+    from hpcqc.sim import device
+
+    return {"device_used": device.describe(pr.d)}
+
+
+def _engine(backend):
+    eng = backend.get("engine", "numpy")
+    if eng == "numpy":
+        from hpcqc.sim import device, numpy_sv
+
+        device.configure(backend.get("device", "auto"), backend.get("gpu_min_dim"))
+        return numpy_sv
+    if eng == "pennylane":
+        from hpcqc.sim.pennylane_backend import PennyLaneEngine
+
+        return PennyLaneEngine(
+            device=backend.get("device", "default.qubit"), interface=backend.get("interface", "autograd")
+        )
+    raise ValueError(eng)
+
+
+def _worker(args):
+    run, cfg, out_dir = args
+    try:
+        run_one(run, cfg, verbosity=0, out_dir=out_dir)
+        return run["run_id"], None
+    except Exception:
+        return run["run_id"], traceback.format_exc()
+
+
+def _parallel(runs, cfg, out_dir, jobs):
+    """Run up to `jobs` runs at a time, each in its own NON-daemonic forked process.
+
+    multiprocessing.Pool workers are daemonic and may not start children, so every run with the DLA worker process
+    (diagnostics.dla.worker: true) failed under --jobs > 1 ("daemonic processes are not allowed to have children";
+    found in probe P3). A child that dies without reporting (OOM kill, segfault) is reported as a failure."""
+    import multiprocessing as mp
+    import queue as _q
+
+    ctx = mp.get_context("fork")
+    q = ctx.Queue()
+    pending = list(runs)
+    active = {}
+
+    def target(r):
+        q.put(_worker((r, cfg, out_dir)))
+
+    while pending or active:
+        while pending and len(active) < jobs:
+            r = pending.pop(0)
+            p = ctx.Process(target=target, args=(r,), daemon=False)
+            p.start()
+            active[r["run_id"]] = p
+        try:
+            rid, err = q.get(timeout=5)
+        except _q.Empty:
+            for rid, p in list(active.items()):
+                if p.exitcode is not None:  # died without reporting
+                    p.join(1)
+                    try:  # it may have reported just before exiting
+                        rid2, err2 = q.get_nowait()
+                        active.pop(rid2).join(1)
+                        yield rid2, err2
+                        break
+                    except _q.Empty:
+                        pass
+                    active.pop(rid)
+                    yield rid, f"run process exited with code {p.exitcode} without a result (killed / crashed)"
+                    break
+            continue
+        active.pop(rid).join(5)
+        yield rid, err
+
+
+def estimate_runs(runs, cfg):
+    """{run_id: estimated worst-case seconds or None} for expanded runs (laptop basis; see `hpcqc estimate`)."""
+    from hpcqc.experiments.estimate import estimate, worst_seconds
+
+    dl = cfg["diagnostics"]["dla"]
+    out = {}
+    for r in runs:
+        try:
+            out[r["run_id"]] = worst_seconds(
+                estimate(
+                    r["method"]["name"],
+                    r["problem"],
+                    r["method"]["params"],
+                    dl.get("enabled", True),
+                    dl.get("time_cap_s", 30),
+                )
+            )
+        except Exception:  # noqa: BLE001 - no estimate never blocks a run
+            out[r["run_id"]] = None
+    return out
+
+
+def run_config(
+    cfg,
+    shard_spec=None,
+    resume=False,
+    jobs=1,
+    dry_run=False,
+    verbosity=None,
+    plots=True,
+    max_time=None,
+    force=False,
+    overrides=None,
+):
+    from hpcqc.experiments.estimate import fmt_t
+
+    cfg = load_config(cfg, overrides)
+    runs, skipped = expand(cfg)
+    runs = shard(runs, shard_spec)
+    out_dir = output_dir(cfg)
+    if resume:
+        runs = [r for r in runs if not os.path.exists(os.path.join(out_dir, r["run_id"] + ".json"))]
+    est = estimate_runs(runs, cfg)
+    tot = sum(v for v in est.values() if v)
+    print(
+        f"{len(runs)} runs; estimated {fmt_t(tot)} single-core in total, {fmt_t(tot / max(jobs, 1))} with --jobs {jobs} "  # noqa: E501
+        f"(laptop; `hpcqc estimate --help` for the basis)"
+    )
+    too_long = [r for r in runs if max_time and (est.get(r["run_id"]) or 0) > max_time]
+    if dry_run:
+        print(f"({len(skipped)} skipped as incompatible)")
+        for r in runs:
+            v = est.get(r["run_id"])
+            flag = "  > --max-time" if r in too_long else ""
+            print(f"   {fmt_t(v) if v else '?':>10s}  {r['run_id']}{flag}")
+        for s in skipped:
+            print("   skip", s)
+        return runs, skipped
+    if too_long and not force:
+        print(f"not starting {len(too_long)} run(s) estimated above --max-time {max_time:.0f} s (use --force):")
+        for r in too_long:
+            print(f"   {fmt_t(est[r['run_id']]):>10s}  {r['run_id']}")
+        runs = [r for r in runs if r not in too_long]
+    os.makedirs(out_dir, exist_ok=True)
+    errors = []
+    if jobs > 1:
+        for rid, err in _parallel(runs, cfg, out_dir, jobs):
+            print(("FAIL " if err else "done ") + rid, flush=True)
+            if err:
+                errors.append((rid, err))
+                print(err[-1500:], flush=True)
+    else:
+        for r in runs:
+            try:
+                run_one(r, cfg, verbosity=verbosity, out_dir=out_dir)
+            except Exception:
+                errors.append((r["run_id"], traceback.format_exc()))
+                print("FAIL", r["run_id"], errors[-1][1][-1500:], flush=True)
+    if errors:  # keep every traceback next to the results
+        with open(os.path.join(out_dir, "errors.log"), "a") as f:
+            for rid, err in errors:
+                f.write(f"=== {rid} ({time.strftime('%Y-%m-%d %H:%M:%S')})\n{err}\n")
+    if plots and cfg["output"].get("plots", True):
+        try:
+            from hpcqc.analysis.figures import make_figures
+
+            for p in make_figures([out_dir], out_dir=os.path.join(out_dir, "figures")):
+                print("figure:", p)
+        except Exception as e:  # pragma: no cover
+            print("plotting failed:", e)
+    return runs, errors

@@ -8,9 +8,11 @@ per layer, plus a cost layer for QAOA-type problems):
      molecular pools (O = H is not in i g there, so Theorem 1 does not apply);
   3. empirical variances of the same ensemble at depths 2 ... 256 (S circuits each);
   4. depth L* from which the empirical loss variance stays within 15 % of the prediction.
-Output: reports/ragone_check.{json,md}, reports/ragone/*.png|pdf. Raw log: reports/bench/ragone_check.txt.
+Output: reports/generated/ragone_check.{json,md}, reports/generated/ragone/*.png|pdf.
+Raw log: reports/generated/bench/ragone_check.txt.
 Usage: python scripts/bench/ragone_check.py [--S 300] [--depths 2,4,...] [--cases tsp4,tsp5,tsp6,ring,h4]
 """
+
 import argparse
 import json
 import os
@@ -51,8 +53,9 @@ def cases(which):
 
 
 def exact_info(pr, gens, cap):
-    from hpcqc.diagnostics.dla import AlgebraTracker
-    t = AlgebraTracker(pr, time_cap_s=cap, dim_cap=10 ** 6, mem_cap_gb=6, hint_gens=gens)
+    from hpcqc.dla import AlgebraTracker
+
+    t = AlgebraTracker(pr, time_cap_s=cap, dim_cap=10**6, mem_cap_gb=6, hint_gens=gens)
     r = None
     for g in gens:
         r = t.add(g.name, g)
@@ -63,10 +66,11 @@ def exact_info(pr, gens, cap):
 
 def analyse(spec, pool_name, depths, S, cap):
     from hpcqc.diagnostics import lie_variance as LV
-    from hpcqc.diagnostics.dla.spaces import block_bfs
     from hpcqc.diagnostics.gradvar import _hs2
-    from hpcqc.methods.grow.adapt import default_cost_layer
+    from hpcqc.dla.spaces import block_bfs
     from hpcqc.problems import make_problem
+    from hpcqc.problems.base import default_cost_layer
+
     pr = make_problem(spec)
     pool = pr.pool(pool_name)
     cost = default_cost_layer(pr)
@@ -80,17 +84,27 @@ def analyse(spec, pool_name, depths, S, cap):
     hs2 = [_hs2(g, d) for g in pool]
     O = LV.dense(pr.H, d)
     psi = np.asarray(pr.psi0, dtype=complex)
-    res = {"problem": pr.name, "pool": pool_name, "pool_size": len(pool), "cost_layer": bool(cost), "d": d,
-           "dim_exact": ex.get("dim"), "dim_status": ex.get("status"), "exact_s": round(t_exact, 1),
-           "dim_sector": {k: v for k, v in ex.items() if k.startswith("dim_sector") or k in ("block_size", "dim_block")}}
+    res = {
+        "problem": pr.name,
+        "pool": pool_name,
+        "pool_size": len(pool),
+        "cost_layer": bool(cost),
+        "d": d,
+        "dim_exact": ex.get("dim"),
+        "dim_status": ex.get("status"),
+        "exact_s": round(t_exact, 1),
+        "dim_sector": {k: v for k, v in ex.items() if k.startswith("dim_sector") or k in ("block_size", "dim_block")},
+    }
     t1 = time.time()
     if pr.kind == "molecule":
         hf = int(np.flatnonzero(np.abs(psi) > 0.5)[0])
         blk = block_bfs(hf, [np.abs(m) > 1e-12 for m in mats])
         N = len(blk)
         res["theorem1_applies"] = False
-        res["why"] = ("molecular pool: generators i*(real antisymmetric), HF start and H real -> O has zero "
-                      "projection onto i so(N); deep limit from the uniform real sphere instead")
+        res["why"] = (
+            "molecular pool: generators i*(real antisymmetric), HF start and H real -> O has zero "
+            "projection onto i so(N); deep limit from the uniform real sphere instead"
+        )
         res["block"] = N
         full = ex.get("dim_block") == N * (N - 1) // 2
         res["block_algebra_is_so(N)"] = bool(full)
@@ -103,13 +117,13 @@ def analyse(spec, pool_name, depths, S, cap):
             # what Theorem 1 would say (projection of O onto i so(N) is zero -> variance 0)
             res["theorem1_would_predict"] = 0.0
     else:
-        res["theorem1_applies"] = bool(cost)          # O = H = H_C is a generator -> O in i g
+        res["theorem1_applies"] = bool(cost)  # O = H = H_C is a generator -> O in i g
         sectors, full = [np.eye(d)], [ex.get("dim") == d * d]
         perm = None
         if pr.kind == "feasible" and "R" in (pr.dla or {}):
             perm = np.asarray(pr.dla["R"])
         elif "chain" in pr.tags or pr.kind in ("qubit", "chain"):
-            perm = np.arange(d) ^ (d - 1)                # global X parity (bit complement)
+            perm = np.arange(d) ^ (d - 1)  # global X parity (bit complement)
         if perm is not None and all(LV.commutes_with_perm(m, perm) for m in mats):
             sectors = LV.involution_sectors(perm)
             fs = []
@@ -120,13 +134,15 @@ def analyse(spec, pool_name, depths, S, cap):
             full = fs
             res["sectors"] = [S_.shape[1] for S_ in sectors]
         try:
-            res["prediction"] = LV.predict_unitary(mats, O, psi, pmats, hs2, sectors, full,
-                                                   max_basis=max(ex.get("dim") or 0, 1) + 5)
+            res["prediction"] = LV.predict_unitary(
+                mats, O, psi, pmats, hs2, sectors, full, max_basis=max(ex.get("dim") or 0, 1) + 5
+            )
         except Exception as e:  # noqa: BLE001
             res["prediction"] = None
             res["prediction_error"] = repr(e)
     res["predict_s"] = round(time.time() - t1, 1)
     from hpcqc.diagnostics.lie_variance import sample_deep
+
     emp = []
     for L in depths:
         t2 = time.time()
@@ -164,14 +180,18 @@ def fmt(x, nd=3):
 
 def figures(results, od):
     import matplotlib
+
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
+
     os.makedirs(od, exist_ok=True)
-    panels = [("TSP-4 feasible (cost layer + pool)", lambda r: r["problem"].startswith("tsp4")),
-              ("TSP-5 feasible", lambda r: r["problem"].startswith("tsp5")),
-              ("TSP-6 feasible", lambda r: r["problem"].startswith("tsp6")),
-              ("ring (cost layer + pool)", lambda r: r["problem"].startswith("ring")),
-              ("H4 (pool only, HF start)", lambda r: r["problem"].startswith("h4"))]
+    panels = [
+        ("TSP-4 feasible (cost layer + pool)", lambda r: r["problem"].startswith("tsp4")),
+        ("TSP-5 feasible", lambda r: r["problem"].startswith("tsp5")),
+        ("TSP-6 feasible", lambda r: r["problem"].startswith("tsp6")),
+        ("ring (cost layer + pool)", lambda r: r["problem"].startswith("ring")),
+        ("H4 (pool only, HF start)", lambda r: r["problem"].startswith("h4")),
+    ]
     # colour = pool (fixed order), line style = instance (seed / size)
     pools = ["city", "pos", "adj", "G_all", "x_single", "x_plus", "fermionic", "qubit"]
     pcol = {p_: COLORS[i] for i, p_ in enumerate(pools)}
@@ -184,8 +204,17 @@ def figures(results, od):
                 ls = "-" if insts.index(r["problem"]) == 0 else (0, (4, 2))
                 xs = [e["depth"] for e in r["empirical"]]
                 ys = [e.get(f"ratio_{kind}") for e in r["empirical"]]
-                ax.plot(xs, ys, marker="o", ls=ls, color=pcol.get(r["pool"], INK2), lw=1.5, ms=4, mec="white",
-                        label=f"{r['problem']} | {r['pool']} (dim {r['dim_exact']})")
+                ax.plot(
+                    xs,
+                    ys,
+                    marker="o",
+                    ls=ls,
+                    color=pcol.get(r["pool"], INK2),
+                    lw=1.5,
+                    ms=4,
+                    mec="white",
+                    label=f"{r['problem']} | {r['pool']} (dim {r['dim_exact']})",
+                )
             ax.axhline(1, color=INK, lw=0.8)
             ax.axhspan(0.85, 1.15, color="#eeeeee", zorder=0)
             ax.set_xscale("log", base=2)
@@ -197,16 +226,24 @@ def figures(results, od):
                 ax.spines[s_].set_visible(False)
             ax.legend(fontsize=6, frameon=False)
         axes[0].set_ylabel(f"measured / predicted Var[{'loss' if kind == 'loss' else 'mid gradient'}]", color=INK2)
-        fig.suptitle(("Loss" if kind == "loss" else "Mid-circuit gradient") + " variance vs the deep-circuit "
-                     "prediction from the Lie algebra (1 = Ragone Thm 1, or the SO(N) sphere formula for H4; grey "
-                     "band ±15 %; colour = pool, dashed = second instance)", fontsize=10, color=INK, x=0.01, ha="left")
+        fig.suptitle(
+            ("Loss" if kind == "loss" else "Mid-circuit gradient") + " variance vs the deep-circuit "
+            "prediction from the Lie algebra (1 = Ragone Thm 1, or the SO(N) sphere formula for H4; grey "
+            "band ±15 %; colour = pool, dashed = second instance)",
+            fontsize=10,
+            color=INK,
+            x=0.01,
+            ha="left",
+        )
         fig.tight_layout()
         for ext in ("png", "pdf"):
             fig.savefig(os.path.join(od, f"ratio_{kind}.{ext}"), dpi=160)
         plt.close(fig)
-    fams = [("TSP feasible (cost layer + pool)", lambda r: r["problem"].startswith("tsp")),
-            ("ring (cost layer + pool)", lambda r: r["problem"].startswith("ring")),
-            ("H4 (pool only, HF start)", lambda r: r["problem"].startswith("h4"))]
+    fams = [
+        ("TSP feasible (cost layer + pool)", lambda r: r["problem"].startswith("tsp")),
+        ("ring (cost layer + pool)", lambda r: r["problem"].startswith("ring")),
+        ("H4 (pool only, HF start)", lambda r: r["problem"].startswith("h4")),
+    ]
     # deep-limit variance vs dim g (prediction and measured at the largest depth)
     fig, ax = plt.subplots(figsize=(6.5, 4))
     for i, (title, sel) in enumerate(fams):
@@ -214,11 +251,25 @@ def figures(results, od):
         if not rs:
             continue
         x = [r["dim_exact"] for r in rs]
-        ax.plot(x, [r["empirical"][-1]["var_loss"] for r in rs], "o", color=COLORS[i], ms=7, mec="white",
-                label=f"{title}: measured (deepest)")
-        ax.plot(x, [r["prediction"]["var_loss"] for r in rs], "D", color=COLORS[i], ms=5, mfc="white",
-                label=f"{title}: predicted")
-    xx = np.logspace(0.5, 4.3, 50)
+        ax.plot(
+            x,
+            [r["empirical"][-1]["var_loss"] for r in rs],
+            "o",
+            color=COLORS[i],
+            ms=7,
+            mec="white",
+            label=f"{title}: measured (deepest)",
+        )
+        ax.plot(
+            x,
+            [r["prediction"]["var_loss"] for r in rs],
+            "D",
+            color=COLORS[i],
+            ms=5,
+            mfc="white",
+            label=f"{title}: predicted",
+        )
+    np.logspace(0.5, 4.3, 50)
     ax.set_xscale("log")
     ax.set_yscale("log")
     ax.set_xlabel("dim g (exact)", color=INK2)
@@ -235,36 +286,51 @@ def figures(results, od):
 
 
 def markdown(results):
-    L = ["# Does dim(g) predict the variance in the P3 experiments? (Ragone et al. 2024)", "",
-         "Generated by `scripts/bench/ragone_check.py`. Ensemble = P3 `gradvar.fixed_depth` (random pool operator per "
-         "layer; QAOA-type problems add a cost layer). Prediction = deep-circuit limit (Theorem 1 of Ragone et al. "
-         "2024 where O ∈ ig; the SO(N) sphere formula for the molecular pools, where Theorem 1 does not apply). "
-         "L* = depth from which the measured variance stays within 15 % (loss) / 20 % (gradient) of the prediction.",
-         "", "![loss ratio](ragone/ratio_loss.png)", "", "![grad ratio](ragone/ratio_grad.png)", "",
-         "![var vs dim](ragone/var_vs_dim.png)", "",
-         "| problem | pool | dim g | Thm 1 applies | ideals (dim: P(ρ), P(O)) | pred. Var[loss] | meas. at 4 / 16 / 64 / max depth | L* loss | pred. Var[grad] | meas. grad at 4 / 64 / max | L* grad |",
-         "|---|---|---|---|---|---|---|---|---|---|---|"]
+    L = [
+        "# Does dim(g) predict the variance in the P3 experiments? (Ragone et al. 2024)",
+        "",
+        "Generated by `scripts/bench/ragone_check.py`. Ensemble = P3 `gradvar.fixed_depth` (random pool operator per "
+        "layer; QAOA-type problems add a cost layer). Prediction = deep-circuit limit (Theorem 1 of Ragone et al. "
+        "2024 where O ∈ ig; the SO(N) sphere formula for the molecular pools, where Theorem 1 does not apply). "
+        "L* = depth from which the measured variance stays within 15 % (loss) / 20 % (gradient) of the prediction.",
+        "",
+        "![loss ratio](ragone/ratio_loss.png)",
+        "",
+        "![grad ratio](ragone/ratio_grad.png)",
+        "",
+        "![var vs dim](ragone/var_vs_dim.png)",
+        "",
+        "| problem | pool | dim g | Thm 1 applies | ideals (dim: P(ρ), P(O)) | pred. Var[loss] | meas. at 4 / 16 / 64 / max depth | L* loss | pred. Var[grad] | meas. grad at 4 / 64 / max | L* grad |",  # noqa: E501
+        "|---|---|---|---|---|---|---|---|---|---|---|",
+    ]
     for r in results:
         p = r.get("prediction") or {}
         emp = {e["depth"]: e for e in r["empirical"]}
         last = r["empirical"][-1]
-        ideals = "; ".join(f"{i['dim']}: {fmt(i['P_rho'])}, {fmt(i['P_O'])}" for i in p.get("ideals", [])) \
-            if "ideals" in p else (f"so({p['N']}) sphere" if p else r.get("prediction_error", "-"))
-        L.append(f"| {r['problem']} | {r['pool']} | {r['dim_exact']} ({r['dim_status']}) | "
-                 f"{'yes' if r['theorem1_applies'] else 'no'} | {ideals} | {fmt(p.get('var_loss'))} | "
-                 + " / ".join(fmt(emp[k]["var_loss"]) if k in emp else "-" for k in (4, 16, 64))
-                 + f" / {fmt(last['var_loss'])} (d={last['depth']}) | {fmt(r.get('L_star_loss'))} | "
-                 f"{fmt(p.get('var_grad'))} | "
-                 + " / ".join(fmt(emp[k]["var_grad"]) if k in emp else "-" for k in (4, 64))
-                 + f" / {fmt(last['var_grad'])} | {fmt(r.get('L_star_grad'))} |")
+        ideals = (
+            "; ".join(f"{i['dim']}: {fmt(i['P_rho'])}, {fmt(i['P_O'])}" for i in p.get("ideals", []))
+            if "ideals" in p
+            else (f"so({p['N']}) sphere" if p else r.get("prediction_error", "-"))
+        )
+        L.append(
+            f"| {r['problem']} | {r['pool']} | {r['dim_exact']} ({r['dim_status']}) | "
+            f"{'yes' if r['theorem1_applies'] else 'no'} | {ideals} | {fmt(p.get('var_loss'))} | "
+            + " / ".join(fmt(emp[k]["var_loss"]) if k in emp else "-" for k in (4, 16, 64))
+            + f" / {fmt(last['var_loss'])} (d={last['depth']}) | {fmt(r.get('L_star_loss'))} | "
+            f"{fmt(p.get('var_grad'))} | "
+            + " / ".join(fmt(emp[k]["var_grad"]) if k in emp else "-" for k in (4, 64))
+            + f" / {fmt(last['var_grad'])} | {fmt(r.get('L_star_grad'))} |"
+        )
     L.append("")
     for r in results:
         p = r.get("prediction") or {}
         for n in p.get("notes", []):
             L.append(f"- {r['problem']}|{r['pool']}: {n}")
         if r.get("why"):
-            L.append(f"- {r['problem']}|{r['pool']}: {r['why']}; block N = {r.get('block')}, so(N) = "
-                     f"{r.get('block_algebra_is_so(N)')}")
+            L.append(
+                f"- {r['problem']}|{r['pool']}: {r['why']}; block N = {r.get('block')}, so(N) = "
+                f"{r.get('block_algebra_is_so(N)')}"
+            )
     return "\n".join(L) + "\n"
 
 
@@ -282,6 +348,7 @@ def main():
     done = {(r["problem"], r["pool"]) for r in results}
     for spec, pool in cases(a.cases.split(",")):
         from hpcqc.problems import make_problem
+
         name = make_problem(spec).name
         if (name, pool) in done:
             continue
@@ -293,15 +360,17 @@ def main():
             continue
         results.append(r)
         p = r.get("prediction") or {}
-        print(f"{name}|{pool}: dim {r['dim_exact']} ({r['dim_status']}), Thm1 {r['theorem1_applies']}, "
-              f"pred loss {fmt(p.get('var_loss'))} grad {fmt(p.get('var_grad'))}; measured loss "
-              + ", ".join(f"{e['depth']}:{fmt(e['var_loss'])}" for e in r["empirical"])
-              + f"; L*loss={r.get('L_star_loss')} L*grad={r.get('L_star_grad')} ({time.time() - t0:.0f}s)",
-              flush=True)
+        print(
+            f"{name}|{pool}: dim {r['dim_exact']} ({r['dim_status']}), Thm1 {r['theorem1_applies']}, "
+            f"pred loss {fmt(p.get('var_loss'))} grad {fmt(p.get('var_grad'))}; measured loss "
+            + ", ".join(f"{e['depth']}:{fmt(e['var_loss'])}" for e in r["empirical"])
+            + f"; L*loss={r.get('L_star_loss')} L*grad={r.get('L_star_grad')} ({time.time() - t0:.0f}s)",
+            flush=True,
+        )
         json.dump(results, open(out_json, "w"), indent=1, default=float)
     figures(results, os.path.join(ROOT, "reports", "ragone"))
     open(os.path.join(ROOT, "reports", "ragone_check.md"), "w").write(markdown(results))
-    print("wrote reports/ragone_check.md", flush=True)
+    print("wrote reports/generated/ragone_check.md", flush=True)
 
 
 if __name__ == "__main__":

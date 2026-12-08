@@ -100,6 +100,22 @@ class Generator:
     def involutory(self) -> bool:
         return False
 
+    def op_norm(self) -> float:
+        """Spectral norm ||G|| (or an upper bound), for scale-free gradient shares |g| / (2 dH ||G||) <= 1.
+        Generic fallback: largest |eigenvalue| by Lanczos on matvec (dense for d <= 64); cached."""
+        if getattr(self, "_op_norm", None) is None:
+            if self.involutory:
+                self._op_norm = 1.0
+            elif self.d <= 64:
+                self._op_norm = float(np.max(np.abs(np.linalg.eigvalsh(self.dense()))))
+            else:
+                from scipy.sparse.linalg import LinearOperator, eigsh
+
+                A = LinearOperator((self.d, self.d), matvec=lambda v: self.matvec(np.asarray(v, dtype=DTYPE).ravel()),
+                                   dtype=DTYPE)  # fmt: skip
+                self._op_norm = float(abs(eigsh(A, k=1, which="LM", return_eigenvectors=False, tol=1e-6)[0]))
+        return self._op_norm
+
     # --- exact algebra
     def gfp(self, p: int = P_DEFAULT, draw: int = 0) -> np.ndarray:
         if self.gfp_fn is not None:
@@ -196,6 +212,11 @@ class PauliSum(Generator):
     def involutory(self):
         return len(self.terms) == 1 and abs(abs(self.c[0]) - 1) < 1e-14
 
+    def op_norm(self):
+        """sum |c_k|: exact for one string and for sums like sum X (commuting strings, common eigenvector);
+        otherwise an upper bound, which still keeps |g| / (2 dH ||G||) <= 1."""
+        return float(np.sum(np.abs(self.c))) if len(self.terms) else 0.0
+
     def expm(self, theta, psi):
         if on_gpu(psi):
             return _gpu().expm(self, theta, psi)
@@ -271,6 +292,9 @@ class Diagonal(Generator):
         super().__init__(name, len(h), n, tuple(range(n)) if n else (), generic, meta)
         self.diag = h
 
+    def op_norm(self):
+        return float(np.max(np.abs(self.diag))) if len(self.diag) else 0.0
+
     def matvec(self, psi):
         if on_gpu(psi):
             return _gpu().matvec(self, psi)
@@ -319,6 +343,9 @@ class PermInvolution(Generator):
     def involutory(self):
         return self.mask is None
 
+    def op_norm(self):
+        return 1.0  # eigenvalues +-1 on the mask, 0 elsewhere
+
     def expm(self, theta, psi):
         if on_gpu(psi):
             return _gpu().expm(self, theta, psi)
@@ -359,6 +386,11 @@ class Antisym(Generator):
     @property
     def involutory(self):
         return self._sq  # (iA)^2 = -A^2 = I
+
+    def op_norm(self):
+        if self._cubic:  # A^3 = -A: eigenvalues of iA in {0, +-1}
+            return 1.0 if self.A.nnz else 0.0
+        return Generator.op_norm(self)
 
     def expm(self, theta, psi):
         if on_gpu(psi):

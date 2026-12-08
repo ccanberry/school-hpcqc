@@ -185,9 +185,14 @@ def _tsp_metrics(L, opt_mask, p1_mask, feas_idx=None, Lopt=None):
 
 
 @register("tsp")
-def tsp(cities=4, encoding="feasible", seed=9100, penalty=None, target_p1=0.5, name=None, squared=False):
+def tsp(
+    cities=4, encoding="feasible", seed=9100, penalty=None, target_p1=0.5, name=None, squared=False, cost_scale=1.0
+):
+    """cost_scale multiplies every distance (scale-invariance tests of stop rules); the default 1 keeps the
+    distances normalised to max 1. The exact algebra is unaffected (generic integer weights)."""
     n = cities
     xy, D = coords_distances(n, seed)
+    D = D * float(cost_scale)
     S = FeasibleSpace(n)
     L = tour_lengths(D, S.tours)
     if squared:
@@ -195,14 +200,15 @@ def tsp(cities=4, encoding="feasible", seed=9100, penalty=None, target_p1=0.5, n
     Lopt = float(L.min())
     opt = np.isclose(L, Lopt)
     p1 = L <= 1.01 * Lopt + 1e-12
-    meta = {"cities": n, "seed": seed, "encoding": encoding, "L_opt": Lopt, "F": S.F, "coords": xy.tolist()}
+    meta = {"cities": n, "seed": seed, "encoding": encoding, "L_opt": Lopt, "F": S.F, "coords": xy.tolist(),
+            "cost_scale": float(cost_scale)}  # fmt: skip
     labels = lambda k: "0-" + "-".join(map(str, S.tours[k])) if k < S.F else str(k)  # noqa: E731
     if encoding == "feasible":
         HC = Diagonal("HC", L, generic=True)
         HC.gfp_fn = lambda p, draw: np.diag(S.int_lengths(draw, p, squared).astype(np.float64))
         psi0 = np.full(S.F, S.F**-0.5, dtype=complex)
         prob = Problem(
-            name=name or f"tsp{n}f-s{seed}",
+            name=name or f"tsp{n}f-s{seed}" + (f"-x{cost_scale:g}" if cost_scale != 1 else ""),
             kind="feasible",
             d=S.F,
             H=HC,

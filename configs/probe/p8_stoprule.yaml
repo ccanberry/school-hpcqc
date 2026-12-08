@@ -1,0 +1,44 @@
+# Probe P8: a scale-free stop rule for ADAPT (FINDINGS 3.12).
+# |g_j| = 2 dH ||G_j|| s_j splits the ADAPT gradient into a convergence factor dH (energy std) and a visibility factor
+# s_j in [0, 1]. The usual rule max|g| < eps thresholds their product, in the units of H. The relative rule stops
+# "converged" when dH / dH0 < delta and "stalled" when max s_j < tau; both are invariant under H -> aH.
+# A stop rule does not change the trajectory before it fires, so every run here goes to p_max with the stop disabled
+# (stop_tau = stop_delta = 0) while logging max|g|, max s and dH at every selection; every eps / (delta, tau) is then
+# replayed on the logged trajectories (scripts/bench/p8_stoprule_replay.py). The only run-level factor is the trial
+# angle: gamma0 = 0.01 in the units of H (Zhu 2022) vs gamma0 = 0.02 / dH(psi0) (the same angle on weighted MaxCut,
+# median dH0 = 1.8, transferred by scale).
+# TSP at cost_scale 0.1 / 1 / 10 tests scale invariance; MaxCut, rings (pool walls, FINDINGS 3.10) and H4 test
+# whether one (delta, tau) transfers across families. Calibration seeds only.
+name: p8_stoprule
+seeds_policy: calib
+blocks:
+  - problems:
+      - {type: tsp, encoding: feasible, cities: 5, cost_scale: [0.1, 1.0, 10.0],
+         seeds: [1090, 1091, 1092, 1093, 1094, 1095, 1096, 1097, 1098, 1099]}
+      - {type: tsp, encoding: feasible, cities: 6, cost_scale: [0.1, 1.0, 10.0], seeds: [1090, 1091, 1092, 1093]}
+    methods:
+      - {name: adapt_qaoa, params: {pool: [city, pos], stop_rule: relative, stop_tau: 0.0, stop_delta: 0.0,
+                                    gamma0_unit: abs, gamma0: 0.01, init_gamma: 0.01}}
+      - {name: adapt_qaoa, params: {pool: [city, pos], stop_rule: relative, stop_tau: 0.0, stop_delta: 0.0,
+                                    gamma0_unit: dH0, gamma0: 0.02, init_gamma: 0.02}}
+  - problems:
+      - {type: maxcut, n: [6, 8], weighted: true, seeds: [1090, 1091, 1092, 1093, 1094, 1095, 1096, 1097, 1098, 1099]}
+      - {preset: ring6}
+      - {preset: ring8}
+    methods:
+      - {name: adapt_qaoa, params: {pool: [x_single, x_plus, multi_qubit], stop_rule: relative, stop_tau: 0.0,
+                                    stop_delta: 0.0, gamma0_unit: abs, gamma0: 0.01, init_gamma: 0.01}}
+      - {name: adapt_qaoa, params: {pool: [x_single, x_plus, multi_qubit], stop_rule: relative, stop_tau: 0.0,
+                                    stop_delta: 0.0, gamma0_unit: dH0, gamma0: 0.02, init_gamma: 0.02}}
+  - problems:
+      - {type: molecule, name: H4, bond: [1.0, 1.5, 2.0, 2.5]}
+    methods:
+      - {name: adapt_vqe, params: {pool: [fermionic, qubit], stop_rule: relative, stop_tau: 0.0, stop_delta: 0.0}}
+optimizers:
+  - {name: bfgs, gtol: 1.0e-5, maxiter: 500}
+budget: {B: null}
+diagnostics:
+  dla: {enabled: false}
+  metric_rank: false
+trace: {verbosity: 0, file: true}
+output: {dir: "results/probe/p8_stoprule", plots: false}

@@ -224,6 +224,34 @@ zero-gradient operator; it now stops ("stalled").
   push and merge into `thesis`.
 - Unused 4.9 GB `.venv` inside the repo (the environment is `~/.venvs/hpcqc`): delete only with the author's OK.
 
+## 2026-12-08 evening (later): probes P5–P8, stall diagnostic, scale-free stop rule (not committed)
+
+- **Probes P5, P6** (FINDINGS 3.8, 3.9): the ε step-0 stops are a threshold artefact. The pool's algebra predicts
+  the cost of random growth, not of gradient-selected growth.
+- **Stall classification** (`src/hpcqc/diagnostics/stalls.py`, `scripts/bench/stall_diagnostic.py`, tests in
+  `tests/unit/test_stalls.py`): wall class per run and pool floors. A rerun including P5 is in progress; FINDINGS
+  3.10 follows.
+- **Variance prediction of random-growth cost** (`scripts/bench/p5_variance_prediction.py`): TSP-4/5 done,
+  TSP-6 running; FINDINGS 3.11 follows.
+- **Scale-free ADAPT stop rule** (FINDINGS 3.12, decision P46): `AdaptPolicy` options `stop_rule: relative`
+  (`stop_delta`, `stop_tau`), `gamma0_unit: dH0`, `opt_unit: dH0`.
+  - New supporting code: `Generator.op_norm`, `ctx.optimize(obj_scale=…)`, and a TSP `cost_scale`.
+  - Defaults unchanged, so earlier runs reproduce.
+  - Probes P8 / P8b (466 runs), replay `scripts/bench/p8_stoprule_replay.py`, tests
+    `tests/unit/test_relative_stop.py` (3 tests).
+- **Finished:**
+  - TSP-7 at 150 steps: every run reaches the target; random growth: city pool cheaper on 2 of 4 instances
+    (median 1.32), gradient: 0.82 (`reports/generated/p7b_tsp7_summary.md`).
+  - TSP-6 variance predictions: 1.98 predicted vs 2.01 measured on 4 instances
+    (`reports/generated/varpred/compare_all.md`).
+- **Still running at wrap-up:** the stall diagnostic (`reports/generated/stalls/`).
+- **Wrap-up (2026-12-08):**
+  - wrap-up document: https://claude.ai/artifact/JruCxA8Eu2kfA7nVZZCKwh (status, findings, directions,
+    experiment phase, decisions);
+  - `CLAUDE.md` (agent orientation) and `docs/USER_GUIDE.md` (CLI + GUI, screenshots in `docs/img/`);
+  - GUI deep link `?dir=<result folder>`.
+  - **Nothing is committed since 11dfbdd.**
+
 ## Wall times (laptop, WSL2, 22 cores; single-thread BLAS)
 
 | task | time |

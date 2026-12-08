@@ -1,0 +1,35 @@
+# Probe P8b: the fully scale-free ADAPT arm for P8 (configs/probe/p8_stoprule.yaml; FINDINGS 3.12). P8's g0/dH0 arm
+# scaled only the trial and initial angles; the inner BFGS still optimised E with an absolute gtol over angles in the
+# units of H, which breaks scale invariance once the run nears convergence. Here opt_unit = dH0 also parametrises the
+# cost angles as gamma~ = gamma * dH0 and minimises E / dH0 (same minimiser). Same problems, seeds and stop-disabled
+# logging as P8; results go to the same folder for the replay (scripts/bench/p8_stoprule_replay.py).
+name: p8b_stoprule
+seeds_policy: calib
+blocks:
+  - problems:
+      - {type: tsp, encoding: feasible, cities: 5, cost_scale: [0.1, 1.0, 10.0],
+         seeds: [1090, 1091, 1092, 1093, 1094, 1095, 1096, 1097, 1098, 1099]}
+      - {type: tsp, encoding: feasible, cities: 6, cost_scale: [0.1, 1.0, 10.0], seeds: [1090, 1091, 1092, 1093]}
+    methods:
+      - {name: adapt_qaoa, params: {pool: [city, pos], stop_rule: relative, stop_tau: 0.0, stop_delta: 0.0,
+                                    gamma0_unit: dH0, opt_unit: dH0, gamma0: 0.02, init_gamma: 0.02}}
+  - problems:
+      - {type: maxcut, n: [6, 8], weighted: true, seeds: [1090, 1091, 1092, 1093, 1094, 1095, 1096, 1097, 1098, 1099]}
+      - {preset: ring6}
+      - {preset: ring8}
+    methods:
+      - {name: adapt_qaoa, params: {pool: [x_single, x_plus, multi_qubit], stop_rule: relative, stop_tau: 0.0,
+                                    stop_delta: 0.0, gamma0_unit: dH0, opt_unit: dH0, gamma0: 0.02, init_gamma: 0.02}}
+  - problems:
+      - {type: molecule, name: H4, bond: [1.0, 1.5, 2.0, 2.5]}
+    methods:
+      - {name: adapt_vqe, params: {pool: [fermionic, qubit], stop_rule: relative, stop_tau: 0.0, stop_delta: 0.0,
+                                   opt_unit: dH0}}
+optimizers:
+  - {name: bfgs, gtol: 1.0e-5, maxiter: 500}
+budget: {B: null}
+diagnostics:
+  dla: {enabled: false}
+  metric_rank: false
+trace: {verbosity: 0, file: true}
+output: {dir: "results/probe/p8_stoprule", plots: false}

@@ -28,7 +28,7 @@ def set_new_angles(pol, s, L, ctx):
     slot = 1 if L.meta.get("cost") else 0
     k = off + slot
     if L.meta.get("cost"):
-        s.params[off] = pol.p["gamma0"]
+        s.params[off] = pol.p["gamma0"] * getattr(pol, "_gunit", 1.0) / getattr(pol, "_cscale", 1.0)
     s.trainable[off : off + len(L.params)] = False
     ops = s.ops()
     g_new = ctx.engine.energy_grad(ops, s.params, pr.psi0, pr.H)[1][k]  # derivative wrt the new angle

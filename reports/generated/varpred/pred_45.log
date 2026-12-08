@@ -1,0 +1,46 @@
+# p5_variance_prediction predict
+# date 2026-12-08 19:30:08; git 11dfbdd (branch thesis, src/hpcqc/ dirty)
+# python 3.11.18; numpy 2.3.1; scipy 1.16.0; cupy 14.2.0
+# Linux-6.6.87.2-microsoft-standard-WSL2-x86_64-with-glibc2.35; cores 22; RAM 15.3 GB; GPU NVIDIA GeForce RTX 4070 Laptop GPU, 597.01; load avg (8.216796875, 7.35595703125, 7.482421875)
+# HPCQC_THREADS=1 HPCQC_DEVICE=auto
+# command: scripts/bench/p5_variance_prediction.py predict --cities 4,5 --seeds 1090-1099 --out reports/generated/varpred/pred_45.jsonl
+{"cities": 4, "seed": 1090, "pool": "city", "dim": 18, "var_grad_norm": 0.007849651569844131, "seconds": 0.7, "error": null}
+{"cities": 4, "seed": 1090, "pool": "pos", "dim": 36, "var_grad_norm": 0.004613672759418585, "seconds": 0.0, "error": null}
+{"cities": 4, "seed": 1091, "pool": "city", "dim": 18, "var_grad_norm": 0.0016571340698956262, "seconds": 0.0, "error": null}
+{"cities": 4, "seed": 1091, "pool": "pos", "dim": 36, "var_grad_norm": 0.0009739890043468739, "seconds": 0.0, "error": null}
+{"cities": 4, "seed": 1092, "pool": "city", "dim": 18, "var_grad_norm": 0.006921467018898897, "seconds": 0.0, "error": null}
+{"cities": 4, "seed": 1092, "pool": "pos", "dim": 36, "var_grad_norm": 0.0040681275539649455, "seconds": 0.0, "error": null}
+{"cities": 4, "seed": 1093, "pool": "city", "dim": 18, "var_grad_norm": 0.008761440123281032, "seconds": 0.0, "error": null}
+{"cities": 4, "seed": 1093, "pool": "pos", "dim": 36, "var_grad_norm": 0.005149581133683597, "seconds": 0.0, "error": null}
+{"cities": 4, "seed": 1094, "pool": "city", "dim": 18, "var_grad_norm": 0.013029446738564779, "seconds": 0.0, "error": null}
+{"cities": 4, "seed": 1094, "pool": "pos", "dim": 36, "var_grad_norm": 0.007658123797360572, "seconds": 0.0, "error": null}
+{"cities": 4, "seed": 1095, "pool": "city", "dim": 18, "var_grad_norm": 0.001828042977050774, "seconds": 0.0, "error": null}
+{"cities": 4, "seed": 1095, "pool": "pos", "dim": 36, "var_grad_norm": 0.0010744415865113872, "seconds": 0.0, "error": null}
+{"cities": 4, "seed": 1096, "pool": "city", "dim": 18, "var_grad_norm": 0.007326324589465774, "seconds": 0.0, "error": null}
+{"cities": 4, "seed": 1096, "pool": "pos", "dim": 36, "var_grad_norm": 0.0043060846566655925, "seconds": 0.0, "error": null}
+{"cities": 4, "seed": 1097, "pool": "city", "dim": 18, "var_grad_norm": 0.0001861186081932372, "seconds": 0.0, "error": null}
+{"cities": 4, "seed": 1097, "pool": "pos", "dim": 36, "var_grad_norm": 0.00010939216155031073, "seconds": 0.0, "error": null}
+{"cities": 4, "seed": 1098, "pool": "city", "dim": 18, "var_grad_norm": 0.0033944231168429196, "seconds": 0.0, "error": null}
+{"cities": 4, "seed": 1098, "pool": "pos", "dim": 36, "var_grad_norm": 0.0019950895054097716, "seconds": 0.0, "error": null}
+{"cities": 4, "seed": 1099, "pool": "city", "dim": 18, "var_grad_norm": 0.002241576823370514, "seconds": 0.0, "error": null}
+{"cities": 4, "seed": 1099, "pool": "pos", "dim": 36, "var_grad_norm": 0.0013174982145524637, "seconds": 0.0, "error": null}
+{"cities": 5, "seed": 1090, "pool": "city", "dim": 145, "var_grad_norm": 0.0007216819944003573, "seconds": 0.4, "error": null}
+{"cities": 5, "seed": 1090, "pool": "pos", "dim": 576, "var_grad_norm": 0.00034907533944302573, "seconds": 0.4, "error": null}
+{"cities": 5, "seed": 1091, "pool": "city", "dim": 145, "var_grad_norm": 0.0003171547841766145, "seconds": 0.3, "error": null}
+{"cities": 5, "seed": 1091, "pool": "pos", "dim": 576, "var_grad_norm": 0.00015340678415349154, "seconds": 0.5, "error": null}
+{"cities": 5, "seed": 1092, "pool": "city", "dim": 145, "var_grad_norm": 0.0006852717988360293, "seconds": 0.4, "error": null}
+{"cities": 5, "seed": 1092, "pool": "pos", "dim": 576, "var_grad_norm": 0.00033146384092370577, "seconds": 0.3, "error": null}
+{"cities": 5, "seed": 1093, "pool": "city", "dim": 145, "var_grad_norm": 0.00020148180805111828, "seconds": 0.3, "error": null}
+{"cities": 5, "seed": 1093, "pool": "pos", "dim": 576, "var_grad_norm": 9.745612483442848e-05, "seconds": 0.3, "error": null}
+{"cities": 5, "seed": 1094, "pool": "city", "dim": 145, "var_grad_norm": 0.002147988391056711, "seconds": 0.3, "error": null}
+{"cities": 5, "seed": 1094, "pool": "pos", "dim": 576, "var_grad_norm": 0.001038975313982733, "seconds": 0.3, "error": null}
+{"cities": 5, "seed": 1095, "pool": "city", "dim": 145, "var_grad_norm": 0.001995461816723922, "seconds": 0.3, "error": null}
+{"cities": 5, "seed": 1095, "pool": "pos", "dim": 576, "var_grad_norm": 0.0009651986836629756, "seconds": 0.3, "error": null}
+{"cities": 5, "seed": 1096, "pool": "city", "dim": 145, "var_grad_norm": 0.000583127668835873, "seconds": 0.3, "error": null}
+{"cities": 5, "seed": 1096, "pool": "pos", "dim": 576, "var_grad_norm": 0.00028205704246041073, "seconds": 0.4, "error": null}
+{"cities": 5, "seed": 1097, "pool": "city", "dim": 145, "var_grad_norm": 0.00015386332438559297, "seconds": 0.4, "error": null}
+{"cities": 5, "seed": 1097, "pool": "pos", "dim": 576, "var_grad_norm": 7.442321216890576e-05, "seconds": 0.4, "error": null}
+{"cities": 5, "seed": 1098, "pool": "city", "dim": 145, "var_grad_norm": 0.00037941928580705205, "seconds": 0.4, "error": null}
+{"cities": 5, "seed": 1098, "pool": "pos", "dim": 576, "var_grad_norm": 0.00018352393022411063, "seconds": 0.3, "error": null}
+{"cities": 5, "seed": 1099, "pool": "city", "dim": 145, "var_grad_norm": 0.0006934149853374515, "seconds": 0.3, "error": null}
+{"cities": 5, "seed": 1099, "pool": "pos", "dim": 576, "var_grad_norm": 0.00033540267494504213, "seconds": 0.3, "error": null}

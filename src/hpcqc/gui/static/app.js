@@ -735,6 +735,8 @@ async function main() {
   try { await initConfigure(); } catch (e) { toast("could not load the catalogue: " + e.message, true); }
   await refreshDirs();
   if (location.hash.slice(1) && ["configure", "live", "results"].includes(location.hash.slice(1))) switchView(location.hash.slice(1));
+  const linked = new URLSearchParams(location.search).get("dir");  // deep link: ?dir=<result folder> opens it in Live
+  if (linked) openLive(linked);
   pollSystem(); setInterval(pollSystem, 1000);
   setInterval(() => { if ($("#view-live").classList.contains("active")) pollLive(); }, 1000);
   setInterval(pollJobs, 2000);

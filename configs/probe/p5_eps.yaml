@@ -1,0 +1,25 @@
+# Probe P5 (open tests T1/T3 of the direction document): does the city-vs-position pool effect on the feasible TSP
+# survive (a) the ADAPT-QAOA first-step threshold issue (FINDINGS: stop at step 0 when max|g| < eps = 1e-3 at the
+# trial angle gamma0 = 0.01) and (b) more instances?
+# Three ADAPT-QAOA stop settings: spec (eps 1e-3, gamma0 0.01), larger trial angle (gamma0 0.1), smaller threshold
+# (eps 1e-5); random ADAPT (no gradient stop) as the selection-free control. Calibration seeds only.
+# DLA off: the pool algebras are known from P2/P3 and do not change the decisions of these methods.
+name: p5_eps
+seeds_policy: calib
+blocks:
+  - problems:
+      - {type: tsp, encoding: feasible, cities: [4, 5], seeds: [1090, 1091, 1092, 1093, 1094, 1095, 1096, 1097, 1098, 1099]}
+      - {type: tsp, encoding: feasible, cities: [6], seeds: [1090, 1091, 1092, 1093]}
+    methods:
+      - {name: adapt_qaoa, params: {pool: [city, pos], eps: 1.0e-3, gamma0: 0.01}}
+      - {name: adapt_qaoa, params: {pool: [city, pos], eps: 1.0e-3, gamma0: 0.1}}
+      - {name: adapt_qaoa, params: {pool: [city, pos], eps: 1.0e-5, gamma0: 0.01}}
+      - {name: random_adapt, params: {pool: [city, pos]}, seeds: [0, 1, 2]}
+optimizers:
+  - {name: bfgs, gtol: 1.0e-5, maxiter: 500}
+budget: {B: null}
+diagnostics:
+  dla: {enabled: false}
+  metric_rank: false
+trace: {verbosity: 0, file: true}
+output: {dir: "results/probe/p5_eps", plots: false}

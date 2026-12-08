@@ -83,6 +83,8 @@ Every command has `--help`.
 
 | page | content |
 |---|---|
+| [docs/USER_GUIDE.md](docs/USER_GUIDE.md) | **start here:** run experiments from the browser and the terminal, with screenshots |
+| [CLAUDE.md](CLAUDE.md) | orientation for agents: purpose, direction, rules, where to pick up |
 | [docs/gui.md](docs/gui.md) | the browser page: configure, run, watch live, compare |
 | [docs/workflow.md](docs/workflow.md) | explain → try → config → run → results → figures, with examples |
 | [docs/configs.md](docs/configs.md) | every config key, expansion, blocks, overrides, seeds |
@@ -107,7 +109,7 @@ src/hpcqc/
   analysis/      results / compare tables, figures, plots, CSV export
   gui/           `hpcqc gui`: web server, machine sampler, the page (static/)
   cli.py, paths.py
-configs/         learn/ (groups A–F), probe/ (P1–P4), static/, thesis/ (E0–E3)
+configs/         learn/ (groups A–F), probe/ (P1–P8), static/, thesis/ (E0–E3)
 adapters/        Family 4: the official codes, each in its own venv
 scripts/         slurm/ (job arrays for the A100 nodes), bench/ (benchmarks behind FINDINGS)
 reports/         FINDINGS.md, STATUS.md (hand-written); generated/ (machine-written tables, figures)

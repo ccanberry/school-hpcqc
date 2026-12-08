@@ -28,6 +28,18 @@ from hpcqc.problems.base import default_cost_layer, default_pmax
 from hpcqc.sim import numpy_sv as sv
 
 
+def energy_var(H, psi):
+    """(<H>, Var H) at psi from one application of H."""
+    v = H.matvec(psi)
+    E = float(np.vdot(psi, v).real)
+    return E, float(np.vdot(v, v).real) - E * E
+
+
+def _diagonal(H) -> bool:
+    """Diagonal in the computational basis: Var H comes from the same samples as <H>."""
+    return H.kind == "diag" or (H.kind == "pauli" and all(int(x) == 0 for _, x, _ in H.terms))
+
+
 class AdaptPolicy(Policy):
     """ADAPT-type growth from a pool (configurable selection, step, angle and pruning rules)."""
 
@@ -40,6 +52,16 @@ class AdaptPolicy(Policy):
         init_gamma=0.01,
         init_beta=0.0,
         eps=None,
+        # stop_rule abs: max|g| < eps. relative: |g_j| = 2 dH ||G_j|| s_j splits the gradient into a convergence factor
+        # dH (energy std) and a visibility factor s_j in [0, 1]; stop "converged" if dH / dH0 < stop_delta, "stalled"
+        # if max_j s_j < stop_tau (dH0 = dH at the first selection). Both are invariant under H -> aH.
+        stop_rule="abs",
+        stop_tau=1e-2,
+        stop_delta=1e-2,
+        gamma0_unit="abs",
+        # opt_unit dH0: cost-layer angles are parametrised as gamma~ = gamma * dH0 (op scale 1 / dH0) and the inner
+        # optimiser minimises E / dH0, so absolute optimiser tolerances (BFGS gtol) become relative as well
+        opt_unit="H",  # abs | dH0: gamma0, init_gamma in units of 1 / dH(psi0) (scale-free trial angle)
         p_max=None,
         reopt="all",
         stop_err=1e-6,
@@ -93,6 +115,25 @@ class AdaptPolicy(Policy):
         self.cands = [Candidate(g.name, [g]) for g in gens]
         self.cands = self._filter(self.cands, ctx)
         self.eps = self.p["eps"] if self.p["eps"] is not None else (1e-3 if self.cost_layer else 1e-4)
+        if (
+            self.p["stop_rule"] not in ("abs", "relative")
+            or self.p["gamma0_unit"] not in ("abs", "dH0")
+            or self.p["opt_unit"] not in ("H", "dH0")
+        ):
+            raise ValueError(f"stop_rule / gamma0_unit / opt_unit: {self.p['stop_rule']!r} {self.p['gamma0_unit']!r} "
+                             f"{self.p['opt_unit']!r}")  # fmt: skip
+        self._gunit, self._cscale, self._oscale = 1.0, 1.0, 1.0  # trial-angle unit, cost-op scale, objective scale
+        if self.cost_layer and "dH0" in (self.p["gamma0_unit"], self.p["opt_unit"]):
+            _, var0 = energy_var(pr.HC, pr.psi0)
+            unit = 1.0 / max(np.sqrt(var0), 1e-12)
+            self._gunit = unit if self.p["gamma0_unit"] == "dH0" else 1.0
+            self._cscale = unit if self.p["opt_unit"] == "dH0" else 1.0
+        if self.p["opt_unit"] == "dH0":
+            _, var0 = energy_var(pr.H, pr.psi0)
+            self._oscale = 1.0 / max(np.sqrt(var0), 1e-12)
+        self._norms = {}  # candidate name -> ||G|| (relative stop rule)
+        self._rel = None
+        self._dH0 = None
         self.p_max = self.p["p_max"] or default_pmax(pr, pool_name)
         self.rng = np.random.default_rng(self.p["seed"])
         self.used_names = set()
@@ -209,7 +250,7 @@ class AdaptPolicy(Policy):
 
     def trial_state(self, s, ctx):
         if self.cost_layer:
-            return ctx.problem.HC.expm(self.p["gamma0"], s.psi)
+            return ctx.problem.HC.expm(self.p["gamma0"] * self._gunit, s.psi)
         return s.psi
 
     def score(self, s, cands, ctx):
@@ -233,6 +274,7 @@ class AdaptPolicy(Policy):
         g = sv.cand_grads(psi_t, pr.H, gens)
         ctx.budget.charge("pool_candidate", 2 * len(cands))
         self._g = g
+        self._relative(psi_t, np.abs(g), cands, s, ctx)
         if sel == "gradient":
             return np.abs(g)
         if sel.startswith("geometric"):
@@ -279,6 +321,7 @@ class AdaptPolicy(Policy):
                 if abs(C) <= self.p["dyn_delta1"] and B * Dd > self.p["dyn_delta2"]:
                     self._dyn = {"with_cost": False}
                     self._g = g0
+                    self._relative(s.psi, np.abs(g0), cands, s, ctx)
                     s.info["extra"] = {"dynamic": info + " -> gamma* = 0 is a local minimum: mixer only"}
                     sc = np.zeros(len(cands))
                     sc[jm] = abs(g0[jm])
@@ -288,6 +331,7 @@ class AdaptPolicy(Policy):
         gm = sv.cand_grads(H.expm(-gt, s.psi), H, gens)
         ctx.budget.charge("pool_candidate", 4 * len(cands))
         sc = np.maximum(np.abs(gp), np.abs(gm))
+        self._relative(s.psi, sc, cands, s, ctx)
         j = int(np.argmax(sc))
         self._g = np.where(np.abs(gp) >= np.abs(gm), gp, gm)
         self._dyn = {"with_cost": True, "gamma_init": gt if abs(gp[j]) >= abs(gm[j]) else -gt}
@@ -296,6 +340,25 @@ class AdaptPolicy(Policy):
             + f" -> cost + mixer, re-scored at gamma = +-{gt:g}: {cands[j].name}"
         }
         return sc
+
+    def _relative(self, psi, gabs, cands, s, ctx):
+        """Scale-free gradient shares s_j = |g_j| / (2 dH ||G_j||) in [0, 1] (Robertson: |<[H, G]>| <= 2 dH dG
+        <= 2 dH ||G||), with dH the energy standard deviation at the state the gradients were taken at. Invariant under
+        H -> aH and G -> bG. Charge: free for a diagonal H (same samples as <H>), else one expectation (<H^2>)."""
+        self._rel = None
+        if self.p["stop_rule"] != "relative":
+            return
+        pr = ctx.problem
+        _, var = energy_var(pr.H, psi)
+        if not _diagonal(pr.H):
+            ctx.budget.charge("expectation", 1)
+        nrm = np.array([self._norms.setdefault(c.name, c.gens[0].op_norm()) for c in cands])
+        dH = float(np.sqrt(max(var, 0.0)))
+        den = 2.0 * dH * nrm
+        self._rel = np.where(den > 1e-300, gabs / np.where(den > 1e-300, den, 1.0), 0.0)
+        self._dH = dH
+        if self._dH0 is None:
+            self._dH0 = dH
 
     def select(self, s, cands, scores, ctx):
         if not cands:
@@ -326,20 +389,42 @@ class AdaptPolicy(Policy):
             "max_nu": float(np.max(np.abs(scores))),
             "grad": float(np.max(np.abs(g))),
         }[geo_stop]
-        order = np.argsort(-scores, kind="stable")
+        conv_name, conv_eps = {"nu": "||nu||_F", "max_nu": "max|nu|", "grad": "max|g|"}[geo_stop], self.eps
+        converged = None
+        if self._rel is not None:  # stop_rule = relative (replaces the absolute test for every selection rule)
+            if self._dH0 and self._dH < self.p["stop_delta"] * self._dH0:
+                converged = f"converged: dH/dH0 = {self._dH / self._dH0:.3g} < {self.p['stop_delta']:g}"
+            conv_val, conv_name, conv_eps = (
+                float(np.max(self._rel)),
+                "stalled: max |g|/(2 dH ||G||)",
+                self.p["stop_tau"],
+            )
+        key = scores
+        if "dH0" in (self.p["gamma0_unit"], self.p["opt_unit"]):
+            # symmetry ties (e.g. T(1,2) ~ T(3,4) under tour reversal) are broken by rounding noise, which depends on
+            # the cost scale: treat scores equal to 10 relative digits as tied (stable sort: first index wins)
+            key = np.round(scores / (float(np.max(np.abs(scores))) or 1.0), 10)
+        order = np.argsort(-key, kind="stable")
         self._last_order = order
         top = [[cands[i].name, float(scores[i]), float(g[i])] for i in order[:10]]
         s.info["selection"] = {"top": top, "rule": sel, "max_grad": float(np.max(np.abs(g)))}
+        if self._rel is not None:
+            s.info["selection"].update(max_rel=float(np.max(self._rel)), dH=self._dH, dH0=self._dH0)
         if ctx.trace and ctx.trace.v >= 3:
             s.info["selection"]["all"] = [(c.name, float(v)) for c, v in zip(cands, scores)]
+        if converged:
+            return [], converged
         if self.p["step_rule"] == "dynamic" and self.cost_layer:
-            if np.max(np.abs(scores)) < self.eps:
+            if self._rel is not None:
+                if conv_val < conv_eps:
+                    return [], f"{conv_name} < {conv_eps:g}"
+            elif np.max(np.abs(scores)) < self.eps:
                 return [], f"max|g| < {self.eps:g}"
             c = cands[int(order[0])]
             d = self._dyn
             return [Candidate(c.name, c.gens, with_cost=d["with_cost"], meta={"gamma_init": d.get("gamma_init")})], None
-        if conv_val < self.eps:
-            return [], {"nu": "||nu||_F", "max_nu": "max|nu|", "grad": "max|g|"}[geo_stop] + f" < {self.eps:g}"
+        if conv_val < conv_eps:
+            return [], f"{conv_name} < {conv_eps:g}"
         if (
             sel.startswith("geometric")
             and self.p["geo_skip_repeat"]
@@ -396,9 +481,10 @@ class AdaptPolicy(Policy):
         with_cost = self.cost_layer and (self.p["step_rule"] != "dynamic" or chosen[0].with_cost)
         ops, params = [], []
         if self.cost_layer and with_cost:
-            ops.append((pr.HC, 0, 1.0, 0.0))
+            # angle = cscale * theta; theta starts at init_gamma (in units of 1 / dH0 if gamma0_unit = dH0)
+            ops.append((pr.HC, 0, self._cscale, 0.0))
             g0 = chosen[0].meta.get("gamma_init") if chosen[0].meta else None
-            params.append(self.p["init_gamma"] if g0 is None else g0)
+            params.append((self.p["init_gamma"] * self._gunit if g0 is None else g0) / self._cscale)
         for c in chosen:
             for g in c.gens:
                 ops.append((g, len(params), 1.0, 0.0))
@@ -422,7 +508,7 @@ class AdaptPolicy(Policy):
         eta = 0.1, the full Fubini-Study metric at every step). Budget: 2 units per gradient component and 4 per
         independent metric element."""
         if not (self.p["select"].startswith("geometric") and self.p["geo_inner"] == "qngd"):
-            ctx.optimize(s)
+            ctx.optimize(s, obj_scale=self._oscale)
             return
         pr = ctx.problem
         ops = s.ops()

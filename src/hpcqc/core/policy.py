@@ -268,14 +268,16 @@ class Ctx:
         self.diag = diagnostics or {}
         self.t0 = time.time()
 
-    def optimize(self, s: State, spec=None):
+    def optimize(self, s: State, spec=None, obj_scale=1.0):
+        """obj_scale: optimise obj_scale * E (same minimiser; makes absolute optimiser tolerances relative)."""
         from hpcqc.core.optim import minimize
 
         ops = s.ops()
         pr = self.problem
 
         def fg(x):
-            return self.engine.energy_grad(ops, x, pr.psi0, pr.H)
+            E, g = self.engine.energy_grad(ops, x, pr.psi0, pr.H)
+            return (E, g) if obj_scale == 1.0 else (obj_scale * E, obj_scale * np.asarray(g))
 
         res = minimize(fg, s.params, spec or self.opt_spec, self.budget, mask=s.trainable, rng=self.rng)
         s.params = res.x

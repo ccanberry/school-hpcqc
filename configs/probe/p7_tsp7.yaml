@@ -1,0 +1,19 @@
+# Probe P7 (open test T3 of the direction document): does the city-vs-position pool effect hold at 7 cities?
+# P5 (FINDINGS 3.8): random ADAPT city cheaper on 10 of 10 TSP-5 and 4 of 4 TSP-6 instances; ADAPT-QAOA no
+# consistent difference. Same design at 7 cities (size-matched pools of 15 swaps each), eps 1e-5.
+name: p7_tsp7
+seeds_policy: calib
+blocks:
+  - problems:
+      - {type: tsp, encoding: feasible, cities: [7], seeds: [1090, 1091, 1092, 1093]}
+    methods:
+      - {name: adapt_qaoa, params: {pool: [city, pos], eps: 1.0e-5}}
+      - {name: random_adapt, params: {pool: [city, pos]}, seeds: [0, 1, 2]}
+optimizers:
+  - {name: bfgs, gtol: 1.0e-5, maxiter: 500}
+budget: {B: null}
+diagnostics:
+  dla: {enabled: false}
+  metric_rank: false
+trace: {verbosity: 0, file: true}
+output: {dir: "results/probe/p7_tsp7", plots: false}

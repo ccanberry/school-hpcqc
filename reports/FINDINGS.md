@@ -272,6 +272,10 @@ Results:
     | TSP-5 | 908 | 2479 | 677 | 3348 |
     | TSP-6 | 9091 | 10 681 | 12 890 | 21 979 |
 
+    **Update (3.8, ten instances per size):** the city pool stays cheaper for random ADAPT (TSP-5: 10 of 10
+    instances), but not for ADAPT-QAOA (TSP-5: 5 of 10 with the stop threshold fixed). The ADAPT-QAOA numbers above
+    rest on two instances; on seed 1091 the position-pool run stopped at step 0.
+
   - H4 fermionic pool stays in a 20-state block (pilot: yes).
 - **Exact DLA at TSP-6 completes in the worker:** H_C + city pool reaches 7199 (= the pilot's value, which took
   about 100 min in the pilot), and the pos pool reaches 14 400 (saturated). Several TSP-6 runs ended before their
@@ -736,6 +740,276 @@ fqa_pool,ahwo_qaoa,ahwo_adapt_qaoa,pect,vans,geo_adapt,geo_adapt_bfgs,geo_adapt_
 --isolated --jobs 4 --fresh` and `hpcqc demo fqa --force` (≈ 35 s; the estimate says 34 min, too high).
 Tests: `pytest -q -m "not slow"` 54 passed, 1 skipped; `pytest -q -m slow` 9 passed, and `test_N10_adapters[evqe]` failed: QUEASARS raises "terminated without having evaluated any population" at 500 evaluations, because population 10 × SPSA(33) exceeds the budget before the first generation is scored. Not caused by these fixes; the test now gives EVQE the demo budget of 2000 and passes. The `hpcqc demo` estimate for `fqa` on h4d (34 min, from the old pool-driver wall runs) is about 60× too high for the single-driver paper rule (32 s).
 
+### 3.8 Probe P5: the city-vs-position pool effect on ten instances, and the ADAPT-QAOA stop threshold (2026-12-08 evening)
+
+Question: does the pool effect of 3.1 (the city pool, with the smaller algebra, is cheaper than the position pool)
+hold on more instances, and how much of it came from ADAPT-QAOA stopping at step 0 (3.1: max|g| < eps = 1e-3 at the
+trial angle γ0 = 0.01)?
+
+Setup:
+- `configs/probe/p5_eps.yaml`: 288 runs on the feasible TSP, calibration seeds 1090–1099 (4 and 5 cities) and
+  1090–1093 (6 cities), BFGS, DLA and metric rank off, 6 parallel jobs (2026-12-08, about 19:00, next to the stall
+  job of 3.10).
+- ADAPT-QAOA with three stop settings:
+  - spec: eps 1e-3, γ0 0.01;
+  - larger trial angle: eps 1e-3, γ0 0.1;
+  - smaller threshold: eps 1e-5, γ0 0.01.
+- Random ADAPT (3 seeds per instance) as the control without selection.
+- Cost per instance: the budget at the first step that reaches the target (P(optimal tour) ≥ 0.5). For random
+  ADAPT, the median over its 3 seeds.
+- Paired comparison per instance: ratio = budget(pos) / budget(city), with a Wilcoxon signed-rank test on the log
+  ratios. Exploratory: calibration seeds, no correction for multiple tests.
+
+| method | cities | reached city / pos (of 10; 4 at 6 cities) | step-0 stops city / pos | median pos/city ratio [min, max] | city cheaper | Wilcoxon p |
+|---|---|---|---|---|---|---|
+| ADAPT-QAOA, spec | 4 | 7 / 6 | 3 / 4 | 1.05 [0.83, 1.10] | 4 of 5 | 0.63 |
+| ADAPT-QAOA, spec | 5 | 8 / 7 | 2 / 3 | 1.68 [0.45, 3.89] | 4 of 7 | 0.38 |
+| ADAPT-QAOA, spec | 6 | 4 / 4 | 0 / 0 | 1.17 [0.36, 1.35] | 3 of 4 | – |
+| ADAPT-QAOA, γ0 0.1 | 4 | 9 / 9 | 1 / 1 | 1.05 [0.83, 1.10] | 6 of 8 | 0.71 |
+| ADAPT-QAOA, γ0 0.1 | 5 | 10 / 10 | 0 / 0 | 1.47 [0.18, 3.89] | 6 of 10 | 0.63 |
+| ADAPT-QAOA, γ0 0.1 | 6 | 4 / 4 | 0 / 0 | 1.17 [0.28, 1.35] | 3 of 4 | – |
+| ADAPT-QAOA, eps 1e-5 | 4 | 10 / 10 | 0 / 0 | 1.05 [0.83, 1.12] | 7 of 9 | 0.55 |
+| ADAPT-QAOA, eps 1e-5 | 5 | 10 / 10 | 0 / 0 | 1.28 [0.18, 3.89] | 5 of 10 | 0.70 |
+| ADAPT-QAOA, eps 1e-5 | 6 | 4 / 4 | 0 / 0 | 1.17 [0.36, 1.35] | 3 of 4 | – |
+| random ADAPT | 4 | 10 / 10 | 0 / 0 | 0.84 [0.22, 1.05] | 2 of 9 | 0.039 |
+| random ADAPT | 5 | 10 / 10 | 0 / 0 | **2.11 [1.54, 8.83]** | **10 of 10** | **0.002** |
+| random ADAPT | 6 | 4 / 4 | 0 / 0 | 2.01 [1.57, 4.03] | 4 of 4 | – |
+
+On TSP-4, seed 1090 meets the target with the start state (both pools at budget 0); it is left out of the ratios.
+
+Findings:
+1. **The step-0 stops are a threshold artefact**, as 3.1 suspected. With the spec setting, 3–4 of 10 TSP-4 runs
+   and 2–3 of 10 TSP-5 runs stopped at step 0, so only 6–8 instances reached the target. eps = 1e-5 removes every
+   step-0 stop (10 of 10 reached at every size); γ0 = 0.1 leaves one per pool at TSP-4. The stall classification
+   (3.10) shows that these runs stopped while a new cost + mixer layer still saw the gradient.
+2. **Without selection the pool effect is strong.** Random ADAPT: the city pool is cheaper on 10 of 10 TSP-5
+   instances (median ratio 2.11, p = 0.002) and on 4 of 4 TSP-6 instances (2.01). TSP-4 is the exception: there
+   the position pool is cheaper (city cheaper on 2 of 9, median 0.84, p = 0.04).
+3. **With gradient selection the effect mostly disappears.** ADAPT-QAOA with the threshold fixed: city cheaper on
+   5–6 of 10 TSP-5 instances (median ratio 1.28–1.47, p = 0.6–0.7), ratio 1.05 at TSP-4, 3 of 4 at TSP-6 (median
+   1.17).
+
+→ The ADAPT-QAOA side of the pool signal in 3.1 (908 vs 2479 at TSP-5) rested on two instances, one of them the
+step-0 artefact, and it does not hold on ten. What holds is narrower: **the pool's algebra predicts the cost of
+growth without selection; gradient selection largely compensates for the larger pool.** This is the reading the
+direction document kept as the fallback ("the algebra explains random growth, not gradient-selected growth"), now
+on 10 instances per size.
+
+→ The spec's absolute eps = 1e-3 is not usable on the TSP at γ0 = 0.01. eps = 1e-5, or a threshold relative to
+the cost scale, is a decision for the author and the advisor (spec §7); see Section 6.
+
+Reproduce: `hpcqc run configs/probe/p5_eps.yaml --jobs 6`, then `scripts/bench/p5_eps_summary.py` →
+`reports/generated/p5_eps_summary.md`.
+
+### 3.9 Probe P6: pool effect with and without selection on MaxCut and H4 (2026-12-08 evening)
+
+Question: is "gradient selection compensates for the larger pool" (3.8, TSP) general?
+
+Setup:
+- `configs/probe/p6_selection.yaml`: 272 runs, eps 1e-5 (3.8), BFGS, DLA and metric rank off, 6 parallel jobs.
+- Weighted 3-regular MaxCut, n = 6 and 8, calibration seeds 1090–1099. Pools: x_plus (single X plus ΣX),
+  x_single (single X), multi_qubit (Zhu 2022).
+- H4 at bond lengths 1.0, 1.5, 2.0 and 2.5 Å, fermionic vs qubit pool. Each bond length is one problem, not an
+  independent random instance.
+- ADAPT-QAOA / ADAPT-VQE (gradient selection) and random ADAPT (3 seeds per instance, median).
+- Same cost and pairing as 3.8: ratio = budget(second pool) / budget(first pool), Wilcoxon on log ratios.
+
+**Pool sizes differ outside the TSP.** The TSP pools are size-matched: city and position have 3 / 6 / 10 operators
+at 4 / 5 / 6 cities, so there the algebra is the only difference. On MaxCut the larger algebra also comes with a
+larger pool (x_single 6 / 8, x_plus 7 / 9, multi_qubit 149 / 270 at n = 6 / 8), and on H4 too (fermionic 26,
+qubit 160). x_plus and x_single generate the same pool algebra (ΣX is the sum of the X_i); they differ only in
+offering the global mixer as one operator.
+
+| problem | selection | first pool | second pool | both reached | median ratio [min, max] | first cheaper | Wilcoxon p |
+|---|---|---|---|---|---|---|---|
+| MaxCut-6 | random | x_plus | multi_qubit | 10 | 2.82 [1.53, 5.63] | 10 of 10 | 0.002 |
+| MaxCut-6 | random | x_single | multi_qubit | 10 | 1.60 [0.72, 6.52] | 8 of 10 | 0.037 |
+| MaxCut-6 | random | x_plus | x_single | 10 | 1.79 [0.68, 2.96] | 8 of 10 | 0.010 |
+| MaxCut-8 | random | x_plus | multi_qubit | 7 | 2.61 [1.16, 7.96] | 7 of 7 | 0.016 |
+| MaxCut-8 | random | x_single | multi_qubit | 7 | 2.18 [0.76, 6.89] | 5 of 7 | 0.078 |
+| MaxCut-8 | random | x_plus | x_single | 10 | 1.68 [0.78, 2.18] | 9 of 10 | 0.014 |
+| MaxCut-6 | gradient | x_plus | multi_qubit | 8 | **0.32** [0.18, 0.70] | 0 of 8 | 0.008 |
+| MaxCut-6 | gradient | x_single | multi_qubit | 8 | **0.40** [0.22, 0.81] | 0 of 8 | 0.008 |
+| MaxCut-6 | gradient | x_plus | x_single | 10 | 0.79 [0.41, 1.90] | 2 of 10 | 0.037 |
+| MaxCut-8 | gradient | x_plus | multi_qubit | 9 | **0.45** [0.18, 1.28] | 2 of 9 | 0.020 |
+| MaxCut-8 | gradient | x_single | multi_qubit | 9 | **0.35** [0.15, 1.02] | 2 of 9 | 0.020 |
+| MaxCut-8 | gradient | x_plus | x_single | 10 | 1.36 [0.37, 3.10] | 6 of 10 | 0.32 |
+| H4 | random | fermionic | qubit | 3 | 0.94 [0.91, 1.69] | 1 of 3 | – |
+| H4 | gradient | fermionic | qubit | 3 | **4.74** [2.96, 7.27] | 3 of 3 | – |
+
+Reached the target (gradient / random): MaxCut-6 multi_qubit 8 / 10 of 10, MaxCut-8 multi_qubit 9 / 7 of 10, all
+x pools 10 of 10; H4 fermionic 3 / 4 of 4, qubit 4 / 3 of 4. Medians per pool:
+`reports/generated/p6_selection_summary.md`.
+
+Findings:
+1. **Random growth: the smaller pool is cheaper on MaxCut**, as on the TSP. x_plus beats multi_qubit on 10 of 10
+   (n = 6) and 7 of 7 (n = 8) instances, by a factor of about 2.7. On H4 there is no difference (3 bond lengths).
+2. **Gradient selection reverses it on MaxCut.** The large multi_qubit pool is cheaper on 8 of 8 (n = 6) and 7 of
+   9 (n = 8) instances, by a factor of 2–3, as Zhu et al. 2022 report for ADAPT-QAOA. On H4 the smaller fermionic
+   pool is 4.7× cheaper (3 of 3), as in 3.1. On the TSP there is no difference (3.8).
+
+→ With P5, the pattern across the three families:
+
+| family | pools differ in | random growth | gradient selection |
+|---|---|---|---|
+| TSP (5, 6 cities) | algebra only | smaller algebra cheaper (14 of 14; at 4 cities the opposite, 2 of 9) | no consistent difference |
+| MaxCut (6, 8) | algebra and pool size | smaller pool cheaper | larger pool cheaper |
+| H4 | algebra and pool size | no difference | smaller pool cheaper |
+
+→ **The pool's algebra predicts the cost of random growth (cleanly on the size-matched TSP pools), but not the
+cost of gradient-selected growth: there the sign depends on the problem.** A pre-run pool score from the algebra
+alone (the direction document's exploratory analysis) can therefore not rank pools for ADAPT-type methods; at most
+for random or unselected growth. This also revises 3.1's "same direction in every family", which came from one
+instance per family under gradient selection.
+
+Reproduce: `hpcqc run configs/probe/p6_selection.yaml --jobs 6`, then `scripts/bench/p6_selection_summary.py`.
+
+### 3.12 A scale-free stop rule for ADAPT: the gradient factorises into convergence × visibility (probes P8, P8b; 2026-12-08 evening)
+
+Question: why does the absolute threshold misbehave (3.8), and is there a stop rule that needs no tuning per
+problem or per cost scale?
+
+**Derivation** (exact; no fit):
+1. Robertson's inequality gives |⟨[H, G]⟩| ≤ 2 ΔH ΔG ≤ 2 ΔH ‖G‖. The ADAPT gradient of a pool operator appended at
+   θ = 0 is g_j = 2 Im⟨ψ|H G_j|ψ⟩ = i⟨[G_j, H]⟩, so
+
+   |g_j| = 2 ΔH ‖G_j‖ s_j,  with s_j ∈ [0, 1].
+
+   ΔH (the energy standard deviation) is a **convergence factor**: it is zero exactly at eigenstates. s_j is a
+   **visibility factor**: the share of the largest possible slope that operator j sees. The usual rule max|g| < ε
+   thresholds their product, in the units of H.
+2. ADAPT-QAOA often starts in a state that is an eigenstate of every pool operator (G_j ψ0 = λ_j ψ0): the uniform
+   tour superposition for the city and position pools, |+⟩ for the X pools. At the trial state e^{-iγ0 H} ψ0, with
+   E = ⟨H⟩ at ψ0:
+   - g_j = −2 γ0 ⟨(H − E)(G_j − λ_j)(H − E)⟩ + O(γ0²);
+   - hence |g_j| ≤ 4 γ0 ΔH0² ‖G_j‖, and s_j ≤ 2 γ0 ΔH0 = 2 γ̃0.
+
+   The absolute rule therefore stops at step 0 once ε is above about 4 γ0 ΔH0². That threshold is **quadratic in
+   the cost scale**. On TSP-5, ΔH0 has a median of 0.30 (0.15–0.56 over the 10 instances), so at γ0 = 0.01 the bound
+   is 3.6e-3 (range 0.9e-3–1.2e-2). The spec's ε = 1e-3 sits inside that range: these are the step-0 stops of 3.8.
+   Checked on the P8b logs: the first-step visibility divided by γ̃0 is 0.5–1.7 for every pool whose start state is
+   a pool eigenstate (bound 2). For multi_qubit, which contains Y_i and so does not fix |+⟩, the ratio is 18–30.
+
+**Method** (in `AdaptPolicy`, `src/hpcqc/methods/grow/adapt.py`):
+- **Shares.** s_j is computed from the gradients ADAPT already measures.
+  - ΔH comes from ⟨H²⟩. For a cost Hamiltonian diagonal in the computational basis this is free (same samples as
+    ⟨H⟩). Otherwise it costs one expectation per step, which is charged; H² has many more terms than H, so one
+    unit is optimistic for molecules on hardware.
+  - ‖G_j‖ comes from the generator kind, exact or an upper bound: `Generator.op_norm`, tested against dense
+    matrices in `tests/unit/test_relative_stop.py`.
+- **Stop rule** (`stop_rule: relative`):
+  - "converged" if ΔH / ΔH0 < δ (`stop_delta`), with ΔH0 taken at the first selection;
+  - "stalled" if max_j s_j < τ (`stop_tau`).
+- **Scale-free units:**
+  - `gamma0_unit: dH0`: the trial angle is γ0 = γ̃0 / ΔH0. γ̃0 = 0.02 equals Zhu 2022's γ0 = 0.01 on weighted
+    MaxCut (median ΔH0 = 1.8).
+  - `opt_unit: dH0`: cost angles are parametrised as γ̃ = γ ΔH0, and the inner optimiser minimises E / ΔH0, so
+    BFGS's absolute gtol becomes relative.
+  - Selection ties (exact symmetry ties such as T(1,2) and T(3,4) under tour reversal) are broken at 10 relative
+    digits, not by rounding noise.
+  - `cost_scale` multiplies the TSP distances for the test.
+- **Defaults unchanged:** `stop_rule: abs`, `gamma0_unit: abs`, `opt_unit: H`.
+
+**Setup:**
+- **Runs.**
+  - P8 (`configs/probe/p8_stoprule.yaml`, 308 runs): ADAPT-QAOA with γ0 = 0.01 in the units of H (Zhu 2022), and a
+    variant that scales only the trial angle.
+  - P8b (`configs/probe/p8b_stoprule.yaml`, 158 runs): the fully scale-free arm.
+  - Problems: TSP 5 (10 seeds) and 6 (4 seeds) cities at cost scale 0.1, 1 and 10 with the city and position
+    pools; weighted MaxCut 6 and 8 (10 seeds each); ring6 and ring8 with the x_single, x_plus and multi_qubit
+    pools; H4 at 4 bond lengths with the fermionic and qubit pools (ADAPT-VQE, with and without E / ΔH0).
+  - Calibration seeds; 12 parallel jobs.
+- **Replay.** A stop rule does not change the trajectory before it fires, so every run goes to p_max with the
+  stops disabled and logs max|g|, max s and ΔH at every selection. Every ε and every (δ, τ) is then replayed on
+  the logs (`scripts/bench/p8_stoprule_replay.py`).
+- **Reference point.** For each run, k_ref(ρ) is the first step that realises a share 1 − ρ of the run's own
+  achievable energy gain (ρ = 1e-3 main, 1e-2 sensitivity). Measured per rule:
+  - premature: the rule stops before k_ref;
+  - overshoot: budget at the stop / budget at k_ref.
+- **Revision note.** The first version of the replay used the first hit of the problem's own target as the
+  reference. On the first 120 TSP-5 runs that reference proved degenerate: P(opt) ≥ 0.5 is met after a few layers
+  while the energy keeps falling for 10–20 more. It was replaced before the full results were read; the script
+  docstring records both versions.
+
+| scale invariance (TSP, 28 instance × pool cases at cost scale 0.1 / 1 / 10) | same stop step at all three scales |
+|---|---|
+| published: ε = 1e-3, γ0 = 0.01 | 0 of 28 |
+| published: ε = 1e-5, γ0 = 0.01 | 8 of 28 |
+| relative stop (δ = τ = 0.01), units of H | 0 of 28 |
+| relative stop, only the trial angle in units of ΔH0 | 2 of 28 |
+| scale-free units, absolute ε = 1e-5 | 11 of 28 |
+| **scale-free: relative stop + all units in ΔH0** (δ = τ = 0.01 / 0.03) | **24 / 28 of 28** |
+
+| ρ = 1e-3; worst of the 7 families (TSP-5, TSP-6, MaxCut-6, MaxCut-8, ring6, ring8, H4) | premature | overshoot |
+|---|---|---|
+| published ε = 1e-3 | 62 % (H4) | 1.4 |
+| published ε = 1e-4 | 33 % (TSP-5) | 1.6 |
+| published ε = 1e-5 | 10 % (TSP-5) | 1.9 |
+| published ε = 1e-6 | 0 % | 4.1 (MaxCut-6) |
+| δ = 0.01, τ off, units of H | 3 % (MaxCut-8) | 1.9 |
+| **δ = 0.01, τ off, scale-free** | **3 % (MaxCut-8)** | **1.4** |
+| δ = 0.003, τ off, scale-free | 0 % | 1.7 |
+| δ = 0.01, τ = 0.003, scale-free | 33 % (ring8) | 1.3 |
+| δ = 0.01, τ = 0.01, scale-free | 67 % (rings; step-0 stops on ring8) | 1.2 |
+
+Per family and threshold, and the ρ = 1e-2 tables: `reports/generated/p8_stoprule_replay.md`. At ρ = 1e-2
+nothing passes the overshoot criterion on H4: 99 % of the gain comes early, and every rule then runs on to
+chemical-accuracy depth (overshoot 4–8 for all rules).
+
+Findings:
+1. **Scale invariance needs all three units, and then holds.** With the trial angle, the cost-angle parametrisation
+   and the inner objective in units of ΔH0, the stop step is the same at cost scale 0.1, 1 and 10 in 28 of 28 cases
+   (δ = τ = 0.03) and 24 of 28 (0.01). The rest is floating-point: on one TSP-5 position-pool run the energies agree
+   to 12 digits for 9 layers. At layer 10 BFGS needs about 175 iterations and differs by one, and after about 15
+   layers the runs reach different local minima. In exact arithmetic the loop is invariant. The regression test
+   checks 6 layers to 1e-10.
+2. **The convergence factor alone is the better stop.** δ = 0.01 (τ off) works on all 7 families: worst-family
+   premature 3 %, overshoot 1.4. ε = 1e-5 also passes the criterion on all 7 (10 % premature, all of them at step
+   0 on TSP-5; overshoot 1.9). But no ε matches δ = 0.01 on both numbers: ε = 1e-6 removes the premature stops at
+   4.1× overshoot. δ needs no unit, and the same values (0.003–0.01) work on every family. ε = 1e-5 works at the
+   natural scales of these problems, but per derivation 2 it fails once the cost scale shrinks: at TSP cost scale
+   0.1 the step-0 gradient bound drops 100-fold. Step-0 stops of the published rule, at cost scale 0.1 / 1 / 10:
+   - ε = 1e-3: TSP-5 20 / 5 / 0 of 20 runs, TSP-6 8 / 0 / 0 of 8;
+   - ε = 1e-5: TSP-5 5 / 0 / 0 of 20 runs (all of its premature stops), TSP-6 none.
+3. **The visibility factor diagnoses, it should not stop.**
+   - τ > 0 fires at pool walls that the run later gets past: the X pools on the rings (the deep walls of 3.10),
+     the fermionic pool on H4 and x_plus on MaxCut-8. That matches the gradient troughs of Stadelmann et al. 2025.
+   - With τ ≥ γ̃0 it also stops at step 0, as the bound in derivation 2 predicts: 67–100 % at τ = 0.03. With γ0 in
+     the units of H (γ̃0 ≈ 0.003 on TSP-5), τ = 0.003 already stops 48 % of TSP-5 runs at step 0.
+4. **At the stop the rule says why.** δ = τ = 0.01, scale-free arms:
+   - TSP-5: city 30 of 30 converged; position 22 converged, 8 stalled.
+   - TSP-6: position runs all hit p_max.
+   - MaxCut-8 x_plus: 8 of 10 stalled.
+   - Rings with X pools: stalled.
+   - H4 fermionic: 2 stalled, 2 at p_max.
+
+   A small s with a large ΔH ("the pool sees no slope, the state is not an eigenstate") is the cheap online signal
+   the ideas document needs for the algebra window (switch or extend the pool at a wall). The stall classification
+   of 3.10 is the expensive offline check of the same thing.
+
+Novelty check (limited; read from the papers' HTML on arXiv; appendices and later sections not read):
+- Nykänen et al., arXiv:2212.09719, Sec. III step 8, stops ADAPT on "the gradient norm of the operator pool **or
+  the variance of the energy**". A variance-based stop is therefore not new. That paper does not relate the
+  gradients to the variance, normalise them, or tell convergence from stalling.
+- Stadelmann et al., arXiv:2512.25004, Sec. III.1, tell gradient troughs from convergence by measuring the
+  gradient at other ansatz positions. They use absolute thresholds (5·10⁻⁷, no unit given) and no variance.
+- Not found in these or in the searched abstracts: the factorisation |g_j| = 2 ΔH ‖G_j‖ s_j, the step-0 bound
+  s ≤ 2 γ̃0 (and with it the explanation of the ε artefact), and a cost-scale-invariant ADAPT-QAOA loop. This is
+  not a full literature search.
+
+→ **For the E1/E2 ADAPT arms: stop on ΔH / ΔH0 < 0.01 and log s as the stop diagnosis.** This replaces the
+spec's absolute ε. It is a decision for the author and the advisor (spec §7; Section 6).
+
+Caveats:
+- Calibration seeds only; 7 families, 466 runs. H4 is 4 bond lengths × 2 pools per arm.
+- Exact simulation: under shot noise ΔH and s are estimates, and the δ test near 0.01 ΔH0 needs enough shots for
+  ⟨H²⟩. Untested.
+- The gain reference is each run's own best energy within p_max.
+
+Reproduce: `hpcqc run configs/probe/p8_stoprule.yaml --jobs 10`; `hpcqc run configs/probe/p8b_stoprule.yaml --jobs
+12`; `scripts/bench/p8_stoprule_replay.py` → `reports/generated/p8_stoprule_replay.{md,json}`; tests in
+`tests/unit/test_relative_stop.py`.
+
 ## 4. Simulation on the GPU
 
 - **Statevector engine:** the same code runs on numpy or CuPy arrays.
@@ -931,11 +1205,30 @@ sizes. E0 = exact ground energy of the preset: tfim4 −3.42703, h2 −1.04022 (
 
 ## 6. Open questions raised so far
 
-- Does dim g (or the block algebra) say anything about convergence or trainability? This is P3, pending.
-- Do DLA-aware selection or stopping rules help? This is P4, pending.
-- Is the exact DLA affordable in the loop at E1 scale, given Sections 2.4–2.5 and the speed-ups of 2.3?
-  P1 needs to be re-measured with the new closure.
+- Does dim g (or the block algebra) say anything about convergence or trainability? **Answered** (3.1, 3.2):
+  - for deep random circuits it fixes the variance exactly, together with the purities (22 of 22 QAOA-type
+    cases);
+  - for molecules the reachable block sets it, not the full dim g;
+  - it predicts ADAPT's cost to target only weakly within one size (ρ = 0.32, n = 28), because ADAPT reaches its
+    targets below L*.
+- Do DLA-aware selection or stopping rules help? **Answered, no consistent gain** (3.3, P4). This rests on one
+  instance per problem; a multi-seed test is still open.
+- Is the exact DLA affordable in the loop at E1 scale? **Answered for the verdicts: no on MaxCut n ≥ 8.** It took
+  177 of 224 core-hours in P1. Compute it in the worker or offline, only where E2 needs it (feasibility verdicts
+  E1, E2 b). The P1 numbers without the DLA are still being completed.
 - The ADAPT-QAOA stationary point on maxcut6 seed 9000 (Section 3).
+- **ADAPT stop rule, a decision for the author and advisor (spec §7; 3.8, 3.12).** The spec's eps = 1e-3 at
+  γ0 = 0.01 stops 20–40 % of TSP-4/5 runs at step 0 while a gradient is still visible. 3.12 derives why: at a pool
+  eigenstate start, max|g| ≤ 4 γ0 ΔH0², which is quadratic in the cost scale. It also shows that a relative stop,
+  ΔH / ΔH0 < 0.01, works on all 7 calibration families (worst premature 3 %, overshoot 1.4) and is cost-scale
+  invariant. eps = 1e-5 also passes on all 7 at their natural scales but is worse on both numbers (10 % premature
+  at step 0 on TSP-5, overshoot 1.9) and depends on the scale. The
+  visibility factor s is a diagnosis, not a stop (it fires at walls that runs later pass). Open: behaviour under
+  shot noise.
+- Does the pool effect survive gradient selection? **On calibration instances, no** (3.8, 3.9). Random growth:
+  the smaller pool is cheaper on the TSP (14 of 14 at 5–6 cities, size-matched pools) and MaxCut. Gradient
+  selection: no difference on the TSP, the larger pool cheaper on MaxCut, the smaller cheaper on H4. E2 (d) on the
+  frozen test set decides for the thesis.
 
 ---
 
@@ -1048,6 +1341,7 @@ choice made without a run of its own, which still needs one.
 | P38 | Geo-ADAPT stop rule is a parameter: `geo_stop = nu` (paper √(gᵀF⁻¹g)), `max_nu` (spec 7), `grad` | the paper and the spec disagree; both are needed | one fixed rule | `src/hpcqc/methods/grow/adapt.py` |
 | P39 | molecular H and H₁ enter the exact DLA with value-keyed generic weights | FQA puts them in the circuit; real integrals are not small rationals (Section 3.7 item 9) | independent generic weights per term (breaks the spin-symmetric equalities); rational approximations (break exactness) | `src/hpcqc/core/generators.py`, `src/hpcqc/problems/molecules.py` |
 | P40 | Pruned-ADAPT stop criteria 1 and 3 with criterion 3 generalised to any repeated layer sequence | the paper rule without them cycles on H4 (Section 3.7 item 3) | the spec undo rule (not the paper's) | `src/hpcqc/methods/grow/rules/prune.py` |
+| P46 | ADAPT has an optional scale-free mode: `stop_rule: relative` (stop when ΔH / ΔH0 < δ "converged" or max s_j < τ "stalled", s_j = \|g_j\| / (2 ΔH ‖G_j‖)), `gamma0_unit: dH0`, `opt_unit: dH0`; defaults keep the published rule | P8/P8b replay (Section 3.12): stop step identical across cost scale 0.1 / 1 / 10 in 28 of 28 TSP cases (published rule 0–8 of 28); δ = 0.01 works on 7 of 7 families (worst premature 3 %, overshoot 1.4); the best eps, 1e-5, also passes but at 10 % / 1.9 and only at natural scales | per-family tuned eps (3.8); a variance-only stop in the units of H (Nykänen 2023); τ as a stop (fires at walls that runs later pass) | `src/hpcqc/methods/grow/adapt.py`, `src/hpcqc/core/generators.py` (`op_norm`), `src/hpcqc/core/policy.py` (`obj_scale`) |
 | P41 | quantum dropout uses the 4 lowest excited states for the compatible clause set | 10 states left no candidate clause on maxcut6 (Section 3.7 item 4) | SA runs as in the paper (non-deterministic set size) | `src/hpcqc/methods/grow/dropout.py` |
 | P3 | TSP one-hot (n² qubits) keeps the leaking mixers as a documented negative control | test T8: p_valid ≈ 0.17 after the ring mixer | removing them |
 
@@ -1081,6 +1375,9 @@ Environment: `export UV_PROJECT_ENVIRONMENT=$HOME/.venvs/hpcqc`, run from the re
 | Section 3.4 method demos | `hpcqc demo --all --jobs 6 --device cpu --timeout 600` (fixed methods: `--fresh`; Family 4: `--timeout 2400`) | `results/demo/*/`, `results/demo/SUMMARY.md` |
 | Section 3.5 estimates and dashboards | `hpcqc estimate --refresh --table`; `hpcqc estimate --table --dla`; `hpcqc figures …` | `reports/generated/estimates*.md`, `reports/generated/walls_measured.json`, `results/demo/*/` |
 | Section 4.1 wall study | `scripts/bench/walls.py --lane … --deadline …` then `scripts/bench/walls_report.py` | `results/walls/*.jsonl`, `reports/generated/walls.{md,json}`, `reports/generated/walls/*.png` |
+| Section 3.8 / probe P5 | `hpcqc run configs/probe/p5_eps.yaml --jobs 6`; `scripts/bench/p5_eps_summary.py` | `results/probe/p5_eps/`, `reports/generated/p5_eps_summary.md` |
+| Section 3.9 / probe P6 | `hpcqc run configs/probe/p6_selection.yaml --jobs 6`; `scripts/bench/p6_selection_summary.py` | `results/probe/p6_selection/`, `reports/generated/p6_selection_summary.md` |
+| Section 3.12 / probes P8, P8b | `hpcqc run configs/probe/p8_stoprule.yaml --jobs 10`; `hpcqc run configs/probe/p8b_stoprule.yaml --jobs 12`; `scripts/bench/p8_stoprule_replay.py` | `results/probe/p8_stoprule/`, `reports/generated/p8_stoprule_replay.{md,json}` |
 | Section 1.6 refactor regression | `scripts/bench/refactor_regression.py --ref results/demo` | `reports/generated/bench/refactor_regression.txt` |
 | tests quoted (N1, N3, N5, N12, T4, T12) | `pytest -q` (fast), `pytest -q -m slow` (slow) | — |
 

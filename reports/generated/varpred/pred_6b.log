@@ -1,0 +1,10 @@
+# p5_variance_prediction predict
+# date 2026-12-08 19:30:09; git 11dfbdd (branch thesis, src/hpcqc/ dirty)
+# python 3.11.18; numpy 2.3.1; scipy 1.16.0; cupy 14.2.0
+# Linux-6.6.87.2-microsoft-standard-WSL2-x86_64-with-glibc2.35; cores 22; RAM 15.3 GB; GPU NVIDIA GeForce RTX 4070 Laptop GPU, 597.01; load avg (8.216796875, 7.35595703125, 7.482421875)
+# HPCQC_THREADS=1 HPCQC_DEVICE=auto
+# command: scripts/bench/p5_variance_prediction.py predict --cities 6 --seeds 1092,1093 --out reports/generated/varpred/pred_6b.jsonl
+{"cities": 6, "seed": 1092, "pool": "city", "dim": 7199, "var_grad_norm": 6.683883128450071e-05, "seconds": 430.3, "error": null}
+{"cities": 6, "seed": 1092, "pool": "pos", "dim": 14400, "var_grad_norm": 3.368858875385138e-05, "seconds": 1174.0, "error": null}
+{"cities": 6, "seed": 1093, "pool": "city", "dim": 7199, "var_grad_norm": 3.639686786234411e-05, "seconds": 500.0, "error": null}
+{"cities": 6, "seed": 1093, "pool": "pos", "dim": 14400, "var_grad_norm": 1.834501127231908e-05, "seconds": 1074.8, "error": null}

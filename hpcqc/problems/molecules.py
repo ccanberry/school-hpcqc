@@ -1,0 +1,424 @@
+"""Small molecules (spec 3.5, 6.5). Port of the pilot `vqe_lib.py`.
+
+PennyLane `qml.qchem.molecular_hamiltonian` (built-in Hartree-Fock, STO-3G, Jordan-Wigner). Wires alternate
+alpha, beta; the HF state occupies the first N_e wires (wire 0 = most significant bit). Target: FCI energy in
+the sector N = N_e, S_z = 0. Metrics: error (Ha), chemical accuracy flag, leak (probability outside the sector).
+Hamiltonians are cached on disk (~/.cache/hpcqc or $HPCQC_CACHE).
+"""
+from __future__ import annotations
+
+import itertools
+import os
+import pickle
+from functools import lru_cache
+
+import numpy as np
+import scipy.sparse as sp
+
+from hpcqc.conventions import CHEM_ACC, wire_bit
+from hpcqc.generators import Antisym, PauliSum
+from hpcqc.problems.base import Problem, register
+from hpcqc import pools as P
+
+GEOM = {  # angstrom: symbols, coordinates(bond), active electrons, active orbitals
+    "H2": (["H", "H"], lambda r: [[0, 0, 0], [0, 0, r]], 0.74, None, None),
+    "H4": (["H"] * 4, lambda r: [[0, 0, r * k] for k in range(4)], 1.5, None, None),
+    "LiH": (["Li", "H"], lambda r: [[0, 0, 0], [0, 0, r]], 1.57, 2, 5),
+    "LiH_full": (["Li", "H"], lambda r: [[0, 0, 0], [0, 0, r]], 1.57, None, None),
+    # size ladder for the wall study (scripts/bench/walls.py): hydrogen chains at the H4 spacing and linear BeH2,
+    # STO-3G, all orbitals active -> 12, 14, 16 qubits
+    "H6": (["H"] * 6, lambda r: [[0, 0, r * k] for k in range(6)], 1.5, None, None),
+    "BeH2": (["Be", "H", "H"], lambda r: [[0, 0, 0], [0, 0, r], [0, 0, -r]], 1.33, None, None),
+    # H8 at 1.0 A: at 1.5 A the PennyLane SCF does not reach the HF state (E_HF -1.19 vs lowest determinant -3.09)
+    "H8": (["H"] * 8, lambda r: [[0, 0, r * k] for k in range(8)], 1.0, None, None),
+}
+
+
+def cache_dir():
+    d = os.environ.get("HPCQC_CACHE", os.path.expanduser("~/.cache/hpcqc"))
+    os.makedirs(d, exist_ok=True)
+    return d
+
+
+@lru_cache(maxsize=16)
+def hamiltonian_terms(name: str, bond: float):
+    """Returns (terms [(c, x, z)], n_qubits, n_electrons, sentences of excitations as JW dicts)."""
+    path = os.path.join(cache_dir(), f"mol_{name}_{bond:.4f}.pkl")
+    if os.path.exists(path):
+        with open(path, "rb") as f:
+            return pickle.load(f)
+    import pennylane as qml
+    sym, xyz, _, ae, ao = GEOM[name]
+    mol = qml.qchem.Molecule(sym, np.array(xyz(bond), dtype=float), unit="angstrom")
+    kw = {} if ae is None else dict(active_electrons=ae, active_orbitals=ao)
+    H, nq = qml.qchem.molecular_hamiltonian(mol, **kw)
+    nel = mol.n_electrons if ae is None else ae
+    ps = qml.pauli.pauli_sentence(H)
+    terms = []
+    const = 0.0
+    for pw, c in ps.items():
+        x = z = 0
+        for w, o in pw.items():
+            b = wire_bit(int(w), nq)
+            if o in "XY":
+                x |= b
+            if o in "YZ":
+                z |= b
+        if x == 0 and z == 0:
+            const += float(np.real(c))
+        else:
+            terms.append((float(np.real(c)), x, z))
+    singles, doubles = qml.qchem.excitations(nel, nq)
+    exc = []
+    for r, p in singles:
+        T = qml.FermiC(p) * qml.FermiA(r)
+        exc.append((f"s{r}-{p}", _jw_dict(qml.jordan_wigner(T, ps=True), nq)))
+    for r, s, p, q in doubles:
+        T = qml.FermiC(p) * qml.FermiC(q) * qml.FermiA(s) * qml.FermiA(r)
+        exc.append((f"d{r}{s}-{p}{q}", _jw_dict(qml.jordan_wigner(T, ps=True), nq)))
+    out = (terms, const, nq, nel, exc)
+    with open(path, "wb") as f:
+        pickle.dump(out, f)
+    return out
+
+
+def _jw_dict(ps, nq):
+    """PauliSentence -> list of (complex c, x, z)."""
+    out = []
+    for pw, c in ps.items():
+        x = z = 0
+        for w, o in pw.items():
+            b = wire_bit(int(w), nq)
+            if o in "XY":
+                x |= b
+            if o in "YZ":
+                z |= b
+        out.append((complex(c), x, z))
+    return out
+
+
+@lru_cache(maxsize=16)
+def fermionic_terms(name: str, bond: float):
+    """Second-quantised Hamiltonian as a list of (coeff, ((wire, '+'/'-'), ...)) in PennyLane's operator order
+    (constant term excluded), same active space and wire order as `hamiltonian_terms`. Needed by HA-ADAPT
+    (sub-Hamiltonians and excitation integrals). Cached on disk."""
+    path = os.path.join(cache_dir(), f"fermi_{name}_{bond:.4f}.pkl")
+    if os.path.exists(path):
+        with open(path, "rb") as f:
+            return pickle.load(f)
+    import pennylane as qml
+    sym, xyz, _, ae, ao = GEOM[name]
+    mol = qml.qchem.Molecule(sym, np.array(xyz(bond), dtype=float), unit="angstrom")
+    kw = {}
+    if ae is not None:
+        core, active = qml.qchem.active_space(mol.n_electrons, mol.n_orbitals, active_electrons=ae,
+                                              active_orbitals=ao)
+        kw = dict(core=core, active=active)
+    fs = qml.qchem.fermionic_hamiltonian(mol, **kw)()
+    out = []
+    for w, c in fs.items():
+        ops = tuple((int(wire), t) for (pos, wire), t in sorted(dict(w).items()))
+        if ops and abs(float(c)) > 1e-12:
+            out.append((float(c), ops))
+    with open(path, "wb") as f:
+        pickle.dump(out, f)
+    return out
+
+
+def jw_pauli(fterms, nq, name):
+    """Jordan-Wigner image of a list of fermionic terms as a PauliSum (real coefficients)."""
+    import pennylane as qml
+    fs = qml.fermi.FermiSentence({qml.fermi.FermiWord({(k, w): t for k, (w, t) in enumerate(ops)}): c
+                                  for c, ops in fterms})
+    ps = qml.jordan_wigner(fs, ps=True)
+    terms = [(float(np.real(c)), x, z) for c, x, z in _jw_dict(ps, nq) if (x or z) and abs(c) > 1e-14]
+    return PauliSum(name, nq, terms, generic=True, by_value=True)
+
+
+def hf_index(nq, nel):
+    return sum(1 << (nq - 1 - w) for w in range(nel))
+
+
+def sector_block(H, sec):
+    """<a|H|b> for a, b in the sector, built term by term on the sector only (K x |sector| entries; the full
+    H.sparse() needs K x 2^n, about 4 GB for H8 at 16 qubits)."""
+    sec = np.asarray(sec, dtype=np.int64)
+    pos = np.full(H.d, -1, dtype=np.int64)
+    pos[sec] = np.arange(len(sec))
+    rows, cols, vals = [], [], []
+    b = sec.astype(np.uint64)
+    for c, x, z in H.terms:
+        j = (b ^ np.uint64(x)).astype(np.int64)           # P|b> = phase |b ^ x>
+        keep = pos[j] >= 0
+        ph = (1j) ** (int(x & z).bit_count() % 4)
+        sgn = 1 - 2 * (np.bitwise_count(b & np.uint64(z)).astype(np.int64) & 1)
+        rows.append(pos[j[keep]])
+        cols.append(np.flatnonzero(keep))
+        vals.append(c * ph * sgn[keep])
+    M = sp.csr_matrix((np.concatenate(vals), (np.concatenate(rows), np.concatenate(cols))),
+                      shape=(len(sec), len(sec)))
+    return M
+
+
+def sector(nq, nel):
+    """Basis indices with N = nel, S_z = 0 (wires alternate alpha, beta)."""
+    out = []
+    for b in range(2 ** nq):
+        occ = [w for w in range(nq) if (b >> (nq - 1 - w)) & 1]
+        if len(occ) == nel and sum(1 if w % 2 == 0 else -1 for w in occ) == 0:
+            out.append(b)
+    return np.array(out)
+
+
+def _sentence_matrix(terms, nq):
+    d = 1 << nq
+    b = np.arange(d, dtype=np.uint64)
+    M = sp.csr_matrix((d, d), dtype=complex)
+    rows, cols, vals = [], [], []
+    for c, x, z in terms:
+        ny = (int(x) & int(z)).bit_count() % 4
+        sign = 1 - 2 * (np.bitwise_count(b & np.uint64(z)).astype(np.int64) % 2)
+        rows.append((b ^ np.uint64(x)).astype(np.int64))
+        cols.append(b.astype(np.int64))
+        vals.append(c * (1j) ** ny * sign)
+    M = sp.csr_matrix((np.concatenate(vals), (np.concatenate(rows), np.concatenate(cols))), shape=(d, d))
+    return M
+
+
+def fermionic_pool(nq, exc, nel=None):
+    """A = T - T^dagger for every spin-conserving excitation; entries 0, +-1 (spec 6.5).
+    meta["cre"], meta["ann"]: the creation and annihilation wires of T = a^+_p (a^+_q) (a_s) a_r in that order."""
+    idx = [None] * len(exc)
+    if nel is not None:
+        import pennylane as qml
+        singles, doubles = qml.qchem.excitations(nel, nq)
+        idx = [([p], [r]) for r, p in singles] + [([p, q], [s_, r]) for r, s_, p, q in doubles]
+        assert len(idx) == len(exc)
+    out = []
+    for (name, terms), ij in zip(exc, idx):
+        T = _sentence_matrix(terms, nq).real
+        A = (T - T.T).tocsr()
+        A.data = np.rint(A.data)
+        A.eliminate_zeros()
+        supp = sorted({w for _, x, z in terms for w in range(nq) if (x | z) & wire_bit(w, nq)})
+        meta = {"type": "single" if name[0] == "s" else "double"}
+        if ij is not None:
+            meta.update(cre=ij[0], ann=ij[1])
+        g = Antisym(name, A, n=nq, meta=meta, support=supp)
+        out.append(g)
+    return out
+
+
+def fermionic_gen_pool(nq):
+    """Grimsley et al. 2019 pool ("all unique spin-complemented one- and two-body operators", generalized:
+    p, q, r, s over all orbitals, not only occupied -> virtual): for every spin-conserving excitation
+    T = a^+_p (a^+_q) (a_s) a_r and its spin complement T' (alpha <-> beta on every index), one generator
+    A = (T - T^dag) + (T' - T'^dag) with a single parameter (A alone if T' = T up to sign)."""
+    import pennylane as qml
+    flip = lambda w: w ^ 1  # noqa: E731  (wires alternate alpha, beta)
+    seen, out = set(), []
+
+    def mat(cre, ann):
+        T = None
+        for w in cre:
+            T = qml.FermiC(w) if T is None else T * qml.FermiC(w)
+        for w in ann:
+            T = T * qml.FermiA(w)
+        M = _sentence_matrix(_jw_dict(qml.jordan_wigner(T, ps=True), nq), nq).real
+        return (M - M.T).tocsr()
+    exc = []
+    for r, p in itertools.permutations(range(nq), 2):
+        if r % 2 == p % 2:
+            exc.append(((p,), (r,)))
+    for r, s_ in itertools.combinations(range(nq), 2):
+        for p, q in itertools.combinations(range(nq), 2):
+            if {p, q} & {r, s_} or (r % 2 + s_ % 2) != (p % 2 + q % 2):
+                continue
+            exc.append(((p, q), (s_, r)))
+    for cre, ann in exc:
+        key = frozenset([(tuple(sorted(cre)), tuple(sorted(ann)))])
+        hkey = (tuple(sorted(ann)), tuple(sorted(cre)))
+        fk = (tuple(sorted(map(flip, cre))), tuple(sorted(map(flip, ann))))
+        fhk = (fk[1], fk[0])
+        me = (tuple(sorted(cre)), tuple(sorted(ann)))
+        if me in seen or hkey in seen:
+            continue
+        seen.update({me, hkey, fk, fhk})
+        A = mat(cre, ann)
+        if fk != me and fhk != me:
+            A = (A + mat(tuple(map(flip, cre)), tuple(map(flip, ann)))).tocsr()
+        A.data = np.rint(A.data)
+        A.eliminate_zeros()
+        if A.nnz == 0:
+            continue
+        supp = sorted(set(cre) | set(ann) | set(map(flip, cre)) | set(map(flip, ann)))
+        name = "g" + "".join(map(str, ann)) + "-" + "".join(map(str, cre))
+        out.append(Antisym(name, A, n=nq, meta={"type": "gen_single" if len(cre) == 1 else "gen_double"},
+                           support=supp))
+    return out
+
+
+def qubit_pool(nq, exc):
+    """Tang et al. 2021: distinct Pauli strings of the JW excitations with Z factors removed, odd number of Y.
+    Generator G = P (Hermitian) <=> A = iP real antisymmetric (sign of theta irrelevant)."""
+    words = {}
+    for _, terms in exc:
+        for c, x, z in terms:
+            xz = int(x) & int(z)       # Y positions
+            xo = int(x)                # X or Y positions
+            zz = xz                    # drop Z factors: keep z only where Y
+            if bin(xz).count("1") % 2 == 1:
+                words.setdefault((xo, zz), None)
+    out = []
+    from hpcqc.generators import pauli_name
+    for (x, z) in words:
+        out.append(PauliSum(pauli_name(x, z, nq), nq, [(1.0, x, z)], meta={"type": "qubit"}))
+    return out
+
+
+def _qe(nq, create, annihilate, name, meta=None):
+    """Qubit excitation (Yordanov 2021): A = Q^dag_create.. Q_annihilate.. - h.c. on basis states, entries +-1,
+    without the JW parity signs. Real antisymmetric; A^3 = -A."""
+    d = 1 << nq
+    b = np.arange(d, dtype=np.int64)
+    on = sum(wire_bit(w, nq) for w in annihilate)
+    off = sum(wire_bit(w, nq) for w in create)
+    src = ((b & on) == on) & ((b & off) == 0)
+    dst = b[src] ^ (on | off)
+    rows = np.concatenate([dst, b[src]])
+    cols = np.concatenate([b[src], dst])
+    vals = np.concatenate([np.ones(src.sum()), -np.ones(src.sum())])
+    A = sp.csr_matrix((vals, (rows, cols)), shape=(d, d))
+    return Antisym(name, A, n=nq, support=sorted(list(create) + list(annihilate)), meta=dict(meta or {}, type="qeb"))
+
+
+def _spin(w):
+    return 1 if w % 2 == 0 else -1          # wires alternate alpha, beta
+
+
+def qeb_pool(nq, nel):
+    """QEB pool restricted to occupied -> virtual, spin-conserving excitations (spec 6.5 scope, as for `fermionic`)."""
+    import pennylane as qml
+    singles, doubles = qml.qchem.excitations(nel, nq)
+    out = [_qe(nq, [p], [r], f"q{r}-{p}") for r, p in singles]
+    out += [_qe(nq, [p, q], [r, s], f"q{r}{s}-{p}{q}") for r, s, p, q in doubles]
+    return out
+
+
+def qe_doubles_of(nq, quad, sz_only=True):
+    """The distinct double QEs on a set of 4 orbitals: pairings ab -> cd (3 of them), optionally only those that
+    conserve S_z. Up to sign each pairing is one operator (Ramoa 2024 Sec. II B 1)."""
+    a, b, c, d = quad
+    out = []
+    for (x, y), (u, v) in (((a, b), (c, d)), ((a, c), (b, d)), ((a, d), (b, c))):
+        if sz_only and _spin(x) + _spin(y) != _spin(u) + _spin(v):
+            continue
+        out.append(_qe(nq, [u, v], [x, y], f"q{x}{y}-{u}{v}", meta={"quad": tuple(quad)}))
+    return out
+
+
+def qeb_all_pool(nq, nel=None):
+    """QEB-ADAPT pool of the paper (Yordanov 2021 Sec. III, step 2): all unique single and double qubit
+    excitations over all orbitals, size C(N,2) + 3 C(N,4) (238 for H4). The ones that change S_z have zero
+    gradient on S_z-symmetric states but are kept, as in the paper."""
+    out = [_qe(nq, [q], [p], f"q{p}-{q}") for p, q in itertools.combinations(range(nq), 2)]
+    for quad in itertools.combinations(range(nq), 4):
+        out += qe_doubles_of(nq, quad, sz_only=False)
+    return out
+
+
+def ceo_pools(nq, nel=None):
+    """OVP-CEO pool (Ramoa et al. 2025, Sec. II B 2-3; github.com/mafaldaramoa/ceo-adapt-vqe):
+    - every S_z-conserving single QE over all orbitals (single QEs "trivially belong to the OVP-CEO set");
+    - for every set of 4 spin orbitals (occupied or not in the reference) with S_z-conserving double QEs:
+      2 QEs (2 alpha + 2 beta)  -> T+ = QE1 + QE2 and T- = QE1 - QE2   (Eq. 23, 24)
+      3 QEs (4 of the same spin) -> the 6 sums and differences of pairs  (Sec. II B 3)
+    Each CEO carries its constituent QEs in meta["qes"] (all S_z-conserving QEs on the same orbitals), which the
+    default CEO-ADAPT-VQE* uses to append the MVP-CEO (one parameter per QE with nonzero gradient).
+    Fixed 2026-12-08: the old version built CEOs from occupied->virtual QEs only; each 4-orbital set then had one
+    QE, so no CEO was ever formed and the singles were dropped (FINDINGS 3.6)."""
+    out = []
+    for p, q in itertools.combinations(range(nq), 2):
+        if _spin(p) == _spin(q):
+            g = _qe(nq, [q], [p], f"q{p}-{q}")
+            g.meta["qes"] = [g]
+            out.append(g)
+    for quad in itertools.combinations(range(nq), 4):
+        qes = qe_doubles_of(nq, quad)
+        if len(qes) < 2:
+            for g in qes:
+                g.meta["qes"] = [g]
+            out.extend(qes)
+            continue
+        for g1, g2 in itertools.combinations(qes, 2):
+            for sgn, tag in ((1, "+"), (-1, "-")):
+                A = (g1.A + sgn * g2.A).tocsr()
+                out.append(Antisym(f"ceo{tag}({g1.name},{g2.name})", A, n=nq, support=list(quad),
+                                   meta={"type": "ceo", "qes": qes}))
+    return out
+
+
+def driver_ground_state(Hd, sec, d):
+    """Lowest eigenvector of a driver restricted to a sector, embedded in the full space; also the gap to the
+    next level (0 = degenerate: the start state is then one vector of the degenerate ground space)."""
+    M = sector_block(Hd, sec).toarray()
+    w, V = np.linalg.eigh(M)
+    psi = np.zeros(d, dtype=complex)
+    psi[sec] = V[:, 0]
+    return psi, float(w[1] - w[0]) if len(w) > 1 else float("inf")
+
+
+@register("molecule")
+def molecule(name="H2", geometry=None, bond=None, name_override=None, start="hf", **_):
+    bond = GEOM[name][2] if (geometry is None and bond is None) else float(geometry if geometry is not None else bond)
+    terms, const, nq, nel, exc = hamiltonian_terms(name, bond)
+    H = PauliSum("H", nq, terms, generic=True, by_value=True)   # real integrals: value-keyed generic DLA weights
+    sec = sector(nq, nel)
+    Hs = sector_block(H, sec)
+    if len(sec) <= 4000:
+        E_fci = float(np.linalg.eigvalsh(Hs.toarray()).min()) + const
+    else:  # large sectors (H8: 4900 states with fixed N, S_z): Lanczos for the lowest eigenvalue
+        from scipy.sparse.linalg import eigsh
+        E_fci = float(eigsh(Hs.tocsc(), k=1, which="SA", tol=1e-12)[0][0]) + const
+    hf = hf_index(nq, nel)
+    psi0 = np.zeros(1 << nq, dtype=complex)
+    psi0[hf] = 1
+    E_hf = float(H.diag[hf] if H.diag is not None else np.real(H.matvec(psi0)[hf])) + const
+    in_sec = np.zeros(1 << nq, dtype=bool)
+    in_sec[sec] = True
+
+    def metrics(psi):
+        pr = np.abs(psi) ** 2
+        return {"leak": float(pr[~in_sec].sum())}
+
+    pools = {
+        "fermionic": lambda: fermionic_pool(nq, exc, nel),
+        "qubit": lambda: qubit_pool(nq, exc),
+        "qeb": lambda: qeb_pool(nq, nel),
+        "qeb_all": lambda: qeb_all_pool(nq),
+        "fermionic_gen": lambda: fermionic_gen_pool(nq),
+        "qubit_minimal": lambda: P.qubit_minimal(nq),
+        "ceo_ovp": lambda: ceo_pools(nq),
+        "hea_pauli": lambda: P.hea_pauli(nq),
+        "exchange": lambda: P.exchange(nq),
+    }
+    prob = Problem(name=name_override or {"H2": "h2", "H4": "h4", "LiH": "lih"}.get(name, name.lower()) + ("" if bond == GEOM[name][2] else f"-{bond:g}"), kind="molecule", d=1 << nq, n=nq, H=H,
+                   psi0=psi0, mixer=None, pools=pools, default_pool="fermionic", E0=E_fci - const,
+                   metrics_fn=metrics, target_fn=lambda m: abs(m.get("err", 1)) < CHEM_ACC,
+                   labels_fn=lambda b: format(b, f"0{nq}b"),
+                   dla={"space": "sector", "sector": sec, "hf": hf, "structure": f"mol-{name}-{bond:g}"},
+                   tags={"molecule", "qubit"},
+                   meta={"molecule": name, "bond": bond, "qubits": nq, "electrons": nel, "E_HF": E_hf,
+                         "E_FCI": E_fci, "const": const})
+    prob.offset = const
+    prob.sector = sec
+    prob.fermionic = lambda: fermionic_terms(name, bond)
+    prob.fqa_driver = lambda: jw_pauli([t for t in fermionic_terms(name, bond) if len(t[1]) == 2], nq, "H1")
+    if start == "driver":
+        # FQA (Larsen 2023 Sec. 2.5): start in the ground state of the driver H_1 (one-body part) in the N, S_z sector
+        prob.psi0, gap = driver_ground_state(prob.fqa_driver(), sec, 1 << nq)
+        prob.tags = set(prob.tags) | {"driver_start"}
+        prob.meta = {**prob.meta, "start": "driver ground state (H1)", "driver_gap": gap}
+    elif start != "hf":
+        raise ValueError(start)
+    return prob

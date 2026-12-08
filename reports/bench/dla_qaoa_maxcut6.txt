@@ -1,0 +1,9 @@
+# DLA of QAOA {H_C, sum X} on maxcut6, cap 600.0 s
+# date 2026-12-07 22:44:09; git 38e31ce (branch thesis, hpcqc/ dirty)
+# python 3.11.18; numpy 2.3.1; scipy 1.16.0; cupy 14.2.0
+# Linux-6.6.87.2-microsoft-standard-WSL2-x86_64-with-glibc2.35; cores 22; RAM 15.3 GB; GPU NVIDIA GeForce RTX 4070 Laptop GPU, 597.01; load avg (1.00634765625, 1.6591796875, 4.02099609375)
+# HPCQC_THREADS=1 HPCQC_DEVICE=auto
+# command: scripts/bench/dla_qaoa_closure.py maxcut6 600
+mode_start	dim	status	upper	mode_end	seconds
+sparse	2046	saturated	2046	dense	5.0
+dense	2046	saturated	2046	dense	4.4

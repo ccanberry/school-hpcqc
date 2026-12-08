@@ -1,0 +1,38 @@
+# Probe P1, companion run without the DLA: the same 132 runs as p1.yaml with the DLA logger off, so every arm has a
+# measured optimisation-only wall time (p1.yaml measures the inline exact DLA; 11 of its runs did not finish in
+# 2 h 50 min at MaxCut n = 10/12 and 16-qubit one-hot TSP-5, see reports/STATUS.md).
+name: p1
+seeds_policy: calib
+blocks:
+  - problems:                                   # MaxCut, weighted 3-regular
+      - {type: maxcut, n: [6, 8, 10, 12], weighted: true, seeds: [1090, 1091]}
+    methods:
+      - {name: qaoa_layerwise}
+      - {name: adapt_qaoa, params: {pool: multi_qubit}}
+      - {name: random_adapt, params: {pool: multi_qubit}}
+      - {name: geo_adapt_diag, params: {pool: multi_qubit}}
+      - {name: pruned_adapt_spec, params: {pool: multi_qubit}}
+      - {name: falqon}
+  - problems:                                   # TSP, penalty and leaking (qubits)
+      - {type: tsp, encoding: onehot_penalty, cities: [3, 4, 5], seeds: [1090, 1091]}
+      - {type: tsp, encoding: onehot_ring_xy, cities: [3, 4, 5], seeds: [1090, 1091]}
+    methods:
+      - {name: qaoa_layerwise}
+      - {name: falqon}
+  - problems:                                   # TSP, constraint-preserving (feasible subspace)
+      - {type: tsp, encoding: feasible, cities: [4, 5, 6], seeds: [1090, 1091]}
+    methods:
+      - {name: qaoa_layerwise}
+      - {name: adapt_qaoa, params: {pool: [city, pos]}}
+      - {name: random_adapt, params: {pool: [city, pos]}}
+      - {name: geo_adapt_spec, params: {pool: [city, pos]}}
+      - {name: pruned_adapt_spec, params: {pool: [city, pos]}}
+      - {name: falqon}
+optimizers:
+  - {name: bfgs, gtol: 1.0e-5, maxiter: 500}
+budget: {B: null}
+diagnostics:
+  dla: {enabled: false}
+  metric_rank: true
+trace: {verbosity: 0, file: true}
+output: {dir: "results/probe/p1_nodla", plots: false}

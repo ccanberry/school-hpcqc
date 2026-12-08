@@ -1,0 +1,3258 @@
+[
+ {
+  "problem": "tsp4f-s1090",
+  "pool": "city",
+  "pool_size": 3,
+  "cost_layer": true,
+  "d": 6,
+  "dim_exact": 18,
+  "dim_status": "exact",
+  "exact_s": 0.0,
+  "dim_sector": {
+   "dim_sector_Rp": 9,
+   "dim_sector_Rm": 9
+  },
+  "theorem1_applies": true,
+  "sectors": [
+   3,
+   3
+  ],
+  "prediction": {
+   "ideals": [
+    {
+     "sector": 0,
+     "ideal": "su(3) [exact dim shows u(3)]",
+     "dim": 8,
+     "P_rho": 0.666666666666667,
+     "P_O": 0.28258745651438844,
+     "loss_term": 0.02354895470953238,
+     "O_residual_outside_g": null
+    },
+    {
+     "sector": 1,
+     "ideal": "su(3) [exact dim shows u(3)]",
+     "dim": 8,
+     "P_rho": 5.457606801243297e-70,
+     "P_O": 0.28258745651438844,
+     "loss_term": 1.9278140307737135e-71,
+     "O_residual_outside_g": null
+    }
+   ],
+   "notes": [
+    "sector 0: d=3, full u(3) by exact dimension -> su(3) formulas",
+    "sector 1: d=3, full u(3) by exact dimension -> su(3) formulas"
+   ],
+   "var_loss": 0.02354895470953238,
+   "var_grad": 0.04709790941906478,
+   "var_grad_norm": 0.007849651569844131
+  },
+  "predict_s": 0.0,
+  "empirical": [
+   {
+    "depth": 2,
+    "S": 400,
+    "var_loss": 0.012932451907926757,
+    "mean_loss": 2.3078237108077846,
+    "var_grad": 0.03753603452984468,
+    "var_grad_norm": 0.006256005754974115,
+    "seconds": 0.1,
+    "ratio_loss": 0.5491730765736209,
+    "ratio_grad": 0.7969787829828907
+   },
+   {
+    "depth": 4,
+    "S": 400,
+    "var_loss": 0.01804390283674239,
+    "mean_loss": 2.295470236346834,
+    "var_grad": 0.04043033966754259,
+    "var_grad_norm": 0.006738389944590432,
+    "seconds": 0.2,
+    "ratio_loss": 0.7662294594094403,
+    "ratio_grad": 0.8584317258713988
+   },
+   {
+    "depth": 8,
+    "S": 400,
+    "var_loss": 0.02416849563890922,
+    "mean_loss": 2.304366648120478,
+    "var_grad": 0.04104686208573504,
+    "var_grad_norm": 0.006841143680955841,
+    "seconds": 0.3,
+    "ratio_loss": 1.0263086381972637,
+    "ratio_grad": 0.8715219548390329
+   },
+   {
+    "depth": 16,
+    "S": 400,
+    "var_loss": 0.025399380316619022,
+    "mean_loss": 2.308846208867674,
+    "var_grad": 0.04959416616518031,
+    "var_grad_norm": 0.008265694360863387,
+    "seconds": 0.5,
+    "ratio_loss": 1.0785778235132282,
+    "ratio_grad": 1.0530014341805385
+   },
+   {
+    "depth": 32,
+    "S": 400,
+    "var_loss": 0.026333180017335315,
+    "mean_loss": 2.3181886030463725,
+    "var_grad": 0.04771752446167403,
+    "var_grad_norm": 0.007952920743612339,
+    "seconds": 1.2,
+    "ratio_loss": 1.118231375538546,
+    "ratio_grad": 1.0131558926978281
+   },
+   {
+    "depth": 64,
+    "S": 400,
+    "var_loss": 0.022610689295924497,
+    "mean_loss": 2.313375588444773,
+    "var_grad": 0.04520253220969063,
+    "var_grad_norm": 0.007533755368281773,
+    "seconds": 2.2,
+    "ratio_loss": 0.9601568126831513,
+    "ratio_grad": 0.9597566594196446
+   },
+   {
+    "depth": 128,
+    "S": 400,
+    "var_loss": 0.02322743440850545,
+    "mean_loss": 2.3139658185670875,
+    "var_grad": 0.04985128585471751,
+    "var_grad_norm": 0.008308547642452918,
+    "seconds": 4.4,
+    "ratio_loss": 0.9863467272754666,
+    "ratio_grad": 1.0584606932582485
+   },
+   {
+    "depth": 256,
+    "S": 400,
+    "var_loss": 0.02241256173171222,
+    "mean_loss": 2.301907772779464,
+    "var_grad": 0.04755733273503475,
+    "var_grad_norm": 0.007926222122505794,
+    "seconds": 6.9,
+    "ratio_loss": 0.9517433791929558,
+    "ratio_grad": 1.0097546434998237
+   }
+  ],
+  "L_star_loss": 8,
+  "L_star_grad": 4
+ },
+ {
+  "problem": "tsp4f-s1090",
+  "pool": "pos",
+  "pool_size": 3,
+  "cost_layer": true,
+  "d": 6,
+  "dim_exact": 36,
+  "dim_status": "saturated",
+  "exact_s": 0.0,
+  "dim_sector": {
+   "dim_sector_Rp": null,
+   "dim_sector_Rp_status": "n/a",
+   "dim_sector_Rm": null,
+   "dim_sector_Rm_status": "n/a"
+  },
+  "theorem1_applies": true,
+  "prediction": {
+   "ideals": [
+    {
+     "sector": 0,
+     "ideal": "su(6) [exact dim shows u(6)]",
+     "dim": 35,
+     "P_rho": 0.8333333333333331,
+     "P_O": 0.5651749130287769,
+     "loss_term": 0.013456545548304208,
+     "O_residual_outside_g": null
+    }
+   ],
+   "notes": [
+    "sector 0: d=6, full u(6) by exact dimension -> su(6) formulas"
+   ],
+   "var_loss": 0.013456545548304208,
+   "var_grad": 0.027682036556511514,
+   "var_grad_norm": 0.004613672759418585
+  },
+  "predict_s": 0.0,
+  "empirical": [
+   {
+    "depth": 2,
+    "S": 400,
+    "var_loss": 0.00691421223084902,
+    "mean_loss": 2.3059374641313246,
+    "var_grad": 0.017718849556888308,
+    "var_grad_norm": 0.0029531415928147186,
+    "seconds": 0.1,
+    "ratio_loss": 0.5138177703950437,
+    "ratio_grad": 0.6400847539058823
+   },
+   {
+    "depth": 4,
+    "S": 400,
+    "var_loss": 0.009316654476524876,
+    "mean_loss": 2.3106580304195115,
+    "var_grad": 0.020529334175588856,
+    "var_grad_norm": 0.0034215556959314767,
+    "seconds": 0.1,
+    "ratio_loss": 0.6923511270467895,
+    "ratio_grad": 0.7416121329685853
+   },
+   {
+    "depth": 8,
+    "S": 400,
+    "var_loss": 0.010892270082411356,
+    "mean_loss": 2.299974992503338,
+    "var_grad": 0.027176288737332396,
+    "var_grad_norm": 0.004529381456222067,
+    "seconds": 0.2,
+    "ratio_loss": 0.8094402863879132,
+    "ratio_grad": 0.9817301079656239
+   },
+   {
+    "depth": 16,
+    "S": 400,
+    "var_loss": 0.013765329894170699,
+    "mean_loss": 2.3047746098663917,
+    "var_grad": 0.027075992490313228,
+    "var_grad_norm": 0.004512665415052205,
+    "seconds": 0.4,
+    "ratio_loss": 1.0229467767012022,
+    "ratio_grad": 0.9781069552104277
+   },
+   {
+    "depth": 32,
+    "S": 400,
+    "var_loss": 0.014304423918918384,
+    "mean_loss": 2.3092647212248427,
+    "var_grad": 0.026595334670477342,
+    "var_grad_norm": 0.004432555778412891,
+    "seconds": 0.9,
+    "ratio_loss": 1.06300862041975,
+    "ratio_grad": 0.9607434271024199
+   },
+   {
+    "depth": 64,
+    "S": 400,
+    "var_loss": 0.014247577304163886,
+    "mean_loss": 2.3016559417260356,
+    "var_grad": 0.02777474702572679,
+    "var_grad_norm": 0.004629124504287799,
+    "seconds": 1.8,
+    "ratio_loss": 1.058784162177444,
+    "ratio_grad": 1.0033491202508174
+   },
+   {
+    "depth": 128,
+    "S": 400,
+    "var_loss": 0.011817882185778597,
+    "mean_loss": 2.306615539806179,
+    "var_grad": 0.029524611811357522,
+    "var_grad_norm": 0.004920768635226254,
+    "seconds": 4.0,
+    "ratio_loss": 0.8782255552405042,
+    "ratio_grad": 1.0665621277930357
+   },
+   {
+    "depth": 256,
+    "S": 400,
+    "var_loss": 0.013748599854023515,
+    "mean_loss": 2.300881729779832,
+    "var_grad": 0.02829059596221985,
+    "var_grad_norm": 0.004715099327036643,
+    "seconds": 7.9,
+    "ratio_loss": 1.0217035125895377,
+    "ratio_grad": 1.0219839101962744
+   }
+  ],
+  "L_star_loss": 16,
+  "L_star_grad": 8
+ },
+ {
+  "problem": "tsp4f-s1090",
+  "pool": "adj",
+  "pool_size": 2,
+  "cost_layer": true,
+  "d": 6,
+  "dim_exact": 36,
+  "dim_status": "saturated",
+  "exact_s": 0.0,
+  "dim_sector": {
+   "dim_sector_Rp": null,
+   "dim_sector_Rp_status": "n/a",
+   "dim_sector_Rm": null,
+   "dim_sector_Rm_status": "n/a"
+  },
+  "theorem1_applies": true,
+  "prediction": {
+   "ideals": [
+    {
+     "sector": 0,
+     "ideal": "su(6) [exact dim shows u(6)]",
+     "dim": 35,
+     "P_rho": 0.8333333333333331,
+     "P_O": 0.5651749130287769,
+     "loss_term": 0.013456545548304208,
+     "O_residual_outside_g": null
+    }
+   ],
+   "notes": [
+    "sector 0: d=6, full u(6) by exact dimension -> su(6) formulas"
+   ],
+   "var_loss": 0.013456545548304208,
+   "var_grad": 0.027682036556511514,
+   "var_grad_norm": 0.004613672759418585
+  },
+  "predict_s": 0.0,
+  "empirical": [
+   {
+    "depth": 2,
+    "S": 400,
+    "var_loss": 0.009659058056072709,
+    "mean_loss": 2.3041446787382625,
+    "var_grad": 0.033361474344928144,
+    "var_grad_norm": 0.00556024572415469,
+    "seconds": 0.1,
+    "ratio_loss": 0.7177962591810899,
+    "ratio_grad": 1.2051669058677217
+   },
+   {
+    "depth": 4,
+    "S": 400,
+    "var_loss": 0.011588042097801636,
+    "mean_loss": 2.305547063202669,
+    "var_grad": 0.025390738117366817,
+    "var_grad_norm": 0.0042317896862278034,
+    "seconds": 0.2,
+    "ratio_loss": 0.861145385062213,
+    "ratio_grad": 0.9172279671523761
+   },
+   {
+    "depth": 8,
+    "S": 400,
+    "var_loss": 0.012797058060163395,
+    "mean_loss": 2.304680221078279,
+    "var_grad": 0.02537716638742233,
+    "var_grad_norm": 0.0042295277312370564,
+    "seconds": 0.3,
+    "ratio_loss": 0.9509913234586479,
+    "ratio_grad": 0.9167376950614199
+   },
+   {
+    "depth": 16,
+    "S": 400,
+    "var_loss": 0.01399440793052182,
+    "mean_loss": 2.3052840265527688,
+    "var_grad": 0.028757827502692446,
+    "var_grad_norm": 0.004792971250448741,
+    "seconds": 0.5,
+    "ratio_loss": 1.039970316325752,
+    "ratio_grad": 1.0388624205442674
+   },
+   {
+    "depth": 32,
+    "S": 400,
+    "var_loss": 0.013339548432142198,
+    "mean_loss": 2.305558330129784,
+    "var_grad": 0.03078416664224502,
+    "var_grad_norm": 0.005130694440374171,
+    "seconds": 1.1,
+    "ratio_loss": 0.9913055608705792,
+    "ratio_grad": 1.1120629285854984
+   },
+   {
+    "depth": 64,
+    "S": 400,
+    "var_loss": 0.012758963975626859,
+    "mean_loss": 2.2953410431487726,
+    "var_grad": 0.027588555221837986,
+    "var_grad_norm": 0.004598092536972998,
+    "seconds": 2.1,
+    "ratio_loss": 0.9481604271933477,
+    "ratio_grad": 0.9966230326124059
+   },
+   {
+    "depth": 128,
+    "S": 400,
+    "var_loss": 0.01274398913773557,
+    "mean_loss": 2.3016387826129816,
+    "var_grad": 0.02785223816627045,
+    "var_grad_norm": 0.0046420396943784095,
+    "seconds": 4.3,
+    "ratio_loss": 0.9470475979135348,
+    "ratio_grad": 1.0061484497143653
+   },
+   {
+    "depth": 256,
+    "S": 400,
+    "var_loss": 0.014392208258060637,
+    "mean_loss": 2.2994254252237964,
+    "var_grad": 0.02550037593201938,
+    "var_grad_norm": 0.004250062655336564,
+    "seconds": 7.9,
+    "ratio_loss": 1.069532162351603,
+    "ratio_grad": 0.9211885794587988
+   }
+  ],
+  "L_star_loss": 4,
+  "L_star_grad": 4
+ },
+ {
+  "problem": "tsp4f-s1090",
+  "pool": "G_all",
+  "pool_size": 9,
+  "cost_layer": true,
+  "d": 6,
+  "dim_exact": 36,
+  "dim_status": "saturated",
+  "exact_s": 0.0,
+  "dim_sector": {
+   "dim_sector_Rp": null,
+   "dim_sector_Rp_status": "n/a",
+   "dim_sector_Rm": null,
+   "dim_sector_Rm_status": "n/a"
+  },
+  "theorem1_applies": true,
+  "prediction": {
+   "ideals": [
+    {
+     "sector": 0,
+     "ideal": "su(6) [exact dim shows u(6)]",
+     "dim": 35,
+     "P_rho": 0.8333333333333331,
+     "P_O": 0.5651749130287769,
+     "loss_term": 0.013456545548304208,
+     "O_residual_outside_g": null
+    }
+   ],
+   "notes": [
+    "sector 0: d=6, full u(6) by exact dimension -> su(6) formulas"
+   ],
+   "var_loss": 0.013456545548304208,
+   "var_grad": 0.00922734551883717,
+   "var_grad_norm": 0.004613672759418585
+  },
+  "predict_s": 0.0,
+  "empirical": [
+   {
+    "depth": 2,
+    "S": 400,
+    "var_loss": 0.0023938940704016794,
+    "mean_loss": 2.3069206602836605,
+    "var_grad": 0.006455458983636427,
+    "var_grad_norm": 0.003227729491818213,
+    "seconds": 0.1,
+    "ratio_loss": 0.17789811373271483,
+    "ratio_grad": 0.6996008733452027
+   },
+   {
+    "depth": 4,
+    "S": 400,
+    "var_loss": 0.004568846303373141,
+    "mean_loss": 2.306107484511534,
+    "var_grad": 0.006231107573331159,
+    "var_grad_norm": 0.003115553786665579,
+    "seconds": 0.2,
+    "ratio_loss": 0.33952594200143044,
+    "ratio_grad": 0.675287119205698
+   },
+   {
+    "depth": 8,
+    "S": 400,
+    "var_loss": 0.007580002013794177,
+    "mean_loss": 2.2978564448812984,
+    "var_grad": 0.00804768096631315,
+    "var_grad_norm": 0.004023840483156575,
+    "seconds": 0.3,
+    "ratio_loss": 0.5632947911174282,
+    "ratio_grad": 0.8721555890460813
+   },
+   {
+    "depth": 16,
+    "S": 400,
+    "var_loss": 0.010519126809381437,
+    "mean_loss": 2.2968817512641144,
+    "var_grad": 0.00867172789363374,
+    "var_grad_norm": 0.0043358639468168685,
+    "seconds": 0.5,
+    "ratio_loss": 0.7817107868896602,
+    "ratio_grad": 0.9397857570122237
+   },
+   {
+    "depth": 32,
+    "S": 400,
+    "var_loss": 0.01329809372646104,
+    "mean_loss": 2.3029218682274797,
+    "var_grad": 0.008969175212675738,
+    "var_grad_norm": 0.004484587606337868,
+    "seconds": 1.1,
+    "ratio_loss": 0.988224925834466,
+    "ratio_grad": 0.972021172759339
+   },
+   {
+    "depth": 64,
+    "S": 400,
+    "var_loss": 0.012205104412881859,
+    "mean_loss": 2.297832343410485,
+    "var_grad": 0.00892734510425762,
+    "var_grad_norm": 0.004463672552128809,
+    "seconds": 2.5,
+    "ratio_loss": 0.9070013079560336,
+    "ratio_grad": 0.9674878962788253
+   },
+   {
+    "depth": 128,
+    "S": 400,
+    "var_loss": 0.012653149574918794,
+    "mean_loss": 2.2981500487266704,
+    "var_grad": 0.00975793526796585,
+    "var_grad_norm": 0.004878967633982925,
+    "seconds": 4.9,
+    "ratio_loss": 0.9402970122977321,
+    "ratio_grad": 1.0575018837265284
+   },
+   {
+    "depth": 256,
+    "S": 400,
+    "var_loss": 0.014179160115584998,
+    "mean_loss": 2.3156334728526127,
+    "var_grad": 0.010078966330638015,
+    "var_grad_norm": 0.005039483165319008,
+    "seconds": 10.5,
+    "ratio_loss": 1.0536998566747209,
+    "ratio_grad": 1.0922931530050872
+   }
+  ],
+  "L_star_loss": 32,
+  "L_star_grad": 8
+ },
+ {
+  "problem": "tsp4f-s1091",
+  "pool": "city",
+  "pool_size": 3,
+  "cost_layer": true,
+  "d": 6,
+  "dim_exact": 18,
+  "dim_status": "exact",
+  "exact_s": 0.0,
+  "dim_sector": {
+   "dim_sector_Rp": 9,
+   "dim_sector_Rm": 9
+  },
+  "theorem1_applies": true,
+  "sectors": [
+   3,
+   3
+  ],
+  "prediction": {
+   "ideals": [
+    {
+     "sector": 0,
+     "ideal": "su(3) [exact dim shows u(3)]",
+     "dim": 8,
+     "P_rho": 0.666666666666667,
+     "P_O": 0.05965682651624249,
+     "loss_term": 0.004971402209686876,
+     "O_residual_outside_g": null
+    },
+    {
+     "sector": 1,
+     "ideal": "su(3) [exact dim shows u(3)]",
+     "dim": 8,
+     "P_rho": 5.457606801243297e-70,
+     "P_O": 0.05965682651624249,
+     "loss_term": 4.0697937766954556e-72,
+     "O_residual_outside_g": null
+    }
+   ],
+   "notes": [
+    "sector 0: d=3, full u(3) by exact dimension -> su(3) formulas",
+    "sector 1: d=3, full u(3) by exact dimension -> su(3) formulas"
+   ],
+   "var_loss": 0.004971402209686876,
+   "var_grad": 0.009942804419373757,
+   "var_grad_norm": 0.0016571340698956262
+  },
+  "predict_s": 0.0,
+  "empirical": [
+   {
+    "depth": 2,
+    "S": 400,
+    "var_loss": 0.00278384963509623,
+    "mean_loss": 2.494002535945496,
+    "var_grad": 0.0076409021706940125,
+    "var_grad_norm": 0.0012734836951156694,
+    "seconds": 0.1,
+    "ratio_loss": 0.559972723524933,
+    "ratio_grad": 0.7684856151656326
+   },
+   {
+    "depth": 4,
+    "S": 400,
+    "var_loss": 0.0038439953354827815,
+    "mean_loss": 2.4957839986806007,
+    "var_grad": 0.009617495297261861,
+    "var_grad_norm": 0.0016029158828769772,
+    "seconds": 0.2,
+    "ratio_loss": 0.7732215526622811,
+    "ratio_grad": 0.9672819550309142
+   },
+   {
+    "depth": 8,
+    "S": 400,
+    "var_loss": 0.004852864187686499,
+    "mean_loss": 2.4972456477305576,
+    "var_grad": 0.010008721472940851,
+    "var_grad_norm": 0.0016681202454901423,
+    "seconds": 0.4,
+    "ratio_loss": 0.9761560185636553,
+    "ratio_grad": 1.006629623875398
+   },
+   {
+    "depth": 16,
+    "S": 400,
+    "var_loss": 0.0050219565945735815,
+    "mean_loss": 2.4890792222097615,
+    "var_grad": 0.009604316735914496,
+    "var_grad_norm": 0.0016007194559857496,
+    "seconds": 0.7,
+    "ratio_loss": 1.0101690393885652,
+    "ratio_grad": 0.9659565179820181
+   },
+   {
+    "depth": 32,
+    "S": 400,
+    "var_loss": 0.004852248214553393,
+    "mean_loss": 2.4992392333449005,
+    "var_grad": 0.010206288302506616,
+    "var_grad_norm": 0.00170104805041777,
+    "seconds": 1.4,
+    "ratio_loss": 0.9760321152649228,
+    "ratio_grad": 1.0264999563522998
+   },
+   {
+    "depth": 64,
+    "S": 400,
+    "var_loss": 0.005191293129392353,
+    "mean_loss": 2.501755337202016,
+    "var_grad": 0.009226976779526044,
+    "var_grad_norm": 0.0015378294632543408,
+    "seconds": 2.1,
+    "ratio_loss": 1.0442311666670252,
+    "ratio_grad": 0.9280054590581196
+   },
+   {
+    "depth": 128,
+    "S": 400,
+    "var_loss": 0.005520193244361439,
+    "mean_loss": 2.501045455977453,
+    "var_grad": 0.009374838123531824,
+    "var_grad_norm": 0.0015624730205886376,
+    "seconds": 3.9,
+    "ratio_loss": 1.110389586584894,
+    "ratio_grad": 0.9428766500993181
+   },
+   {
+    "depth": 256,
+    "S": 400,
+    "var_loss": 0.004684923794794805,
+    "mean_loss": 2.4935466739058216,
+    "var_grad": 0.009985354355771036,
+    "var_grad_norm": 0.0016642257259618393,
+    "seconds": 7.3,
+    "ratio_loss": 0.9423747259206141,
+    "ratio_grad": 1.0042794703186928
+   }
+  ],
+  "L_star_loss": 8,
+  "L_star_grad": 4
+ },
+ {
+  "problem": "tsp4f-s1091",
+  "pool": "pos",
+  "pool_size": 3,
+  "cost_layer": true,
+  "d": 6,
+  "dim_exact": 36,
+  "dim_status": "saturated",
+  "exact_s": 0.0,
+  "dim_sector": {
+   "dim_sector_Rp": null,
+   "dim_sector_Rp_status": "n/a",
+   "dim_sector_Rm": null,
+   "dim_sector_Rm_status": "n/a"
+  },
+  "theorem1_applies": true,
+  "prediction": {
+   "ideals": [
+    {
+     "sector": 0,
+     "ideal": "su(6) [exact dim shows u(6)]",
+     "dim": 35,
+     "P_rho": 0.8333333333333331,
+     "P_O": 0.11931365303249208,
+     "loss_term": 0.002840801262678382,
+     "O_residual_outside_g": null
+    }
+   ],
+   "notes": [
+    "sector 0: d=6, full u(6) by exact dimension -> su(6) formulas"
+   ],
+   "var_loss": 0.002840801262678382,
+   "var_grad": 0.005843934026081243,
+   "var_grad_norm": 0.0009739890043468739
+  },
+  "predict_s": 0.0,
+  "empirical": [
+   {
+    "depth": 2,
+    "S": 400,
+    "var_loss": 0.0014188665453642466,
+    "mean_loss": 2.496619647320102,
+    "var_grad": 0.002942756666925767,
+    "var_grad_norm": 0.000490459444487628,
+    "seconds": 0.1,
+    "ratio_loss": 0.4994599812401174,
+    "ratio_grad": 0.5035574758018079
+   },
+   {
+    "depth": 4,
+    "S": 400,
+    "var_loss": 0.0020276514279857776,
+    "mean_loss": 2.4928260685468895,
+    "var_grad": 0.004465776828056067,
+    "var_grad_norm": 0.0007442961380093446,
+    "seconds": 0.1,
+    "ratio_loss": 0.7137603938101796,
+    "ratio_grad": 0.7641730396211668
+   },
+   {
+    "depth": 8,
+    "S": 400,
+    "var_loss": 0.0025107666785232985,
+    "mean_loss": 2.495805259911265,
+    "var_grad": 0.005625738032847945,
+    "var_grad_norm": 0.0009376230054746577,
+    "seconds": 0.3,
+    "ratio_loss": 0.8838234168327853,
+    "ratio_grad": 0.962662824005285
+   },
+   {
+    "depth": 16,
+    "S": 400,
+    "var_loss": 0.002635610591975663,
+    "mean_loss": 2.4985720941083787,
+    "var_grad": 0.006085819626888002,
+    "var_grad_norm": 0.0010143032711480006,
+    "seconds": 0.6,
+    "ratio_loss": 0.9277701423895947,
+    "ratio_grad": 1.0413908849290963
+   },
+   {
+    "depth": 32,
+    "S": 400,
+    "var_loss": 0.0028726794615418602,
+    "mean_loss": 2.49019288710998,
+    "var_grad": 0.005950222106197195,
+    "var_grad_norm": 0.000991703684366199,
+    "seconds": 1.0,
+    "ratio_loss": 1.0112215519199756,
+    "ratio_grad": 1.0181877618127775
+   },
+   {
+    "depth": 64,
+    "S": 400,
+    "var_loss": 0.0026820178810035692,
+    "mean_loss": 2.4968980769794182,
+    "var_grad": 0.00631992103077736,
+    "var_grad_norm": 0.0010533201717962267,
+    "seconds": 2.0,
+    "ratio_loss": 0.9441061281685338,
+    "ratio_grad": 1.0814497567172738
+   },
+   {
+    "depth": 128,
+    "S": 400,
+    "var_loss": 0.002851968356733187,
+    "mean_loss": 2.496659980252744,
+    "var_grad": 0.006033800248974306,
+    "var_grad_norm": 0.001005633374829051,
+    "seconds": 4.1,
+    "ratio_loss": 1.0039309663092293,
+    "ratio_grad": 1.0324894535163638
+   },
+   {
+    "depth": 256,
+    "S": 400,
+    "var_loss": 0.0026549703156188292,
+    "mean_loss": 2.4972559520100956,
+    "var_grad": 0.005470245969782927,
+    "var_grad_norm": 0.0009117076616304882,
+    "seconds": 7.6,
+    "ratio_loss": 0.9345850237744732,
+    "ratio_grad": 0.9360553944259874
+   }
+  ],
+  "L_star_loss": 8,
+  "L_star_grad": 8
+ },
+ {
+  "problem": "tsp4f-s1091",
+  "pool": "adj",
+  "pool_size": 2,
+  "cost_layer": true,
+  "d": 6,
+  "dim_exact": 36,
+  "dim_status": "saturated",
+  "exact_s": 0.0,
+  "dim_sector": {
+   "dim_sector_Rp": null,
+   "dim_sector_Rp_status": "n/a",
+   "dim_sector_Rm": null,
+   "dim_sector_Rm_status": "n/a"
+  },
+  "theorem1_applies": true,
+  "prediction": {
+   "ideals": [
+    {
+     "sector": 0,
+     "ideal": "su(6) [exact dim shows u(6)]",
+     "dim": 35,
+     "P_rho": 0.8333333333333331,
+     "P_O": 0.11931365303249208,
+     "loss_term": 0.002840801262678382,
+     "O_residual_outside_g": null
+    }
+   ],
+   "notes": [
+    "sector 0: d=6, full u(6) by exact dimension -> su(6) formulas"
+   ],
+   "var_loss": 0.002840801262678382,
+   "var_grad": 0.005843934026081243,
+   "var_grad_norm": 0.0009739890043468739
+  },
+  "predict_s": 0.0,
+  "empirical": [
+   {
+    "depth": 2,
+    "S": 400,
+    "var_loss": 0.0017425323732245786,
+    "mean_loss": 2.496647108997353,
+    "var_grad": 0.005479805287805,
+    "var_grad_norm": 0.0009133008813008334,
+    "seconds": 0.1,
+    "ratio_loss": 0.6133946770995424,
+    "ratio_grad": 0.9376911620406474
+   },
+   {
+    "depth": 4,
+    "S": 400,
+    "var_loss": 0.0022813297481836816,
+    "mean_loss": 2.4910570060769035,
+    "var_grad": 0.0050268279286503,
+    "var_grad_norm": 0.0008378046547750502,
+    "seconds": 0.2,
+    "ratio_loss": 0.8030585518794032,
+    "ratio_grad": 0.8601787607826797
+   },
+   {
+    "depth": 8,
+    "S": 400,
+    "var_loss": 0.0026091083642715623,
+    "mean_loss": 2.4957570525642847,
+    "var_grad": 0.005513739121102826,
+    "var_grad_norm": 0.0009189565201838045,
+    "seconds": 0.3,
+    "ratio_loss": 0.9184410041452975,
+    "ratio_grad": 0.9434978383560165
+   },
+   {
+    "depth": 16,
+    "S": 400,
+    "var_loss": 0.002667592421784171,
+    "mean_loss": 2.4963902363014983,
+    "var_grad": 0.006075073926967887,
+    "var_grad_norm": 0.0010125123211613147,
+    "seconds": 0.6,
+    "ratio_loss": 0.939028173786819,
+    "ratio_grad": 1.0395521064842752
+   },
+   {
+    "depth": 32,
+    "S": 400,
+    "var_loss": 0.002600437682328269,
+    "mean_loss": 2.497137156130951,
+    "var_grad": 0.005865074583496868,
+    "var_grad_norm": 0.0009775124305828114,
+    "seconds": 1.1,
+    "ratio_loss": 0.9153888082535235,
+    "ratio_grad": 1.0036175215738705
+   },
+   {
+    "depth": 64,
+    "S": 400,
+    "var_loss": 0.002812314451793713,
+    "mean_loss": 2.4963742417268637,
+    "var_grad": 0.006233441619595371,
+    "var_grad_norm": 0.0010389069365992285,
+    "seconds": 2.0,
+    "ratio_loss": 0.9899722619604122,
+    "ratio_grad": 1.0666516069099634
+   },
+   {
+    "depth": 128,
+    "S": 400,
+    "var_loss": 0.0029384305751083972,
+    "mean_loss": 2.489547208403107,
+    "var_grad": 0.005469302707629467,
+    "var_grad_norm": 0.0009115504512715781,
+    "seconds": 4.1,
+    "ratio_loss": 1.0343668223865712,
+    "ratio_grad": 0.9358939856644836
+   },
+   {
+    "depth": 256,
+    "S": 400,
+    "var_loss": 0.0033177891771501706,
+    "mean_loss": 2.4936196200198735,
+    "var_grad": 0.005755276380404011,
+    "var_grad_norm": 0.0009592127300673357,
+    "seconds": 7.4,
+    "ratio_loss": 1.1679061188610118,
+    "ratio_grad": 0.9848291159206185
+   }
+  ],
+  "L_star_loss": null,
+  "L_star_grad": 2
+ },
+ {
+  "problem": "tsp4f-s1091",
+  "pool": "G_all",
+  "pool_size": 9,
+  "cost_layer": true,
+  "d": 6,
+  "dim_exact": 36,
+  "dim_status": "saturated",
+  "exact_s": 0.0,
+  "dim_sector": {
+   "dim_sector_Rp": null,
+   "dim_sector_Rp_status": "n/a",
+   "dim_sector_Rm": null,
+   "dim_sector_Rm_status": "n/a"
+  },
+  "theorem1_applies": true,
+  "prediction": {
+   "ideals": [
+    {
+     "sector": 0,
+     "ideal": "su(6) [exact dim shows u(6)]",
+     "dim": 35,
+     "P_rho": 0.8333333333333331,
+     "P_O": 0.11931365303249208,
+     "loss_term": 0.002840801262678382,
+     "O_residual_outside_g": null
+    }
+   ],
+   "notes": [
+    "sector 0: d=6, full u(6) by exact dimension -> su(6) formulas"
+   ],
+   "var_loss": 0.002840801262678382,
+   "var_grad": 0.0019479780086937475,
+   "var_grad_norm": 0.0009739890043468737
+  },
+  "predict_s": 0.0,
+  "empirical": [
+   {
+    "depth": 2,
+    "S": 400,
+    "var_loss": 0.0005161303210607485,
+    "mean_loss": 2.494644470443772,
+    "var_grad": 0.0013743821534187505,
+    "var_grad_norm": 0.0006871910767093753,
+    "seconds": 0.1,
+    "ratio_loss": 0.181684768956392,
+    "ratio_grad": 0.7055429513500349
+   },
+   {
+    "depth": 4,
+    "S": 400,
+    "var_loss": 0.0009571264848864381,
+    "mean_loss": 2.4980967660179187,
+    "var_grad": 0.0012747408970605997,
+    "var_grad_norm": 0.0006373704485302998,
+    "seconds": 0.2,
+    "ratio_loss": 0.3369213107093715,
+    "ratio_grad": 0.6543918316179559
+   },
+   {
+    "depth": 8,
+    "S": 400,
+    "var_loss": 0.0017170012616940678,
+    "mean_loss": 2.499191882794971,
+    "var_grad": 0.0015322358317844576,
+    "var_grad_norm": 0.0007661179158922288,
+    "seconds": 0.3,
+    "ratio_loss": 0.6044073847232925,
+    "ratio_grad": 0.7865775819573685
+   },
+   {
+    "depth": 16,
+    "S": 400,
+    "var_loss": 0.002552194708532066,
+    "mean_loss": 2.495744084476855,
+    "var_grad": 0.0015168362502341896,
+    "var_grad_norm": 0.0007584181251170948,
+    "seconds": 0.6,
+    "ratio_loss": 0.8984066369098238,
+    "ratio_grad": 0.7786721633738217
+   },
+   {
+    "depth": 32,
+    "S": 400,
+    "var_loss": 0.002826040586184163,
+    "mean_loss": 2.4942216532997166,
+    "var_grad": 0.0021283154677028907,
+    "var_grad_norm": 0.0010641577338514454,
+    "seconds": 1.2,
+    "ratio_loss": 0.9948040446587586,
+    "ratio_grad": 1.0925767427580313
+   },
+   {
+    "depth": 64,
+    "S": 400,
+    "var_loss": 0.002833509548900919,
+    "mean_loss": 2.4973053433746726,
+    "var_grad": 0.0017789367756562285,
+    "var_grad_norm": 0.000889468387828114,
+    "seconds": 2.3,
+    "ratio_loss": 0.9974332193267937,
+    "ratio_grad": 0.9132222066763102
+   },
+   {
+    "depth": 128,
+    "S": 400,
+    "var_loss": 0.00314885335677571,
+    "mean_loss": 2.4937496155968257,
+    "var_grad": 0.0022008651269019882,
+    "var_grad_norm": 0.0011004325634509941,
+    "seconds": 4.6,
+    "ratio_loss": 1.1084384529619957,
+    "ratio_grad": 1.1298203147466839
+   },
+   {
+    "depth": 256,
+    "S": 400,
+    "var_loss": 0.0030979445229475707,
+    "mean_loss": 2.4961512719186225,
+    "var_grad": 0.0019202827396746127,
+    "var_grad_norm": 0.0009601413698373063,
+    "seconds": 8.4,
+    "ratio_loss": 1.090517863268882,
+    "ratio_grad": 0.9857825556061044
+   }
+  ],
+  "L_star_loss": 16,
+  "L_star_grad": 32
+ },
+ {
+  "problem": "tsp5f-s1090",
+  "pool": "city",
+  "pool_size": 6,
+  "cost_layer": true,
+  "d": 24,
+  "dim_exact": 145,
+  "dim_status": "exact",
+  "exact_s": 0.4,
+  "dim_sector": {
+   "dim_sector_Rp": 79,
+   "dim_sector_Rm": 67
+  },
+  "theorem1_applies": true,
+  "sectors": [
+   12,
+   12
+  ],
+  "prediction": {
+   "ideals": [
+    {
+     "sector": 0,
+     "ideal": "ideal of dim 78",
+     "dim": 78,
+     "P_rho": 0.4999999999999998,
+     "P_O": 1.254489501123364,
+     "loss_term": 0.008041599366175406,
+     "O_residual_outside_g": 1.8916457880624155e-15
+    },
+    {
+     "sector": 1,
+     "ideal": "ideal of dim 66",
+     "dim": 66,
+     "P_rho": 3.6384045341622e-70,
+     "P_O": 1.2544895011233643,
+     "loss_term": 6.915667104463826e-72,
+     "O_residual_outside_g": 1.8900365810870074e-15
+    }
+   ],
+   "notes": [
+    "sector 0: d=12, float basis 79 = centre 1 + semisimple 78; simple (one Casimir eigenvalue)",
+    "sector 1: d=12, float basis 67 = centre 1 + semisimple 66; simple (one Casimir eigenvalue)"
+   ],
+   "float_dims": [
+    {
+     "sector": 0,
+     "g": 79,
+     "centre": 1,
+     "semisimple": 78
+    },
+    {
+     "sector": 1,
+     "g": 67,
+     "centre": 1,
+     "semisimple": 66
+    }
+   ],
+   "var_loss": 0.008041599366175406,
+   "var_grad": 0.017320367865608574,
+   "var_grad_norm": 0.0007216819944003573
+  },
+  "predict_s": 1.4,
+  "empirical": [
+   {
+    "depth": 2,
+    "S": 400,
+    "var_loss": 0.006040876457698298,
+    "mean_loss": 2.8891652721590755,
+    "var_grad": 0.017704984897925803,
+    "var_grad_norm": 0.0007377077040802419,
+    "seconds": 0.1,
+    "ratio_loss": 0.7512033592605281,
+    "ratio_grad": 1.0222060544730651
+   },
+   {
+    "depth": 4,
+    "S": 400,
+    "var_loss": 0.00740541056235987,
+    "mean_loss": 2.8800647424771397,
+    "var_grad": 0.014338108302849067,
+    "var_grad_norm": 0.0005974211792853781,
+    "seconds": 0.1,
+    "ratio_loss": 0.9208877768157072,
+    "ratio_grad": 0.8278177700439551
+   },
+   {
+    "depth": 8,
+    "S": 400,
+    "var_loss": 0.007705435148402113,
+    "mean_loss": 2.885037937749481,
+    "var_grad": 0.018404918013198632,
+    "var_grad_norm": 0.0007668715838832764,
+    "seconds": 0.3,
+    "ratio_loss": 0.9581968458678422,
+    "ratio_grad": 1.0626170388530574
+   },
+   {
+    "depth": 16,
+    "S": 400,
+    "var_loss": 0.008549277865477527,
+    "mean_loss": 2.889244993580769,
+    "var_grad": 0.017701438137476815,
+    "var_grad_norm": 0.0007375599223948673,
+    "seconds": 0.5,
+    "ratio_loss": 1.0631315334406635,
+    "ratio_grad": 1.0220012805054155
+   },
+   {
+    "depth": 32,
+    "S": 400,
+    "var_loss": 0.008301856611941882,
+    "mean_loss": 2.8859750270994597,
+    "var_grad": 0.017035445721814244,
+    "var_grad_norm": 0.0007098102384089269,
+    "seconds": 1.0,
+    "ratio_loss": 1.0323638661807961,
+    "ratio_grad": 0.9835498791939591
+   },
+   {
+    "depth": 64,
+    "S": 400,
+    "var_loss": 0.007709935154622302,
+    "mean_loss": 2.8882347517906135,
+    "var_grad": 0.017387269806835876,
+    "var_grad_norm": 0.0007244695752848284,
+    "seconds": 2.0,
+    "ratio_loss": 0.9587564368167667,
+    "ratio_grad": 1.0038626166456974
+   },
+   {
+    "depth": 128,
+    "S": 400,
+    "var_loss": 0.00795658278509513,
+    "mean_loss": 2.881185949831978,
+    "var_grad": 0.0178608252738628,
+    "var_grad_norm": 0.000744201053077617,
+    "seconds": 3.9,
+    "ratio_loss": 0.9894279014398711,
+    "ratio_grad": 1.031203575608077
+   },
+   {
+    "depth": 256,
+    "S": 400,
+    "var_loss": 0.008068965644591378,
+    "mean_loss": 2.884414056319857,
+    "var_grad": 0.016815374583932768,
+    "var_grad_norm": 0.0007006406076638654,
+    "seconds": 7.4,
+    "ratio_loss": 1.003403089008771,
+    "ratio_grad": 0.9708439632694797
+   }
+  ],
+  "L_star_loss": 4,
+  "L_star_grad": 2
+ },
+ {
+  "problem": "tsp5f-s1090",
+  "pool": "pos",
+  "pool_size": 6,
+  "cost_layer": true,
+  "d": 24,
+  "dim_exact": 576,
+  "dim_status": "saturated",
+  "exact_s": 0.6,
+  "dim_sector": {
+   "dim_sector_Rp": null,
+   "dim_sector_Rp_status": "n/a",
+   "dim_sector_Rm": null,
+   "dim_sector_Rm_status": "n/a"
+  },
+  "theorem1_applies": true,
+  "prediction": {
+   "ideals": [
+    {
+     "sector": 0,
+     "ideal": "su(24) [exact dim shows u(24)]",
+     "dim": 575,
+     "P_rho": 0.9583333333333336,
+     "P_O": 2.508979002246747,
+     "loss_term": 0.0041816316704112455,
+     "O_residual_outside_g": null
+    }
+   ],
+   "notes": [
+    "sector 0: d=24, full u(24) by exact dimension -> su(24) formulas"
+   ],
+   "var_loss": 0.0041816316704112455,
+   "var_grad": 0.008377808146632618,
+   "var_grad_norm": 0.00034907533944302573
+  },
+  "predict_s": 0.0,
+  "empirical": [
+   {
+    "depth": 2,
+    "S": 400,
+    "var_loss": 0.0026789666808631337,
+    "mean_loss": 2.8869655358065267,
+    "var_grad": 0.009163233129522936,
+    "var_grad_norm": 0.000381801380396789,
+    "seconds": 0.1,
+    "ratio_loss": 0.6406510405541455,
+    "ratio_grad": 1.093750652813172
+   },
+   {
+    "depth": 4,
+    "S": 400,
+    "var_loss": 0.0032134115170939503,
+    "mean_loss": 2.891223237932568,
+    "var_grad": 0.007455660347108408,
+    "var_grad_norm": 0.0003106525144628504,
+    "seconds": 0.1,
+    "ratio_loss": 0.76845876690472,
+    "ratio_grad": 0.8899297067461662
+   },
+   {
+    "depth": 8,
+    "S": 400,
+    "var_loss": 0.0037267598437183756,
+    "mean_loss": 2.892623624648144,
+    "var_grad": 0.00816500950629665,
+    "var_grad_norm": 0.0003402087294290271,
+    "seconds": 0.3,
+    "ratio_loss": 0.891221450729032,
+    "ratio_grad": 0.9745997238643498
+   },
+   {
+    "depth": 16,
+    "S": 400,
+    "var_loss": 0.00406215851092779,
+    "mean_loss": 2.8931386924772884,
+    "var_grad": 0.007610269408753244,
+    "var_grad_norm": 0.0003170945586980518,
+    "seconds": 0.5,
+    "ratio_loss": 0.9714290571479947,
+    "ratio_grad": 0.9083843023801066
+   },
+   {
+    "depth": 32,
+    "S": 400,
+    "var_loss": 0.004132756465985313,
+    "mean_loss": 2.8891209316898334,
+    "var_grad": 0.00842529401748609,
+    "var_grad_norm": 0.0003510539173952538,
+    "seconds": 0.9,
+    "ratio_loss": 0.9883119298211347,
+    "ratio_grad": 1.0056680542240108
+   },
+   {
+    "depth": 64,
+    "S": 400,
+    "var_loss": 0.0041374840264691275,
+    "mean_loss": 2.8877248455530857,
+    "var_grad": 0.008614406506488599,
+    "var_grad_norm": 0.00035893360443702504,
+    "seconds": 1.9,
+    "ratio_loss": 0.9894424838384256,
+    "ratio_grad": 1.0282410811652545
+   },
+   {
+    "depth": 128,
+    "S": 400,
+    "var_loss": 0.004155236499406783,
+    "mean_loss": 2.8861736171053685,
+    "var_grad": 0.009040751470081912,
+    "var_grad_norm": 0.00037669797792007977,
+    "seconds": 3.6,
+    "ratio_loss": 0.9936878297552527,
+    "ratio_grad": 1.079130879085093
+   },
+   {
+    "depth": 256,
+    "S": 400,
+    "var_loss": 0.004429149670065067,
+    "mean_loss": 2.8936984897031124,
+    "var_grad": 0.008087604738519872,
+    "var_grad_norm": 0.00033698353077166144,
+    "seconds": 7.8,
+    "ratio_loss": 1.0591917268575402,
+    "ratio_grad": 0.965360461467551
+   }
+  ],
+  "L_star_loss": 8,
+  "L_star_grad": 2
+ },
+ {
+  "problem": "tsp5f-s1090",
+  "pool": "adj",
+  "pool_size": 3,
+  "cost_layer": true,
+  "d": 24,
+  "dim_exact": 576,
+  "dim_status": "saturated",
+  "exact_s": 0.8,
+  "dim_sector": {
+   "dim_sector_Rp": null,
+   "dim_sector_Rp_status": "n/a",
+   "dim_sector_Rm": null,
+   "dim_sector_Rm_status": "n/a"
+  },
+  "theorem1_applies": true,
+  "prediction": {
+   "ideals": [
+    {
+     "sector": 0,
+     "ideal": "su(24) [exact dim shows u(24)]",
+     "dim": 575,
+     "P_rho": 0.9583333333333336,
+     "P_O": 2.508979002246747,
+     "loss_term": 0.0041816316704112455,
+     "O_residual_outside_g": null
+    }
+   ],
+   "notes": [
+    "sector 0: d=24, full u(24) by exact dimension -> su(24) formulas"
+   ],
+   "var_loss": 0.0041816316704112455,
+   "var_grad": 0.008377808146632618,
+   "var_grad_norm": 0.00034907533944302573
+  },
+  "predict_s": 0.0,
+  "empirical": [
+   {
+    "depth": 2,
+    "S": 400,
+    "var_loss": 0.0025924397580311983,
+    "mean_loss": 2.8876032882022535,
+    "var_grad": 0.008883327877140294,
+    "var_grad_norm": 0.00037013866154751235,
+    "seconds": 0.1,
+    "ratio_loss": 0.6199588969958808,
+    "ratio_grad": 1.0603403326573986
+   },
+   {
+    "depth": 4,
+    "S": 400,
+    "var_loss": 0.003001435378533296,
+    "mean_loss": 2.8886148459690366,
+    "var_grad": 0.005796359143929634,
+    "var_grad_norm": 0.0002415149643304015,
+    "seconds": 0.1,
+    "ratio_loss": 0.7177665598266616,
+    "ratio_grad": 0.6918705993833753
+   },
+   {
+    "depth": 8,
+    "S": 400,
+    "var_loss": 0.0035617268399116575,
+    "mean_loss": 2.8862805398635283,
+    "var_grad": 0.0074060745964204654,
+    "var_grad_norm": 0.00030858644151751945,
+    "seconds": 0.3,
+    "ratio_loss": 0.8517552765620261,
+    "ratio_grad": 0.8840110046441285
+   },
+   {
+    "depth": 16,
+    "S": 400,
+    "var_loss": 0.0034994880349382747,
+    "mean_loss": 2.8911161564566057,
+    "var_grad": 0.00795981290607627,
+    "var_grad_norm": 0.0003316588710865113,
+    "seconds": 0.5,
+    "ratio_loss": 0.8368714202401559,
+    "ratio_grad": 0.9501068497582679
+   },
+   {
+    "depth": 32,
+    "S": 400,
+    "var_loss": 0.004022272482768815,
+    "mean_loss": 2.8847658157127363,
+    "var_grad": 0.0077167088583461295,
+    "var_grad_norm": 0.0003215295357644221,
+    "seconds": 0.9,
+    "ratio_loss": 0.96189066847517,
+    "ratio_grad": 0.921089230414973
+   },
+   {
+    "depth": 64,
+    "S": 400,
+    "var_loss": 0.004290398974935416,
+    "mean_loss": 2.8876427384768846,
+    "var_grad": 0.007784458763425019,
+    "var_grad_norm": 0.00032435244847604246,
+    "seconds": 1.8,
+    "ratio_loss": 1.0260107329140908,
+    "ratio_grad": 0.9291760597972047
+   },
+   {
+    "depth": 128,
+    "S": 400,
+    "var_loss": 0.004322552423933216,
+    "mean_loss": 2.8919532542560766,
+    "var_grad": 0.009655025752807547,
+    "var_grad_norm": 0.0004022927397003145,
+    "seconds": 3.8,
+    "ratio_loss": 1.0336999440957724,
+    "ratio_grad": 1.1524524772852782
+   },
+   {
+    "depth": 256,
+    "S": 400,
+    "var_loss": 0.0046186701679543545,
+    "mean_loss": 2.8873406906771204,
+    "var_grad": 0.008044070844918871,
+    "var_grad_norm": 0.0003351696185382864,
+    "seconds": 7.3,
+    "ratio_loss": 1.104513867310587,
+    "ratio_grad": 0.9601641269562983
+   }
+  ],
+  "L_star_loss": 32,
+  "L_star_grad": 8
+ },
+ {
+  "problem": "tsp5f-s1090",
+  "pool": "G_all",
+  "pool_size": 36,
+  "cost_layer": true,
+  "d": 24,
+  "dim_exact": 576,
+  "dim_status": "saturated",
+  "exact_s": 1.5,
+  "dim_sector": {
+   "dim_sector_Rp": null,
+   "dim_sector_Rp_status": "n/a",
+   "dim_sector_Rm": null,
+   "dim_sector_Rm_status": "n/a"
+  },
+  "theorem1_applies": true,
+  "prediction": {
+   "ideals": [
+    {
+     "sector": 0,
+     "ideal": "su(24) [exact dim shows u(24)]",
+     "dim": 575,
+     "P_rho": 0.9583333333333336,
+     "P_O": 2.508979002246747,
+     "loss_term": 0.0041816316704112455,
+     "O_residual_outside_g": null
+    }
+   ],
+   "notes": [
+    "sector 0: d=24, full u(24) by exact dimension -> su(24) formulas"
+   ],
+   "var_loss": 0.0041816316704112455,
+   "var_grad": 0.0013963013577721034,
+   "var_grad_norm": 0.00034907533944302584
+  },
+  "predict_s": 0.0,
+  "empirical": [
+   {
+    "depth": 2,
+    "S": 400,
+    "var_loss": 0.00043444769333087684,
+    "mean_loss": 2.8882435124829144,
+    "var_grad": 0.0007987132620860242,
+    "var_grad_norm": 0.00019967831552150604,
+    "seconds": 0.1,
+    "ratio_loss": 0.10389429953981355,
+    "ratio_grad": 0.5720206871104294
+   },
+   {
+    "depth": 4,
+    "S": 400,
+    "var_loss": 0.0007200270453915578,
+    "mean_loss": 2.889061422233558,
+    "var_grad": 0.0007838792478855123,
+    "var_grad_norm": 0.00019596981197137807,
+    "seconds": 0.2,
+    "ratio_loss": 0.1721880601025643,
+    "ratio_grad": 0.5613968958221501
+   },
+   {
+    "depth": 8,
+    "S": 400,
+    "var_loss": 0.0013043240543094891,
+    "mean_loss": 2.8867053440202626,
+    "var_grad": 0.0007955539373464979,
+    "var_grad_norm": 0.00019888848433662447,
+    "seconds": 0.3,
+    "ratio_loss": 0.31191748989724255,
+    "ratio_grad": 0.5697580489471556
+   },
+   {
+    "depth": 16,
+    "S": 400,
+    "var_loss": 0.0022851290213194626,
+    "mean_loss": 2.8880765933518178,
+    "var_grad": 0.0010511605034374098,
+    "var_grad_norm": 0.00026279012585935245,
+    "seconds": 0.6,
+    "ratio_loss": 0.546468269189938,
+    "ratio_grad": 0.7528177907916741
+   },
+   {
+    "depth": 32,
+    "S": 400,
+    "var_loss": 0.003145491285993433,
+    "mean_loss": 2.889524633070584,
+    "var_grad": 0.001225044091373916,
+    "var_grad_norm": 0.000306261022843479,
+    "seconds": 1.2,
+    "ratio_loss": 0.7522162480857831,
+    "ratio_grad": 0.8773493519540507
+   },
+   {
+    "depth": 64,
+    "S": 400,
+    "var_loss": 0.004014811057341964,
+    "mean_loss": 2.889902968239371,
+    "var_grad": 0.001404311612250551,
+    "var_grad_norm": 0.00035107790306263773,
+    "seconds": 2.2,
+    "ratio_loss": 0.9601063349864873,
+    "ratio_grad": 1.005736766231631
+   },
+   {
+    "depth": 128,
+    "S": 400,
+    "var_loss": 0.004122652486638647,
+    "mean_loss": 2.8866431168584064,
+    "var_grad": 0.0014015765058074498,
+    "var_grad_norm": 0.00035039412645186246,
+    "seconds": 4.4,
+    "ratio_loss": 0.985895653079651,
+    "ratio_grad": 1.003777943784115
+   },
+   {
+    "depth": 256,
+    "S": 400,
+    "var_loss": 0.004258037804098768,
+    "mean_loss": 2.8827133601874095,
+    "var_grad": 0.001179682912436467,
+    "var_grad_norm": 0.00029492072810911673,
+    "seconds": 8.6,
+    "ratio_loss": 1.0182718469032468,
+    "ratio_grad": 0.8448626837395142
+   }
+  ],
+  "L_star_loss": 64,
+  "L_star_grad": 32
+ },
+ {
+  "problem": "tsp5f-s1091",
+  "pool": "city",
+  "pool_size": 6,
+  "cost_layer": true,
+  "d": 24,
+  "dim_exact": 145,
+  "dim_status": "exact",
+  "exact_s": 0.3,
+  "dim_sector": {
+   "dim_sector_Rp": 79,
+   "dim_sector_Rm": 67
+  },
+  "theorem1_applies": true,
+  "sectors": [
+   12,
+   12
+  ],
+  "prediction": {
+   "ideals": [
+    {
+     "sector": 0,
+     "ideal": "ideal of dim 78",
+     "dim": 78,
+     "P_rho": 0.5000000000000001,
+     "P_O": 0.5513056305515777,
+     "loss_term": 0.003534010452253704,
+     "O_residual_outside_g": 1.6550615838178452e-15
+    },
+    {
+     "sector": 1,
+     "ideal": "ideal of dim 66",
+     "dim": 66,
+     "P_rho": 3.638404534162196e-70,
+     "P_O": 0.5513056305515759,
+     "loss_term": 3.0392013725878824e-72,
+     "O_residual_outside_g": 1.4057512040913512e-15
+    }
+   ],
+   "notes": [
+    "sector 0: d=12, float basis 79 = centre 1 + semisimple 78; simple (one Casimir eigenvalue)",
+    "sector 1: d=12, float basis 67 = centre 1 + semisimple 66; simple (one Casimir eigenvalue)"
+   ],
+   "float_dims": [
+    {
+     "sector": 0,
+     "g": 79,
+     "centre": 1,
+     "semisimple": 78
+    },
+    {
+     "sector": 1,
+     "g": 67,
+     "centre": 1,
+     "semisimple": 66
+    }
+   ],
+   "var_loss": 0.003534010452253704,
+   "var_grad": 0.007611714820238746,
+   "var_grad_norm": 0.0003171547841766145
+  },
+  "predict_s": 1.4,
+  "empirical": [
+   {
+    "depth": 2,
+    "S": 400,
+    "var_loss": 0.0024798192115653367,
+    "mean_loss": 2.6943921820454624,
+    "var_grad": 0.005544049455802584,
+    "var_grad_norm": 0.000231002060658441,
+    "seconds": 0.1,
+    "ratio_loss": 0.7017011537087872,
+    "ratio_grad": 0.7283574840535987
+   },
+   {
+    "depth": 4,
+    "S": 400,
+    "var_loss": 0.002941208331470793,
+    "mean_loss": 2.6915242320319974,
+    "var_grad": 0.005889442387967459,
+    "var_grad_norm": 0.00024539343283197756,
+    "seconds": 0.1,
+    "ratio_loss": 0.832257960526158,
+    "ratio_grad": 0.7737339780923024
+   },
+   {
+    "depth": 8,
+    "S": 400,
+    "var_loss": 0.003612312686177868,
+    "mean_loss": 2.6945538869906454,
+    "var_grad": 0.007444873531333402,
+    "var_grad_norm": 0.00031020306380555844,
+    "seconds": 0.2,
+    "ratio_loss": 1.0221567635359508,
+    "ratio_grad": 0.9780809853172993
+   },
+   {
+    "depth": 16,
+    "S": 400,
+    "var_loss": 0.0036263875284715417,
+    "mean_loss": 2.6956727845079502,
+    "var_grad": 0.006983803202947543,
+    "var_grad_norm": 0.00029099180012281435,
+    "seconds": 0.5,
+    "ratio_loss": 1.0261394462370441,
+    "ratio_grad": 0.9175072067043746
+   },
+   {
+    "depth": 32,
+    "S": 400,
+    "var_loss": 0.0037347796645497335,
+    "mean_loss": 2.6903480065853684,
+    "var_grad": 0.007435175919042223,
+    "var_grad_norm": 0.00030979899662675933,
+    "seconds": 0.9,
+    "ratio_loss": 1.0568105881429963,
+    "ratio_grad": 0.9768069475320955
+   },
+   {
+    "depth": 64,
+    "S": 400,
+    "var_loss": 0.0034894990192485945,
+    "mean_loss": 2.6943601656472054,
+    "var_grad": 0.009188235785479407,
+    "var_grad_norm": 0.00038284315772830867,
+    "seconds": 1.8,
+    "ratio_loss": 0.9874048383256129,
+    "ratio_grad": 1.207117712955937
+   },
+   {
+    "depth": 128,
+    "S": 400,
+    "var_loss": 0.003755487052975101,
+    "mean_loss": 2.69567209501468,
+    "var_grad": 0.007884772517510083,
+    "var_grad_norm": 0.0003285321882295869,
+    "seconds": 3.6,
+    "ratio_loss": 1.0626700468812018,
+    "ratio_grad": 1.0358733483479052
+   },
+   {
+    "depth": 256,
+    "S": 400,
+    "var_loss": 0.0036057119930114384,
+    "mean_loss": 2.687320411635751,
+    "var_grad": 0.008112599493864841,
+    "var_grad_norm": 0.0003380249789110351,
+    "seconds": 7.1,
+    "ratio_loss": 1.0202890007617293,
+    "ratio_grad": 1.0658044455756928
+   }
+  ],
+  "L_star_loss": 8,
+  "L_star_grad": 128
+ },
+ {
+  "problem": "tsp5f-s1091",
+  "pool": "pos",
+  "pool_size": 6,
+  "cost_layer": true,
+  "d": 24,
+  "dim_exact": 576,
+  "dim_status": "saturated",
+  "exact_s": 0.6,
+  "dim_sector": {
+   "dim_sector_Rp": null,
+   "dim_sector_Rp_status": "n/a",
+   "dim_sector_Rm": null,
+   "dim_sector_Rm_status": "n/a"
+  },
+  "theorem1_applies": true,
+  "prediction": {
+   "ideals": [
+    {
+     "sector": 0,
+     "ideal": "su(24) [exact dim shows u(24)]",
+     "dim": 575,
+     "P_rho": 0.9583333333333336,
+     "P_O": 1.1026112611032204,
+     "loss_term": 0.0018376854351720344,
+     "O_residual_outside_g": null
+    }
+   ],
+   "notes": [
+    "sector 0: d=24, full u(24) by exact dimension -> su(24) formulas"
+   ],
+   "var_loss": 0.0018376854351720344,
+   "var_grad": 0.0036817628196837977,
+   "var_grad_norm": 0.00015340678415349154
+  },
+  "predict_s": 0.0,
+  "empirical": [
+   {
+    "depth": 2,
+    "S": 400,
+    "var_loss": 0.0008707031637124745,
+    "mean_loss": 2.6941236993370525,
+    "var_grad": 0.0021132407453576885,
+    "var_grad_norm": 8.805169772323704e-05,
+    "seconds": 0.1,
+    "ratio_loss": 0.4738042469335694,
+    "ratio_grad": 0.5739752528489005
+   },
+   {
+    "depth": 4,
+    "S": 400,
+    "var_loss": 0.0011860391802169647,
+    "mean_loss": 2.691735984373189,
+    "var_grad": 0.0021881008631905977,
+    "var_grad_norm": 9.117086929960827e-05,
+    "seconds": 0.1,
+    "ratio_loss": 0.6453983677059147,
+    "ratio_grad": 0.5943079362669318
+   },
+   {
+    "depth": 8,
+    "S": 400,
+    "var_loss": 0.0014150717114212784,
+    "mean_loss": 2.693718083594938,
+    "var_grad": 0.003215572963761582,
+    "var_grad_norm": 0.00013398220682339927,
+    "seconds": 0.2,
+    "ratio_loss": 0.7700293447059979,
+    "ratio_grad": 0.8733786290008074
+   },
+   {
+    "depth": 16,
+    "S": 400,
+    "var_loss": 0.0016519927418941632,
+    "mean_loss": 2.6938320495770336,
+    "var_grad": 0.0034697915083680975,
+    "var_grad_norm": 0.00014457464618200408,
+    "seconds": 0.4,
+    "ratio_loss": 0.8989529493329811,
+    "ratio_grad": 0.9424266793660802
+   },
+   {
+    "depth": 32,
+    "S": 400,
+    "var_loss": 0.0016079177882213419,
+    "mean_loss": 2.685780133082188,
+    "var_grad": 0.0033500076978550198,
+    "var_grad_norm": 0.0001395836540772925,
+    "seconds": 0.8,
+    "ratio_loss": 0.8749690003778133,
+    "ratio_grad": 0.9098923156985788
+   },
+   {
+    "depth": 64,
+    "S": 400,
+    "var_loss": 0.0018116970453681718,
+    "mean_loss": 2.6937417084045707,
+    "var_grad": 0.004141398119797206,
+    "var_grad_norm": 0.00017255825499155026,
+    "seconds": 1.7,
+    "ratio_loss": 0.9858580857711212,
+    "ratio_grad": 1.1248410945039864
+   },
+   {
+    "depth": 128,
+    "S": 400,
+    "var_loss": 0.0017402420987679612,
+    "mean_loss": 2.6896201958014516,
+    "var_grad": 0.0038978525749005523,
+    "var_grad_norm": 0.00016241052395418973,
+    "seconds": 3.5,
+    "ratio_loss": 0.9469749639742064,
+    "ratio_grad": 1.0586919271555122
+   },
+   {
+    "depth": 256,
+    "S": 400,
+    "var_loss": 0.0017658043011031434,
+    "mean_loss": 2.6920350006648244,
+    "var_grad": 0.003906977923813274,
+    "var_grad_norm": 0.00016279074682555312,
+    "seconds": 7.4,
+    "ratio_loss": 0.9608849628488448,
+    "ratio_grad": 1.0611704542523515
+   }
+  ],
+  "L_star_loss": 16,
+  "L_star_grad": 8
+ },
+ {
+  "problem": "tsp5f-s1091",
+  "pool": "adj",
+  "pool_size": 3,
+  "cost_layer": true,
+  "d": 24,
+  "dim_exact": 576,
+  "dim_status": "saturated",
+  "exact_s": 0.8,
+  "dim_sector": {
+   "dim_sector_Rp": null,
+   "dim_sector_Rp_status": "n/a",
+   "dim_sector_Rm": null,
+   "dim_sector_Rm_status": "n/a"
+  },
+  "theorem1_applies": true,
+  "prediction": {
+   "ideals": [
+    {
+     "sector": 0,
+     "ideal": "su(24) [exact dim shows u(24)]",
+     "dim": 575,
+     "P_rho": 0.9583333333333336,
+     "P_O": 1.1026112611032204,
+     "loss_term": 0.0018376854351720344,
+     "O_residual_outside_g": null
+    }
+   ],
+   "notes": [
+    "sector 0: d=24, full u(24) by exact dimension -> su(24) formulas"
+   ],
+   "var_loss": 0.0018376854351720344,
+   "var_grad": 0.003681762819683797,
+   "var_grad_norm": 0.00015340678415349154
+  },
+  "predict_s": 0.0,
+  "empirical": [
+   {
+    "depth": 2,
+    "S": 400,
+    "var_loss": 0.000852980149718234,
+    "mean_loss": 2.694624897118531,
+    "var_grad": 0.0021563108766242626,
+    "var_grad_norm": 8.984628652601097e-05,
+    "seconds": 0.1,
+    "ratio_loss": 0.4641600425147749,
+    "ratio_grad": 0.5856734890949479
+   },
+   {
+    "depth": 4,
+    "S": 400,
+    "var_loss": 0.0012983310735441677,
+    "mean_loss": 2.691748722432187,
+    "var_grad": 0.002362468830987087,
+    "var_grad_norm": 9.843620129112863e-05,
+    "seconds": 0.1,
+    "ratio_loss": 0.7065034356234231,
+    "ratio_grad": 0.6416678495302922
+   },
+   {
+    "depth": 8,
+    "S": 400,
+    "var_loss": 0.0013131580101736404,
+    "mean_loss": 2.6932240745222575,
+    "var_grad": 0.002905306306648456,
+    "var_grad_norm": 0.00012105442944368567,
+    "seconds": 0.2,
+    "ratio_loss": 0.7145717025562155,
+    "ratio_grad": 0.7891074055927303
+   },
+   {
+    "depth": 16,
+    "S": 400,
+    "var_loss": 0.0018027752183711512,
+    "mean_loss": 2.6959591287522233,
+    "var_grad": 0.003089453354797916,
+    "var_grad_norm": 0.00012872722311657987,
+    "seconds": 0.4,
+    "ratio_loss": 0.9810031596633865,
+    "ratio_grad": 0.839123405310299
+   },
+   {
+    "depth": 32,
+    "S": 400,
+    "var_loss": 0.0019166500821122135,
+    "mean_loss": 2.6945194371511665,
+    "var_grad": 0.0036196750018466822,
+    "var_grad_norm": 0.00015081979174361181,
+    "seconds": 0.9,
+    "ratio_loss": 1.0429696211488921,
+    "ratio_grad": 0.9831363884970605
+   },
+   {
+    "depth": 64,
+    "S": 400,
+    "var_loss": 0.0017879251632802896,
+    "mean_loss": 2.6956790793281518,
+    "var_grad": 0.00345129533333175,
+    "var_grad_norm": 0.0001438039722221563,
+    "seconds": 1.6,
+    "ratio_loss": 0.9729223125245663,
+    "ratio_grad": 0.9374029513471375
+   },
+   {
+    "depth": 128,
+    "S": 400,
+    "var_loss": 0.0019801130897623273,
+    "mean_loss": 2.6906338500674143,
+    "var_grad": 0.0031743094520181856,
+    "var_grad_norm": 0.0001322628938340911,
+    "seconds": 3.3,
+    "ratio_loss": 1.0775038272950994,
+    "ratio_grad": 0.8621710869172194
+   },
+   {
+    "depth": 256,
+    "S": 400,
+    "var_loss": 0.001827961517971389,
+    "mean_loss": 2.6946637308927017,
+    "var_grad": 0.003780681609028296,
+    "var_grad_norm": 0.00015752840037617903,
+    "seconds": 6.8,
+    "ratio_loss": 0.9947086062638707,
+    "ratio_grad": 1.026867235666472
+   }
+  ],
+  "L_star_loss": 16,
+  "L_star_grad": 16
+ },
+ {
+  "problem": "tsp5f-s1091",
+  "pool": "G_all",
+  "pool_size": 36,
+  "cost_layer": true,
+  "d": 24,
+  "dim_exact": 576,
+  "dim_status": "saturated",
+  "exact_s": 1.3,
+  "dim_sector": {
+   "dim_sector_Rp": null,
+   "dim_sector_Rp_status": "n/a",
+   "dim_sector_Rm": null,
+   "dim_sector_Rm_status": "n/a"
+  },
+  "theorem1_applies": true,
+  "prediction": {
+   "ideals": [
+    {
+     "sector": 0,
+     "ideal": "su(24) [exact dim shows u(24)]",
+     "dim": 575,
+     "P_rho": 0.9583333333333336,
+     "P_O": 1.1026112611032204,
+     "loss_term": 0.0018376854351720344,
+     "O_residual_outside_g": null
+    }
+   ],
+   "notes": [
+    "sector 0: d=24, full u(24) by exact dimension -> su(24) formulas"
+   ],
+   "var_loss": 0.0018376854351720344,
+   "var_grad": 0.0006136271366139662,
+   "var_grad_norm": 0.00015340678415349154
+  },
+  "predict_s": 0.0,
+  "empirical": [
+   {
+    "depth": 2,
+    "S": 400,
+    "var_loss": 0.00013376172320248933,
+    "mean_loss": 2.693519437819382,
+    "var_grad": 0.00023892866049864063,
+    "var_grad_norm": 5.973216512466016e-05,
+    "seconds": 0.1,
+    "ratio_loss": 0.07278815005135374,
+    "ratio_grad": 0.3893710793448026
+   },
+   {
+    "depth": 4,
+    "S": 400,
+    "var_loss": 0.0002816202701129203,
+    "mean_loss": 2.693023423929807,
+    "var_grad": 0.00025779321507775745,
+    "var_grad_norm": 6.444830376943936e-05,
+    "seconds": 0.1,
+    "ratio_loss": 0.15324726676443215,
+    "ratio_grad": 0.42011377870326416
+   },
+   {
+    "depth": 8,
+    "S": 400,
+    "var_loss": 0.000442874055899729,
+    "mean_loss": 2.693331394051638,
+    "var_grad": 0.0003182277461586745,
+    "var_grad_norm": 7.955693653966862e-05,
+    "seconds": 0.3,
+    "ratio_loss": 0.2409955737926766,
+    "ratio_grad": 0.5186011621237541
+   },
+   {
+    "depth": 16,
+    "S": 400,
+    "var_loss": 0.0007313608336743124,
+    "mean_loss": 2.694195167429151,
+    "var_grad": 0.00041782853213079773,
+    "var_grad_norm": 0.00010445713303269943,
+    "seconds": 0.5,
+    "ratio_loss": 0.3979793383984927,
+    "ratio_grad": 0.6809159947462596
+   },
+   {
+    "depth": 32,
+    "S": 400,
+    "var_loss": 0.0012837132618154252,
+    "mean_loss": 2.688488519808226,
+    "var_grad": 0.00046802585487108734,
+    "var_grad_norm": 0.00011700646371777183,
+    "seconds": 0.9,
+    "ratio_loss": 0.6985489666762531,
+    "ratio_grad": 0.762720269272451
+   },
+   {
+    "depth": 64,
+    "S": 400,
+    "var_loss": 0.0016654503476354488,
+    "mean_loss": 2.691532979910522,
+    "var_grad": 0.0005640472212149995,
+    "var_grad_norm": 0.00014101180530374987,
+    "seconds": 2.0,
+    "ratio_loss": 0.9062760773742206,
+    "ratio_grad": 0.9192018859000405
+   },
+   {
+    "depth": 128,
+    "S": 400,
+    "var_loss": 0.0017909401691850895,
+    "mean_loss": 2.6936185023720616,
+    "var_grad": 0.0005256574219113993,
+    "var_grad_norm": 0.00013141435547784982,
+    "seconds": 3.9,
+    "ratio_loss": 0.974562966494552,
+    "ratio_grad": 0.8566397907563388
+   },
+   {
+    "depth": 256,
+    "S": 400,
+    "var_loss": 0.0016991769439866097,
+    "mean_loss": 2.6906978892608135,
+    "var_grad": 0.0006451163749597994,
+    "var_grad_norm": 0.00016127909373994984,
+    "seconds": 6.0,
+    "ratio_loss": 0.9246288355262182,
+    "ratio_grad": 1.0513165674510303
+   }
+  ],
+  "L_star_loss": 64,
+  "L_star_grad": 64
+ },
+ {
+  "problem": "tsp6f-s1090",
+  "pool": "city",
+  "pool_size": 10,
+  "cost_layer": true,
+  "d": 120,
+  "dim_exact": 7199,
+  "dim_status": "exact",
+  "exact_s": 347.7,
+  "dim_sector": {
+   "dim_sector_Rp": 3600,
+   "dim_sector_Rm": 3600
+  },
+  "theorem1_applies": true,
+  "sectors": [
+   60,
+   60
+  ],
+  "prediction": {
+   "ideals": [
+    {
+     "sector": 0,
+     "ideal": "su(60) [exact dim shows u(60)]",
+     "dim": 3599,
+     "P_rho": 0.9833333333333332,
+     "P_O": 7.073957295823334,
+     "loss_term": 0.001932775217438069,
+     "O_residual_outside_g": null
+    },
+    {
+     "sector": 1,
+     "ideal": "su(60) [exact dim shows u(60)]",
+     "dim": 3599,
+     "P_rho": 1.7532547917403072e-69,
+     "P_O": 7.073957295823334,
+     "loss_term": 3.4460821132171624e-72,
+     "O_residual_outside_g": null
+    }
+   ],
+   "notes": [
+    "sector 0: d=60, full u(60) by exact dimension -> su(60) formulas",
+    "sector 1: d=60, full u(60) by exact dimension -> su(60) formulas"
+   ],
+   "var_loss": 0.001932775217438069,
+   "var_grad": 0.0038666244972364815,
+   "var_grad_norm": 3.222187081030401e-05
+  },
+  "predict_s": 0.0,
+  "empirical": [
+   {
+    "depth": 2,
+    "S": 400,
+    "var_loss": 0.001980652912252311,
+    "mean_loss": 3.509605316839428,
+    "var_grad": 0.006480989298696865,
+    "var_grad_norm": 5.400824415580721e-05,
+    "seconds": 0.0,
+    "ratio_loss": 1.0247714759493372,
+    "ratio_grad": 1.6761362018289852
+   },
+   {
+    "depth": 4,
+    "S": 400,
+    "var_loss": 0.003080081304199175,
+    "mean_loss": 3.505806522834317,
+    "var_grad": 0.005196484490901886,
+    "var_grad_norm": 4.330403742418239e-05,
+    "seconds": 0.1,
+    "ratio_loss": 1.593605545233492,
+    "ratio_grad": 1.343933059601694
+   },
+   {
+    "depth": 8,
+    "S": 400,
+    "var_loss": 0.0027862586079200817,
+    "mean_loss": 3.51087754796873,
+    "var_grad": 0.0047043271805510874,
+    "var_grad_norm": 3.9202726504592395e-05,
+    "seconds": 0.1,
+    "ratio_loss": 1.4415844029774563,
+    "ratio_grad": 1.2166496084409855
+   },
+   {
+    "depth": 16,
+    "S": 400,
+    "var_loss": 0.0021104784146445837,
+    "mean_loss": 3.5084347903842414,
+    "var_grad": 0.0037842609591647878,
+    "var_grad_norm": 3.1535507993039895e-05,
+    "seconds": 0.2,
+    "ratio_loss": 1.091941988702682,
+    "ratio_grad": 0.9786988526735503
+   },
+   {
+    "depth": 32,
+    "S": 400,
+    "var_loss": 0.0018365078003457391,
+    "mean_loss": 3.507482768334266,
+    "var_grad": 0.003588486309290954,
+    "var_grad_norm": 2.990405257742461e-05,
+    "seconds": 0.4,
+    "ratio_loss": 0.9501921298329072,
+    "ratio_grad": 0.9280669255200975
+   },
+   {
+    "depth": 64,
+    "S": 400,
+    "var_loss": 0.002218903325075055,
+    "mean_loss": 3.5060422663413853,
+    "var_grad": 0.0032455742336702964,
+    "var_grad_norm": 2.7046451947252465e-05,
+    "seconds": 0.8,
+    "ratio_loss": 1.148040033344516,
+    "ratio_grad": 0.8393818008420377
+   },
+   {
+    "depth": 128,
+    "S": 400,
+    "var_loss": 0.001902246223334411,
+    "mean_loss": 3.5110298576410957,
+    "var_grad": 0.004268544165610813,
+    "var_grad_norm": 3.55712013800901e-05,
+    "seconds": 1.6,
+    "ratio_loss": 0.9842045811493151,
+    "ratio_grad": 1.1039458754429317
+   },
+   {
+    "depth": 256,
+    "S": 400,
+    "var_loss": 0.0017913446205822,
+    "mean_loss": 3.5021774306545748,
+    "var_grad": 0.004249254667545165,
+    "var_grad_norm": 3.541045556287637e-05,
+    "seconds": 3.3,
+    "ratio_loss": 0.9268251188343889,
+    "ratio_grad": 1.0989571577436996
+   }
+  ],
+  "L_star_loss": 16,
+  "L_star_grad": 16
+ },
+ {
+  "problem": "tsp6f-s1090",
+  "pool": "pos",
+  "pool_size": 10,
+  "cost_layer": true,
+  "d": 120,
+  "dim_exact": 14400,
+  "dim_status": "saturated",
+  "exact_s": 630.3,
+  "dim_sector": {
+   "dim_sector_Rp": null,
+   "dim_sector_Rp_status": "n/a",
+   "dim_sector_Rm": null,
+   "dim_sector_Rm_status": "n/a"
+  },
+  "theorem1_applies": true,
+  "prediction": {
+   "ideals": [
+    {
+     "sector": 0,
+     "ideal": "su(120) [exact dim shows u(120)]",
+     "dim": 14399,
+     "P_rho": 0.9916666666666647,
+     "P_O": 14.147914591646668,
+     "loss_term": 0.0009743742831712562,
+     "O_residual_outside_g": null
+    }
+   ],
+   "notes": [
+    "sector 0: d=120, full u(120) by exact dimension -> su(120) formulas"
+   ],
+   "var_loss": 0.0009743742831712562,
+   "var_grad": 0.0019488839055026165,
+   "var_grad_norm": 1.6240699212521806e-05
+  },
+  "predict_s": 0.0,
+  "empirical": [
+   {
+    "depth": 2,
+    "S": 400,
+    "var_loss": 0.0007440939498248307,
+    "mean_loss": 3.507299891715151,
+    "var_grad": 0.0018794216236977526,
+    "var_grad_norm": 1.566184686414794e-05,
+    "seconds": 0.0,
+    "ratio_loss": 0.763663371125784,
+    "ratio_grad": 0.9643579170576866
+   },
+   {
+    "depth": 4,
+    "S": 400,
+    "var_loss": 0.0007276915459784226,
+    "mean_loss": 3.5059820930727685,
+    "var_grad": 0.001323779818718063,
+    "var_grad_norm": 1.103149848931719e-05,
+    "seconds": 0.1,
+    "ratio_loss": 0.7468295895598093,
+    "ratio_grad": 0.6792502185381127
+   },
+   {
+    "depth": 8,
+    "S": 400,
+    "var_loss": 0.0007083287959947259,
+    "mean_loss": 3.509701983027312,
+    "var_grad": 0.00145448484209745,
+    "var_grad_norm": 1.2120707017478752e-05,
+    "seconds": 0.1,
+    "ratio_loss": 0.7269576057460765,
+    "ratio_grad": 0.7463168216386593
+   },
+   {
+    "depth": 16,
+    "S": 400,
+    "var_loss": 0.0009101565289651633,
+    "mean_loss": 3.5081751928901435,
+    "var_grad": 0.0015881885187611832,
+    "var_grad_norm": 1.3234904323009862e-05,
+    "seconds": 0.2,
+    "ratio_loss": 0.9340933403978131,
+    "ratio_grad": 0.8149220763109488
+   },
+   {
+    "depth": 32,
+    "S": 400,
+    "var_loss": 0.0009019063930980813,
+    "mean_loss": 3.5095981220212478,
+    "var_grad": 0.0018632465548913861,
+    "var_grad_norm": 1.5527054624094882e-05,
+    "seconds": 0.4,
+    "ratio_loss": 0.9256262287246368,
+    "ratio_grad": 0.9560582596174991
+   },
+   {
+    "depth": 64,
+    "S": 400,
+    "var_loss": 0.0010925449404712113,
+    "mean_loss": 3.509243338193394,
+    "var_grad": 0.001868117880717175,
+    "var_grad_norm": 1.5567649005976462e-05,
+    "seconds": 0.8,
+    "ratio_loss": 1.1212785059508652,
+    "ratio_grad": 0.9585578060563787
+   },
+   {
+    "depth": 128,
+    "S": 400,
+    "var_loss": 0.0009796000148854934,
+    "mean_loss": 3.5113520682555004,
+    "var_grad": 0.001693815941824322,
+    "var_grad_norm": 1.4115132848536018e-05,
+    "seconds": 1.5,
+    "ratio_loss": 1.0053631667055387,
+    "ratio_grad": 0.8691210066653444
+   },
+   {
+    "depth": 256,
+    "S": 400,
+    "var_loss": 0.0009671078049948801,
+    "mean_loss": 3.506063086261333,
+    "var_grad": 0.002220770207179789,
+    "var_grad_norm": 1.8506418393164903e-05,
+    "seconds": 3.0,
+    "ratio_loss": 0.9925424158848629,
+    "ratio_grad": 1.1395087213299415
+   }
+  ],
+  "L_star_loss": 16,
+  "L_star_grad": 16
+ },
+ {
+  "problem": "ring6",
+  "pool": "x_single",
+  "pool_size": 6,
+  "cost_layer": true,
+  "d": 64,
+  "dim_exact": 132,
+  "dim_status": "saturated",
+  "exact_s": 0.1,
+  "dim_sector": {},
+  "theorem1_applies": true,
+  "sectors": [
+   32,
+   32
+  ],
+  "prediction": {
+   "ideals": [
+    {
+     "sector": 0,
+     "ideal": "ideal of dim 66",
+     "dim": 66,
+     "P_rho": 0.18750000000000017,
+     "P_O": 192.00000000000009,
+     "loss_term": 0.5454545454545462,
+     "O_residual_outside_g": 3.3232593448441795e-15
+    },
+    {
+     "sector": 1,
+     "ideal": "ideal of dim 66",
+     "dim": 66,
+     "P_rho": 0.0,
+     "P_O": 192.0,
+     "loss_term": 0.0,
+     "O_residual_outside_g": 3.3232593448441795e-15
+    }
+   ],
+   "notes": [
+    "sector 0: d=32, float basis 66 = centre 0 + semisimple 66; simple (one Casimir eigenvalue)",
+    "sector 1: d=32, float basis 66 = centre 0 + semisimple 66; simple (one Casimir eigenvalue)"
+   ],
+   "float_dims": [
+    {
+     "sector": 0,
+     "g": 66,
+     "centre": 0,
+     "semisimple": 66
+    },
+    {
+     "sector": 1,
+     "g": 66,
+     "centre": 0,
+     "semisimple": 66
+    }
+   ],
+   "var_loss": 0.5454545454545462,
+   "var_grad": 0.6611570247933899,
+   "var_grad_norm": 0.010330578512396717
+  },
+  "predict_s": 48.7,
+  "empirical": [
+   {
+    "depth": 2,
+    "S": 400,
+    "var_loss": 0.39171223373592684,
+    "mean_loss": 0.008255856886085135,
+    "var_grad": 0.9464538032924217,
+    "var_grad_norm": 0.014788340676444089,
+    "seconds": 0.0,
+    "ratio_loss": 0.7181390951825316,
+    "ratio_grad": 1.4315113774797845
+   },
+   {
+    "depth": 4,
+    "S": 400,
+    "var_loss": 0.5069528316222333,
+    "mean_loss": 0.001770016437269879,
+    "var_grad": 0.8836570734348272,
+    "var_grad_norm": 0.013807141772419176,
+    "seconds": 0.1,
+    "ratio_loss": 0.9294135246407598,
+    "ratio_grad": 1.3365313235701732
+   },
+   {
+    "depth": 8,
+    "S": 400,
+    "var_loss": 0.5528702404331193,
+    "mean_loss": 0.05400945937500138,
+    "var_grad": 0.7431889653191632,
+    "var_grad_norm": 0.011612327583111925,
+    "seconds": 0.1,
+    "ratio_loss": 1.0135954407940506,
+    "ratio_grad": 1.1240733100452318
+   },
+   {
+    "depth": 16,
+    "S": 400,
+    "var_loss": 0.679958977319577,
+    "mean_loss": 0.02990401129498519,
+    "var_grad": 0.7231077845829046,
+    "var_grad_norm": 0.011298559134107884,
+    "seconds": 0.2,
+    "ratio_loss": 1.2465914584192228,
+    "ratio_grad": 1.0937005241816409
+   },
+   {
+    "depth": 32,
+    "S": 400,
+    "var_loss": 0.5041525761040215,
+    "mean_loss": -0.0014720408949647017,
+    "var_grad": 0.6559463582866596,
+    "var_grad_norm": 0.010249161848229056,
+    "seconds": 0.4,
+    "ratio_loss": 0.9242797228573716,
+    "ratio_grad": 0.9921188669085704
+   },
+   {
+    "depth": 64,
+    "S": 400,
+    "var_loss": 0.5868533539591613,
+    "mean_loss": 0.022263526958799216,
+    "var_grad": 0.7070438139080105,
+    "var_grad_norm": 0.011047559592312664,
+    "seconds": 0.7,
+    "ratio_loss": 1.0758978155917942,
+    "ratio_grad": 1.0694037685358635
+   },
+   {
+    "depth": 128,
+    "S": 400,
+    "var_loss": 0.5635012051852263,
+    "mean_loss": 0.010106491130281453,
+    "var_grad": 0.6362723313991978,
+    "var_grad_norm": 0.009941755178112466,
+    "seconds": 1.5,
+    "ratio_loss": 1.0330855428395802,
+    "ratio_grad": 0.9623619012412845
+   },
+   {
+    "depth": 256,
+    "S": 400,
+    "var_loss": 0.5257348674474003,
+    "mean_loss": -0.058660878529075366,
+    "var_grad": 0.6863559544789337,
+    "var_grad_norm": 0.01072431178873334,
+    "seconds": 3.1,
+    "ratio_loss": 0.9638472569868992,
+    "ratio_grad": 1.038113381149385
+   }
+  ],
+  "L_star_loss": 32,
+  "L_star_grad": 8
+ },
+ {
+  "problem": "ring6",
+  "pool": "x_plus",
+  "pool_size": 7,
+  "cost_layer": true,
+  "d": 64,
+  "dim_exact": 132,
+  "dim_status": "saturated",
+  "exact_s": 0.1,
+  "dim_sector": {},
+  "theorem1_applies": true,
+  "sectors": [
+   32,
+   32
+  ],
+  "prediction": {
+   "ideals": [
+    {
+     "sector": 0,
+     "ideal": "ideal of dim 66",
+     "dim": 66,
+     "P_rho": 0.1875000000000002,
+     "P_O": 191.9999999999999,
+     "loss_term": 0.5454545454545456,
+     "O_residual_outside_g": 3.3232593448441795e-15
+    },
+    {
+     "sector": 1,
+     "ideal": "ideal of dim 66",
+     "dim": 66,
+     "P_rho": 0.0,
+     "P_O": 191.9999999999999,
+     "loss_term": 0.0,
+     "O_residual_outside_g": 3.3232593448441795e-15
+    }
+   ],
+   "notes": [
+    "sector 0: d=32, float basis 66 = centre 0 + semisimple 66; simple (one Casimir eigenvalue)",
+    "sector 1: d=32, float basis 66 = centre 0 + semisimple 66; simple (one Casimir eigenvalue)"
+   ],
+   "float_dims": [
+    {
+     "sector": 0,
+     "g": 66,
+     "centre": 0,
+     "semisimple": 66
+    },
+    {
+     "sector": 1,
+     "g": 66,
+     "centre": 0,
+     "semisimple": 66
+    }
+   ],
+   "var_loss": 0.5454545454545456,
+   "var_grad": 1.1334120425029526,
+   "var_grad_norm": 0.010330578512396703
+  },
+  "predict_s": 74.6,
+  "empirical": [
+   {
+    "depth": 2,
+    "S": 400,
+    "var_loss": 0.7512220023911483,
+    "mean_loss": 0.013070714577595378,
+    "var_grad": 3.8210463942831603,
+    "var_grad_norm": 0.02122974671876142,
+    "seconds": 0.1,
+    "ratio_loss": 1.3772403377171047,
+    "ratio_grad": 3.3712773916227436
+   },
+   {
+    "depth": 4,
+    "S": 400,
+    "var_loss": 0.721111961836161,
+    "mean_loss": -0.04434247397164873,
+    "var_grad": 2.8588532942026013,
+    "var_grad_norm": 0.017104698995175836,
+    "seconds": 0.1,
+    "ratio_loss": 1.322038596699628,
+    "ratio_grad": 2.522342437697501
+   },
+   {
+    "depth": 8,
+    "S": 400,
+    "var_loss": 0.6127862039507571,
+    "mean_loss": 0.0006448410825295969,
+    "var_grad": 1.1836546624239128,
+    "var_grad_norm": 0.011301326613102396,
+    "seconds": 0.3,
+    "ratio_loss": 1.123441373909721,
+    "ratio_grad": 1.0443286448677638
+   },
+   {
+    "depth": 16,
+    "S": 400,
+    "var_loss": 0.6122913639242215,
+    "mean_loss": -0.056150665073860004,
+    "var_grad": 0.9568911342646111,
+    "var_grad_norm": 0.009687453470790254,
+    "seconds": 0.7,
+    "ratio_loss": 1.1225341671944056,
+    "ratio_grad": 0.8442570736688801
+   },
+   {
+    "depth": 32,
+    "S": 400,
+    "var_loss": 0.5560486965619524,
+    "mean_loss": 0.0030907844587649215,
+    "var_grad": 1.1882220748737893,
+    "var_grad_norm": 0.010441180464267669,
+    "seconds": 1.0,
+    "ratio_loss": 1.019422610363579,
+    "ratio_grad": 1.0483584348105195
+   },
+   {
+    "depth": 64,
+    "S": 400,
+    "var_loss": 0.5651014560320097,
+    "mean_loss": 0.005881189119531896,
+    "var_grad": 0.9959661355495509,
+    "var_grad_norm": 0.01040338252170933,
+    "seconds": 1.1,
+    "ratio_loss": 1.036019336058684,
+    "ratio_grad": 0.8787326216775718
+   },
+   {
+    "depth": 128,
+    "S": 400,
+    "var_loss": 0.48467642693676866,
+    "mean_loss": 0.006115457833893083,
+    "var_grad": 1.0770105612710454,
+    "var_grad_norm": 0.010400210061764585,
+    "seconds": 2.3,
+    "ratio_loss": 0.8885734493840756,
+    "ratio_grad": 0.950237443121432
+   },
+   {
+    "depth": 256,
+    "S": 400,
+    "var_loss": 0.5030990170038717,
+    "mean_loss": -0.04965511158604366,
+    "var_grad": 1.155984234450387,
+    "var_grad_norm": 0.010763961001035365,
+    "seconds": 4.8,
+    "ratio_loss": 0.9223481978404312,
+    "ratio_grad": 1.0199152568536218
+   }
+  ],
+  "L_star_loss": 8,
+  "L_star_grad": 8
+ },
+ {
+  "problem": "h4",
+  "pool": "fermionic",
+  "pool_size": 26,
+  "cost_layer": false,
+  "d": 256,
+  "dim_exact": 630,
+  "dim_status": "saturated",
+  "exact_s": 16.3,
+  "dim_sector": {
+   "block_size": 36,
+   "dim_block": 630
+  },
+  "theorem1_applies": false,
+  "why": "molecular pool: generators i*(real antisymmetric), HF start and H real -> O has zero projection onto i so(N); deep limit from the uniform real sphere instead",
+  "block": 36,
+  "block_algebra_is_so(N)": true,
+  "prediction": {
+   "var_loss": 0.01029712201998619,
+   "var_grad": 0.0077897872476362425,
+   "var_grad_norm": 0.00014156882869847457,
+   "N": 36,
+   "O_projection_onto_i_so(N)": 0.0
+  },
+  "theorem1_would_predict": 0.0,
+  "predict_s": 0.7,
+  "empirical": [
+   {
+    "depth": 2,
+    "S": 400,
+    "var_loss": 0.051763285565506766,
+    "mean_loss": -0.4659664555059065,
+    "var_grad": 0.08515016950059451,
+    "var_grad_norm": 0.0023637936705967733,
+    "seconds": 0.3,
+    "ratio_loss": 5.026966317873757,
+    "ratio_grad": 10.931000654277527
+   },
+   {
+    "depth": 4,
+    "S": 400,
+    "var_loss": 0.041160764811057036,
+    "mean_loss": -0.32700141102339975,
+    "var_grad": 0.04029444601143597,
+    "var_grad_norm": 0.0010558598377670956,
+    "seconds": 0.3,
+    "ratio_loss": 3.997307668217011,
+    "ratio_grad": 5.172727409681572
+   },
+   {
+    "depth": 8,
+    "S": 400,
+    "var_loss": 0.03396956495650052,
+    "mean_loss": -0.2610107541131797,
+    "var_grad": 0.015973354582336768,
+    "var_grad_norm": 0.0003570313476199875,
+    "seconds": 0.4,
+    "ratio_loss": 3.2989377896627152,
+    "ratio_grad": 2.0505508141039117
+   },
+   {
+    "depth": 16,
+    "S": 400,
+    "var_loss": 0.02665319865428855,
+    "mean_loss": -0.2447186864356663,
+    "var_grad": 0.01409208721093764,
+    "var_grad_norm": 0.00023688725553852895,
+    "seconds": 0.6,
+    "ratio_loss": 2.588412432382179,
+    "ratio_grad": 1.8090464813674838
+   },
+   {
+    "depth": 32,
+    "S": 400,
+    "var_loss": 0.012718585207626714,
+    "mean_loss": -0.2438697525658292,
+    "var_grad": 0.010144515754564813,
+    "var_grad_norm": 0.00016640309206463868,
+    "seconds": 0.9,
+    "ratio_loss": 1.23515922050264,
+    "ratio_grad": 1.3022840588673454
+   },
+   {
+    "depth": 64,
+    "S": 400,
+    "var_loss": 0.011149845244988838,
+    "mean_loss": -0.24950161310737498,
+    "var_grad": 0.0076569491917665095,
+    "var_grad_norm": 0.00013393348706384738,
+    "seconds": 1.6,
+    "ratio_loss": 1.0828118015254704,
+    "ratio_grad": 0.9829471522588705
+   },
+   {
+    "depth": 128,
+    "S": 400,
+    "var_loss": 0.008087117444868735,
+    "mean_loss": -0.2421610066710354,
+    "var_grad": 0.007488312861326369,
+    "var_grad_norm": 0.0001296399774021554,
+    "seconds": 2.9,
+    "ratio_loss": 0.7853764798719537,
+    "ratio_grad": 0.9612987650720045
+   },
+   {
+    "depth": 256,
+    "S": 400,
+    "var_loss": 0.009795615647694447,
+    "mean_loss": -0.24068340596868226,
+    "var_grad": 0.007725815162277532,
+    "var_grad_norm": 0.00014273349579166361,
+    "seconds": 5.4,
+    "ratio_loss": 0.9512964524147286,
+    "ratio_grad": 0.9917876980044452
+   }
+  ],
+  "L_star_loss": 256,
+  "L_star_grad": 64
+ },
+ {
+  "problem": "h4",
+  "pool": "qubit",
+  "pool_size": 160,
+  "cost_layer": false,
+  "d": 256,
+  "dim_exact": 8064,
+  "dim_status": "exact",
+  "exact_s": 1.9,
+  "dim_sector": {
+   "block_size": 64,
+   "dim_block": 2016
+  },
+  "theorem1_applies": false,
+  "why": "molecular pool: generators i*(real antisymmetric), HF start and H real -> O has zero projection onto i so(N); deep limit from the uniform real sphere instead",
+  "block": 64,
+  "block_algebra_is_so(N)": true,
+  "prediction": {
+   "var_loss": 0.011248478147211763,
+   "var_grad": 0.022852394386682965,
+   "var_grad_norm": 8.926716557298033e-05,
+   "N": 64,
+   "O_projection_onto_i_so(N)": 0.0
+  },
+  "theorem1_would_predict": 0.0,
+  "predict_s": 5.5,
+  "empirical": [
+   {
+    "depth": 2,
+    "S": 400,
+    "var_loss": 0.14696837811215893,
+    "mean_loss": -0.309396891015802,
+    "var_grad": 0.26771280089844424,
+    "var_grad_norm": 0.0010457531285095478,
+    "seconds": 0.4,
+    "ratio_loss": 13.065623294880027,
+    "ratio_grad": 11.714868751541044
+   },
+   {
+    "depth": 4,
+    "S": 400,
+    "var_loss": 0.12847971859778143,
+    "mean_loss": -0.1058091251046297,
+    "var_grad": 0.17135251604127347,
+    "var_grad_norm": 0.0006693457657862245,
+    "seconds": 0.4,
+    "ratio_loss": 11.421964546344304,
+    "ratio_grad": 7.498230301028222
+   },
+   {
+    "depth": 8,
+    "S": 400,
+    "var_loss": 0.04550430735798309,
+    "mean_loss": -0.030749955663498637,
+    "var_grad": 0.06687635049423676,
+    "var_grad_norm": 0.00026123574411811236,
+    "seconds": 0.4,
+    "ratio_loss": 4.045374562003532,
+    "ratio_grad": 2.9264482908280445
+   },
+   {
+    "depth": 16,
+    "S": 400,
+    "var_loss": 0.02041746539701316,
+    "mean_loss": -0.00420338722041361,
+    "var_grad": 0.032847964790642566,
+    "var_grad_norm": 0.00012831236246344752,
+    "seconds": 0.5,
+    "ratio_loss": 1.8151313564203508,
+    "ratio_grad": 1.437397072482892
+   },
+   {
+    "depth": 32,
+    "S": 400,
+    "var_loss": 0.014058745888501414,
+    "mean_loss": -0.008602439361858063,
+    "var_grad": 0.02234730657617688,
+    "var_grad_norm": 8.729416631319094e-05,
+    "seconds": 0.7,
+    "ratio_loss": 1.2498353736844172,
+    "ratio_grad": 0.9778978166594036
+   },
+   {
+    "depth": 64,
+    "S": 400,
+    "var_loss": 0.01028373393922409,
+    "mean_loss": -0.0021845335439962072,
+    "var_grad": 0.019582833917038998,
+    "var_grad_norm": 7.649544498843358e-05,
+    "seconds": 0.9,
+    "ratio_loss": 0.9142333571384668,
+    "ratio_grad": 0.85692700667072
+   },
+   {
+    "depth": 128,
+    "S": 400,
+    "var_loss": 0.012582139645590044,
+    "mean_loss": -0.0063288853230742135,
+    "var_grad": 0.022593680073888088,
+    "var_grad_norm": 8.825656278862534e-05,
+    "seconds": 1.4,
+    "ratio_loss": 1.118563727548234,
+    "ratio_grad": 0.988678896906066
+   },
+   {
+    "depth": 256,
+    "S": 400,
+    "var_loss": 0.011526913325912201,
+    "mean_loss": -0.001098276480634912,
+    "var_grad": 0.023337040761352193,
+    "var_grad_norm": 9.1160315474032e-05,
+    "seconds": 2.3,
+    "ratio_loss": 1.024753142163454,
+    "ratio_grad": 1.0212076846945917
+   }
+  ],
+  "L_star_loss": 64,
+  "L_star_grad": 32
+ },
+ {
+  "problem": "ring8",
+  "pool": "x_single",
+  "pool_size": 8,
+  "cost_layer": true,
+  "d": 256,
+  "dim_exact": 240,
+  "dim_status": "saturated",
+  "exact_s": 0.0,
+  "dim_sector": {},
+  "theorem1_applies": true,
+  "sectors": [
+   128,
+   128
+  ],
+  "prediction": {
+   "ideals": [
+    {
+     "sector": 0,
+     "ideal": "ideal of dim 120",
+     "dim": 120,
+     "P_rho": 0.06250000000000003,
+     "P_O": 1024.000000000001,
+     "loss_term": 0.533333333333334,
+     "O_residual_outside_g": 7.153096146576602e-15
+    },
+    {
+     "sector": 1,
+     "ideal": "ideal of dim 120",
+     "dim": 120,
+     "P_rho": 0.0,
+     "P_O": 1024.0000000000011,
+     "loss_term": 0.0,
+     "O_residual_outside_g": 7.153096146576602e-15
+    }
+   ],
+   "notes": [
+    "sector 0: d=128, float basis 120 = centre 0 + semisimple 120; simple (one Casimir eigenvalue)",
+    "sector 1: d=128, float basis 120 = centre 0 + semisimple 120; simple (one Casimir eigenvalue)"
+   ],
+   "float_dims": [
+    {
+     "sector": 0,
+     "g": 120,
+     "centre": 0,
+     "semisimple": 120
+    },
+    {
+     "sector": 1,
+     "g": 120,
+     "centre": 0,
+     "semisimple": 120
+    }
+   ],
+   "var_loss": 0.533333333333334,
+   "var_grad": 0.4977777777777791,
+   "var_grad_norm": 0.0019444444444444496
+  },
+  "predict_s": 114.7,
+  "empirical": [
+   {
+    "depth": 2,
+    "S": 400,
+    "var_loss": 0.38731470280297275,
+    "mean_loss": 0.041478814246749006,
+    "var_grad": 0.9929843125164899,
+    "var_grad_norm": 0.0038788449707675386,
+    "seconds": 0.1,
+    "ratio_loss": 0.726215067755573,
+    "ratio_grad": 1.994834556394729
+   },
+   {
+    "depth": 4,
+    "S": 400,
+    "var_loss": 0.5964698459928874,
+    "mean_loss": 0.06487373862900771,
+    "var_grad": 0.8243790454732413,
+    "var_grad_norm": 0.0032202306463798487,
+    "seconds": 0.1,
+    "ratio_loss": 1.1183809612366626,
+    "ratio_grad": 1.6561186181382035
+   },
+   {
+    "depth": 8,
+    "S": 400,
+    "var_loss": 0.7362078821842706,
+    "mean_loss": 6.690621840435896e-05,
+    "var_grad": 0.7292241234932398,
+    "var_grad_norm": 0.002848531732395468,
+    "seconds": 0.2,
+    "ratio_loss": 1.3803897790955055,
+    "ratio_grad": 1.4649591766605226
+   },
+   {
+    "depth": 16,
+    "S": 400,
+    "var_loss": 0.9292201256892176,
+    "mean_loss": 0.020915724405487078,
+    "var_grad": 0.7171171470037687,
+    "var_grad_norm": 0.0028012388554834716,
+    "seconds": 0.3,
+    "ratio_loss": 1.742287735667281,
+    "ratio_grad": 1.4406371256772101
+   },
+   {
+    "depth": 32,
+    "S": 400,
+    "var_loss": 0.7442658638203649,
+    "mean_loss": -0.06534595116156915,
+    "var_grad": 0.5807513278708649,
+    "var_grad_norm": 0.002268559874495566,
+    "seconds": 0.7,
+    "ratio_loss": 1.3954984946631823,
+    "ratio_grad": 1.1666879354548594
+   },
+   {
+    "depth": 64,
+    "S": 400,
+    "var_loss": 0.5876368074829424,
+    "mean_loss": 0.02914929619809158,
+    "var_grad": 0.51787456301058,
+    "var_grad_norm": 0.002022947511760078,
+    "seconds": 1.4,
+    "ratio_loss": 1.1018190140305157,
+    "ratio_grad": 1.0403730060480374
+   },
+   {
+    "depth": 128,
+    "S": 400,
+    "var_loss": 0.525264468838274,
+    "mean_loss": -0.07147596628900024,
+    "var_grad": 0.452468177992187,
+    "var_grad_norm": 0.0017674538202819806,
+    "seconds": 2.7,
+    "ratio_loss": 0.9848708790717626,
+    "ratio_grad": 0.9089762504307305
+   },
+   {
+    "depth": 256,
+    "S": 400,
+    "var_loss": 0.516653242721211,
+    "mean_loss": 0.029055612461122017,
+    "var_grad": 0.5338530122412112,
+    "var_grad_norm": 0.002085363329067231,
+    "seconds": 5.5,
+    "ratio_loss": 0.9687248301022695,
+    "ratio_grad": 1.0724725692345731
+   }
+  ],
+  "L_star_loss": 64,
+  "L_star_grad": 32
+ },
+ {
+  "problem": "ring8",
+  "pool": "x_plus",
+  "pool_size": 9,
+  "cost_layer": true,
+  "d": 256,
+  "dim_exact": 240,
+  "dim_status": "saturated",
+  "exact_s": 0.0,
+  "dim_sector": {},
+  "theorem1_applies": true,
+  "sectors": [
+   128,
+   128
+  ],
+  "prediction": {
+   "ideals": [
+    {
+     "sector": 0,
+     "ideal": "ideal of dim 120",
+     "dim": 120,
+     "P_rho": 0.06250000000000003,
+     "P_O": 1023.9999999999998,
+     "loss_term": 0.5333333333333334,
+     "O_residual_outside_g": 7.153096146576602e-15
+    },
+    {
+     "sector": 1,
+     "ideal": "ideal of dim 120",
+     "dim": 120,
+     "P_rho": 0.0,
+     "P_O": 1023.9999999999977,
+     "loss_term": 0.0,
+     "O_residual_outside_g": 7.153096146576602e-15
+    }
+   ],
+   "notes": [
+    "sector 0: d=128, float basis 120 = centre 0 + semisimple 120; simple (one Casimir eigenvalue)",
+    "sector 1: d=128, float basis 120 = centre 0 + semisimple 120; simple (one Casimir eigenvalue)"
+   ],
+   "float_dims": [
+    {
+     "sector": 0,
+     "g": 120,
+     "centre": 0,
+     "semisimple": 120
+    },
+    {
+     "sector": 1,
+     "g": 120,
+     "centre": 0,
+     "semisimple": 120
+    }
+   ],
+   "var_loss": 0.5333333333333334,
+   "var_grad": 0.8849382716049398,
+   "var_grad_norm": 0.0019444444444444476
+  },
+  "predict_s": 144.8,
+  "empirical": [
+   {
+    "depth": 2,
+    "S": 400,
+    "var_loss": 1.0714026110168289,
+    "mean_loss": 0.02659811876295354,
+    "var_grad": 5.737586675879618,
+    "var_grad_norm": 0.006089983681864826,
+    "seconds": 0.1,
+    "ratio_loss": 2.0088798956565537,
+    "ratio_grad": 6.4836010148751155
+   },
+   {
+    "depth": 4,
+    "S": 400,
+    "var_loss": 1.0662083805323468,
+    "mean_loss": 0.09932708225918166,
+    "var_grad": 3.6359412657168764,
+    "var_grad_norm": 0.004205439834560407,
+    "seconds": 0.2,
+    "ratio_loss": 1.9991407134981498,
+    "ratio_grad": 4.108694789663316
+   },
+   {
+    "depth": 8,
+    "S": 400,
+    "var_loss": 0.7428345302729776,
+    "mean_loss": 0.039511298055536194,
+    "var_grad": 1.7777551877744722,
+    "var_grad_norm": 0.003022862782130184,
+    "seconds": 0.3,
+    "ratio_loss": 1.3928147442618328,
+    "ratio_grad": 2.0089030442205917
+   },
+   {
+    "depth": 16,
+    "S": 400,
+    "var_loss": 0.6427932006230398,
+    "mean_loss": 0.023123450864835023,
+    "var_grad": 0.9871196106703471,
+    "var_grad_norm": 0.002117415297588051,
+    "seconds": 0.4,
+    "ratio_loss": 1.2052372511681995,
+    "ratio_grad": 1.1154671939773715
+   },
+   {
+    "depth": 32,
+    "S": 400,
+    "var_loss": 0.6785257171169327,
+    "mean_loss": -0.0057593346268070625,
+    "var_grad": 1.012022738451386,
+    "var_grad_norm": 0.0020032581707342583,
+    "seconds": 0.9,
+    "ratio_loss": 1.2722357195942484,
+    "ratio_grad": 1.1436082842433333
+   },
+   {
+    "depth": 64,
+    "S": 400,
+    "var_loss": 0.5411694524112842,
+    "mean_loss": -0.013474102353206723,
+    "var_grad": 1.0115413821395336,
+    "var_grad_norm": 0.002049897693898099,
+    "seconds": 1.8,
+    "ratio_loss": 1.0146927232711578,
+    "ratio_grad": 1.1430643408663794
+   },
+   {
+    "depth": 128,
+    "S": 400,
+    "var_loss": 0.574777330347586,
+    "mean_loss": -0.004770369878360832,
+    "var_grad": 0.8597536746010858,
+    "var_grad_norm": 0.0018494281024370239,
+    "seconds": 3.4,
+    "ratio_loss": 1.0777074944017235,
+    "ratio_grad": 0.9715408432294619
+   },
+   {
+    "depth": 256,
+    "S": 400,
+    "var_loss": 0.5290436478235642,
+    "mean_loss": 0.047540918468382494,
+    "var_grad": 0.9132144333999983,
+    "var_grad_norm": 0.00198025134630184,
+    "seconds": 6.4,
+    "ratio_loss": 0.9919568396691826,
+    "ratio_grad": 1.031952693992742
+   }
+  ],
+  "L_star_loss": 64,
+  "L_star_grad": 16
+ }
+]

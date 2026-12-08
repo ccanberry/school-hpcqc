@@ -1,0 +1,40 @@
+# ragone_check S=400 depths=2,4,8,16,32,64,128,256 cases=tsp4,tsp5,ring,h4,tsp6
+# date 2026-12-08 03:40:58; git 38e31ce (branch thesis, hpcqc/ dirty)
+# python 3.11.18; numpy 2.3.1; scipy 1.16.0; cupy 14.2.0
+# Linux-6.6.87.2-microsoft-standard-WSL2-x86_64-with-glibc2.35; cores 22; RAM 15.3 GB; GPU NVIDIA GeForce RTX 4070 Laptop GPU, 597.01; load avg (16.61181640625, 16.14892578125, 12.47705078125)
+# HPCQC_THREADS=1 HPCQC_DEVICE=auto
+# command: scripts/bench/ragone_check.py --S 400
+tsp4f-s1090|city: dim 18 (exact), Thm1 True, pred loss 0.0235 grad 0.0471; measured loss 2:0.0129, 4:0.018, 8:0.0242, 16:0.0254, 32:0.0263, 64:0.0226, 128:0.0232, 256:0.0224; L*loss=8 L*grad=4 (16s)
+tsp4f-s1090|pos: dim 36 (saturated), Thm1 True, pred loss 0.0135 grad 0.0277; measured loss 2:0.00691, 4:0.00932, 8:0.0109, 16:0.0138, 32:0.0143, 64:0.0142, 128:0.0118, 256:0.0137; L*loss=16 L*grad=8 (15s)
+tsp4f-s1090|adj: dim 36 (saturated), Thm1 True, pred loss 0.0135 grad 0.0277; measured loss 2:0.00966, 4:0.0116, 8:0.0128, 16:0.014, 32:0.0133, 64:0.0128, 128:0.0127, 256:0.0144; L*loss=4 L*grad=4 (16s)
+tsp4f-s1090|G_all: dim 36 (saturated), Thm1 True, pred loss 0.0135 grad 0.00923; measured loss 2:0.00239, 4:0.00457, 8:0.00758, 16:0.0105, 32:0.0133, 64:0.0122, 128:0.0127, 256:0.0142; L*loss=32 L*grad=8 (20s)
+tsp4f-s1091|city: dim 18 (exact), Thm1 True, pred loss 0.00497 grad 0.00994; measured loss 2:0.00278, 4:0.00384, 8:0.00485, 16:0.00502, 32:0.00485, 64:0.00519, 128:0.00552, 256:0.00468; L*loss=8 L*grad=4 (16s)
+tsp4f-s1091|pos: dim 36 (saturated), Thm1 True, pred loss 0.00284 grad 0.00584; measured loss 2:0.00142, 4:0.00203, 8:0.00251, 16:0.00264, 32:0.00287, 64:0.00268, 128:0.00285, 256:0.00265; L*loss=8 L*grad=8 (16s)
+tsp4f-s1091|adj: dim 36 (saturated), Thm1 True, pred loss 0.00284 grad 0.00584; measured loss 2:0.00174, 4:0.00228, 8:0.00261, 16:0.00267, 32:0.0026, 64:0.00281, 128:0.00294, 256:0.00332; L*loss=None L*grad=2 (16s)
+tsp4f-s1091|G_all: dim 36 (saturated), Thm1 True, pred loss 0.00284 grad 0.00195; measured loss 2:0.000516, 4:0.000957, 8:0.00172, 16:0.00255, 32:0.00283, 64:0.00283, 128:0.00315, 256:0.0031; L*loss=16 L*grad=32 (18s)
+tsp5f-s1090|city: dim 145 (exact), Thm1 True, pred loss 0.00804 grad 0.0173; measured loss 2:0.00604, 4:0.00741, 8:0.00771, 16:0.00855, 32:0.0083, 64:0.00771, 128:0.00796, 256:0.00807; L*loss=4 L*grad=2 (17s)
+tsp5f-s1090|pos: dim 576 (saturated), Thm1 True, pred loss 0.00418 grad 0.00838; measured loss 2:0.00268, 4:0.00321, 8:0.00373, 16:0.00406, 32:0.00413, 64:0.00414, 128:0.00416, 256:0.00443; L*loss=8 L*grad=2 (16s)
+tsp5f-s1090|adj: dim 576 (saturated), Thm1 True, pred loss 0.00418 grad 0.00838; measured loss 2:0.00259, 4:0.003, 8:0.00356, 16:0.0035, 32:0.00402, 64:0.00429, 128:0.00432, 256:0.00462; L*loss=32 L*grad=8 (16s)
+tsp5f-s1090|G_all: dim 576 (saturated), Thm1 True, pred loss 0.00418 grad 0.0014; measured loss 2:0.000434, 4:0.00072, 8:0.0013, 16:0.00229, 32:0.00315, 64:0.00401, 128:0.00412, 256:0.00426; L*loss=64 L*grad=32 (19s)
+tsp5f-s1091|city: dim 145 (exact), Thm1 True, pred loss 0.00353 grad 0.00761; measured loss 2:0.00248, 4:0.00294, 8:0.00361, 16:0.00363, 32:0.00373, 64:0.00349, 128:0.00376, 256:0.00361; L*loss=8 L*grad=128 (16s)
+tsp5f-s1091|pos: dim 576 (saturated), Thm1 True, pred loss 0.00184 grad 0.00368; measured loss 2:0.000871, 4:0.00119, 8:0.00142, 16:0.00165, 32:0.00161, 64:0.00181, 128:0.00174, 256:0.00177; L*loss=16 L*grad=8 (15s)
+tsp5f-s1091|adj: dim 576 (saturated), Thm1 True, pred loss 0.00184 grad 0.00368; measured loss 2:0.000853, 4:0.0013, 8:0.00131, 16:0.0018, 32:0.00192, 64:0.00179, 128:0.00198, 256:0.00183; L*loss=16 L*grad=16 (14s)
+tsp5f-s1091|G_all: dim 576 (saturated), Thm1 True, pred loss 0.00184 grad 0.000614; measured loss 2:0.000134, 4:0.000282, 8:0.000443, 16:0.000731, 32:0.00128, 64:0.00167, 128:0.00179, 256:0.0017; L*loss=64 L*grad=64 (15s)
+tsp6f-s1090|city: dim 7199 (exact), Thm1 True, pred loss 0.00193 grad 0.00387; measured loss 2:0.00198, 4:0.00308, 8:0.00279, 16:0.00211, 32:0.00184, 64:0.00222, 128:0.0019, 256:0.00179; L*loss=16 L*grad=16 (354s)
+tsp6f-s1090|pos: dim 14400 (saturated), Thm1 True, pred loss 0.000974 grad 0.00195; measured loss 2:0.000744, 4:0.000728, 8:0.000708, 16:0.00091, 32:0.000902, 64:0.00109, 128:0.00098, 256:0.000967; L*loss=16 L*grad=16 (636s)
+ring6|x_single: dim 132 (saturated), Thm1 True, pred loss 0.545 grad 0.661; measured loss 2:0.392, 4:0.507, 8:0.553, 16:0.68, 32:0.504, 64:0.587, 128:0.564, 256:0.526; L*loss=32 L*grad=8 (55s)
+ring6|x_plus: dim 132 (saturated), Thm1 True, pred loss 0.545 grad 1.13; measured loss 2:0.751, 4:0.721, 8:0.613, 16:0.612, 32:0.556, 64:0.565, 128:0.485, 256:0.503; L*loss=8 L*grad=8 (85s)
+ring8|x_single: dim 240 (saturated), Thm1 True, pred loss - grad -; measured loss 2:0.387, 4:0.596, 8:0.736, 16:0.929, 32:0.744, 64:0.588, 128:0.525, 256:0.517; L*loss=None L*grad=None (30s)
+ring8|x_plus: dim 240 (saturated), Thm1 True, pred loss - grad -; measured loss 2:1.07, 4:1.07, 8:0.743, 16:0.643, 32:0.679, 64:0.541, 128:0.575, 256:0.529; L*loss=None L*grad=None (34s)
+h4|fermionic: dim 630 (saturated), Thm1 False, pred loss 0.0103 grad 0.00779; measured loss 2:0.0518, 4:0.0412, 8:0.034, 16:0.0267, 32:0.0127, 64:0.0111, 128:0.00809, 256:0.0098; L*loss=256 L*grad=64 (30s)
+h4|qubit: dim 8064 (exact), Thm1 False, pred loss 0.0112 grad 0.0229; measured loss 2:0.147, 4:0.128, 8:0.0455, 16:0.0204, 32:0.0141, 64:0.0103, 128:0.0126, 256:0.0115; L*loss=64 L*grad=32 (15s)
+wrote reports/ragone_check.md
+# ragone_check S=400 depths=2,4,8,16,32,64,128,256 cases=ring
+# date 2026-12-08 04:06:45; git 38e31ce (branch thesis, hpcqc/ dirty)
+# python 3.11.18; numpy 2.3.1; scipy 1.16.0; cupy 14.2.0
+# Linux-6.6.87.2-microsoft-standard-WSL2-x86_64-with-glibc2.35; cores 22; RAM 15.3 GB; GPU NVIDIA GeForce RTX 4070 Laptop GPU, 597.01; load avg (3.31005859375, 3.939453125, 6.234375)
+# HPCQC_THREADS=1 HPCQC_DEVICE=auto
+# command: scripts/bench/ragone_check.py --S 400 --cases ring
+ring8|x_single: dim 240 (saturated), Thm1 True, pred loss 0.533 grad 0.498; measured loss 2:0.387, 4:0.596, 8:0.736, 16:0.929, 32:0.744, 64:0.588, 128:0.525, 256:0.517; L*loss=64 L*grad=32 (126s)
+ring8|x_plus: dim 240 (saturated), Thm1 True, pred loss 0.533 grad 0.885; measured loss 2:1.07, 4:1.07, 8:0.743, 16:0.643, 32:0.679, 64:0.541, 128:0.575, 256:0.529; L*loss=64 L*grad=16 (158s)
+wrote reports/ragone_check.md

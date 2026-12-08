@@ -1,0 +1,1043 @@
+# Findings for the thesis (running log)
+
+Contents:
+1. harness design;
+2. exact dim(DLA) and its walls;
+3. method behaviour;
+4. GPU;
+5. Family 4 official codes;
+6. open questions;
+7. **decision log**: every choice that a run decided, including failed and rejected attempts.
+
+Started 2026-12-07; updated during every stage of the plan. `reports/STATUS.md` tracks what is implemented.
+This file collects what the thesis can use:
+- design decisions and their reasons;
+- measured numbers, with their setup;
+- problems found in other people's code;
+- behaviour of the methods.
+
+Hardware for every number unless stated: laptop, WSL2, 22 cores, 15 GB RAM, RTX 4070 Laptop GPU (8 GB, sm_89).
+
+---
+
+## 1. Harness design (methodology chapter)
+
+**1.1 One loop for static and dynamic ansätze.**
+- Every method is a `Policy` with six hooks: `propose`, `score`, `select`, `accept`, `post_accept`, `done`.
+  `policy.grow()` runs them.
+- Static QAOA and HEA-VQE are policies that propose their whole circuit once.
+- Families 1–2 (grow, prune) are rule settings of one ADAPT core: selection rule, step rule, angle rule,
+  pruning rule, saturation stop.
+- Family 3 sets angles by feedback instead of an optimiser.
+- Family 4 runs the authors' official code through adapters, and the returned circuit is re-evaluated in the
+  harness's own engine.
+- **Why:** the comparison is fair only if every method is charged with the same cost model (spec 5.3), runs on
+  the same exact simulator, and logs the same diagnostics, the DLA in particular, at every step.
+
+**1.2 Experiments as YAML.**
+- An experiment is the Cartesian product problems × method parameters × optimisers × seeds. `blocks:` holds
+  several such products when the arms differ per problem family, as in E1.
+- One JSON file per run; every figure and report is built from these JSONs only.
+- Seed ranges are enforced by the runner:
+  - learning runs: 9000+;
+  - calibration: 1090–1099;
+  - test instances: 2000 and above, untouched until E1/E2.
+
+**1.3 Cost accounting.**
+- Every circuit evaluation is charged to a `BudgetCounter` by event type: expectation, gradient component, pool
+  candidate, metric element, feedback.
+- Family 4 training evaluations are logged separately as `offline_cost`, because they are spent before the
+  circuit exists.
+- Adapters stop exactly at the evaluation budget. The RL codes are stopped inside an episode: one TensorRL
+  episode alone used 12 995 evaluations when the budget was 2000.
+
+**1.4 Official code for Family 4, unchanged.**
+- The harness calls each method through an adapter in its own environment: it writes `task.json` and reads
+  `out.json`, which holds a QASM circuit, the energy history and the number of evaluations.
+- The authors' modules are imported, not ported.
+- Commits are pinned:
+
+  | method | commit or version |
+  |---|---|
+  | RL-QAS | 75346f2f |
+  | TensorRL-QAS | af7173aa |
+  | CRLQAS | anonymous zip, sha256 727e64fc… |
+  | torchquantum (QuantumNAS) | 8dc3255 |
+  | QUEASARS (EVQE) | 0.3.3 |
+  | tensorcircuit-ng (DQAS) | 1.11.0 |
+  | cudaq-solvers-cu12 (GQE) | 0.6.0 |
+
+  The problems found in their code are listed in Section 5.
+
+**1.5 Start-state convention for codes that always start from |0…0⟩** (RL-QAS, CRLQAS, TensorRL-QAS).
+- Let U0 be the Clifford preparation of the problem's start state: X on the set bits for HF, H on every qubit
+  for |+⟩^n.
+- The search runs on H' = U0 H U0, and the exported circuit is U0 V U0.
+- This gives the same energy, and the circuit acts on the problem's own start state.
+
+---
+
+## 2. Computing dim(DLA) exactly, and the walls
+
+### 2.1 Why not floating point and not PennyLane's `lie_closure`
+
+- Floating-point closure (the old code and `qml.lie_closure`) decides linear independence with a tolerance.
+  With generic weights this gives wrong dimensions:
+  - D1: weighted MaxCut-6, generators {H_C, Z2Y3}: float closure 14, exact 13;
+  - pilot: 575 instead of 145.
+- The old code also brackets every pair of basis elements, recomputes from scratch after every step, and returns
+  the partial count as the dimension when it times out.
+- The harness instead computes over GF(p), p = 16 777 213 (p ≡ 1 mod 4, so √−1 exists). Generic real weights
+  are replaced by random integers, and two independent draws must agree.
+- It brackets only with the generators and is incremental: adding a generator brackets it only with the existing
+  elements.
+
+D1 results (`reports/d1_dla_before_after.md`):
+
+| case | legacy float closure | exact tracker |
+|---|---|---|
+| maxcut6 / multi_qubit | dim wrong at 1 of 5 steps | |
+| maxcut6 `dla_weight` selection step (149 candidates, 1.5 s cap each) | 180 s; 98 of 149 closures timed out | 93 s |
+| h4 / qubit (8 qubits) | times out | 0.06 s in total, final dim 3968 |
+| heis8 / hea_pauli | times out | final dim 16 256 in 0.63 s |
+| heis8 / exchange | times out | final dim 6307 in 1989 s (before the sparse elimination, Section 2.3; now 9.4 s) |
+
+In the maxcut6 selection step the two closures give different Δdim for 11 of the 149 candidates.
+
+### 2.2 Three representations, chosen by the generator set
+
+| generators | representation | cost |
+|---|---|---|
+| single unit Pauli strings | closure as a set of strings (commutator of strings = string; bit masks) | milliseconds even at dim 16 256 |
+| weighted Pauli sums | GF(p) Pauli sentences: sparse vectors in the Pauli-string basis | see 2.3 |
+| non-Pauli operators (TSP feasible subspace, molecular N/S_z sectors, reachable blocks) | d×d matrices over GF(p) | see 2.3 |
+
+### 2.3 Finding: the closure bases are extremely sparse, so use sparse exact elimination
+
+Profiling the heis8 exchange closure (8 generators, dim 3136):
+- 96% of the time was spent in the dense echelon reduction. The basis was stored as dense rows of length 8064,
+  one entry per Pauli string of the bounding algebra.
+- Each reduction handled only about 8 new commutators, so the work was limited by memory bandwidth: the full
+  200 MB basis streamed through memory for 8 rows.
+- The basis in reduced echelon form has **4.5 nonzeros per row out of 8064 (density 0.06%)**.
+- Matrix closures are sparse too. TSP-6 feasible subspace with the city pool (d = 120, d² = 14 400 columns) has
+  72–120 nonzeros per row (about 0.5–0.8%).
+
+Changes (all exact):
+1. **Batched reduction:** about 512 commutators per reduction instead of 8.
+2. **Sparse fully reduced echelon over GF(p)** (`diagnostics/dla/sparse_span.py`):
+   - rows are {column key: coefficient};
+   - a column → rows index makes back-substitution touch only the rows that contain the new pivot;
+   - Python integers, so the arithmetic is exact;
+   - automatic switch to the dense BLAS echelon if the rows fill beyond 2% of the columns.
+3. **String-closure upper bound:**
+   - every Pauli-sum generator lies in the span of its strings, so the DLA lies inside the Lie closure of all
+     those strings, which is computed in milliseconds;
+   - the closure stops with status `saturated` when the dimension reaches the bound;
+   - a timeout reports lower ≤ dim ≤ upper instead of only a lower bound.
+
+Measured effect. The reproducible values come from `reports/bench/*.txt` on an idle machine, at commit
+38e31ce plus the uncommitted changes listed in STATUS.md. The first exploratory numbers, measured on a loaded
+machine, are in brackets.
+
+| case | before | after |
+|---|---|---|
+| heis8 / exchange, D1 sequence (19 distinct generators, final dim 6307) | D1: 1989 s, 2 steps hit the 600 s cap. Dense rerun: batch 8 → 77.9 s for the first 8 generators; batch 512 → 499 s for all | **sparse: 4.6 s** (dim-3136 step 0.89 s, dim-6307 step 2.0 s) [9.4 s] |
+| weighted MaxCut-6 QAOA {H_C, ΣX} (dim 2046 = string bound, so the closure stops as saturated) | about 100 s without any bound (STATUS, earlier) | 5.0 s with the sparse start (switches to dense: the rows fill in); 4.4 s dense. The gain is the bound, not the representation |
+| TSP-6 feasible, {H_C} + city pool, 120 s cap | dim 4117 (old dense, batch 32, loaded machine) | dense batch 256: **6959**; sparse: **7171** (2.7 nnz/row) [5083 / 5762 on a loaded machine]. Still a timeout: the wall moves, it does not vanish |
+| TSP-5 feasible, {H_C} + city pool (d = 24) | | 0.1 s in both modes (dim 145) |
+
+All dimensions are unchanged, and the test suite compares against dense GF(p) closures (N3, N4, T4).
+
+**Open:**
+- Can the TSP-6 matrix closure be made exact on the laptop? Pilot: 7199 for the full set, about 100 min.
+- A GPU kernel (plan rung R8) needs the author's approval. It pays off on the A100 (FP64 9.7 TFLOPS) but
+  hardly on the 4070 (FP64 at 1/64 rate). It applies only to the dense fallback.
+
+### 2.4 Finding: the time cap of an inline DLA is soft
+
+- The deadline is checked between batches, and one batch can run far over it.
+- In P1, 11 runs never finished within 2 h 50 min: MaxCut n = 10/12 and 16-qubit one-hot TSP-5, with the exact
+  DLA computed in the same process. The machine was also swapping (9 GB held by the probe).
+- Consequence for E1/E2: compute the DLA in the worker process, which never blocks the run and patches late
+  answers into the JSON, or only where an experiment needs it.
+
+### 2.5 Finding: the inline exact DLA dominates wall time on MaxCut
+
+- P1 (partial): MaxCut-8 ADAPT-QAOA took 242 s wall, of which 241 s was DLA.
+- MaxCut-12 random ADAPT reached dim ≥ 12 726 (lower bound, timeout) at step 27 while r was already 1.000.
+- The without-DLA companion run (`configs/probe/p1_nodla.yaml`) will give each arm's optimisation-only time.
+
+---
+
+## 3. Behaviour of methods and algebras (learning runs and probes)
+
+- **The algebra saturates before the energy converges.** ring6 with the P_X pool reaches
+  dim = 132 = 2n(2n−1) (the free-fermion bound) at step 6, while r = 0.79.
+- **ADAPT-QAOA on maxcut6 (seed 9000)** stops at a stationary point after 4 layers: r = 0.984, p_opt = 0.5,
+  max|g| < 1e-3. On calibration seeds 1090/1091 it reaches r = 1.0. Zhu 2022 expects the exact solution in about
+  3 layers. To check in E0(c).
+- **random_adapt never stops at the target.** MaxCut-12 reached r = 1.000 at an early step and kept growing to
+  p_max. The DLA work after the target is wasted; E1 should stop at the target.
+- **Gradient variance, TSP pools** (spec 8.3): the normalised variance ratio city/pos is 1.7–2.9 at 4 and
+  5 cities, consistent with the pilot (≈ 2).
+- **TSP mixers that leak** (spec T8): the ring and constrained XY mixers on the full n²-qubit one-hot encoding
+  conserve only the total Hamming weight. They leak to invalid assignments (p_valid ≈ 0.17 in test T8).
+
+### 3.1 Probe P3: does the DLA say anything? (`hpcqc probe p3`; `reports/probe_p3.json`)
+
+Setup:
+- runs: `configs/probe/p3.yaml`, 54 runs, calibration seeds 1090/1091, BFGS, DLA in the worker (30 s cap,
+  900 s wait at the end);
+- arms:
+  - feasible TSP with 4/5/6 cities × {city, pos} × {ADAPT-QAOA, random ADAPT (3 seeds)};
+  - ring 6/8 × {x_single, x_plus};
+  - H4 × {fermionic, qubit};
+- fixed-depth normalised gradient variance (spec 8.3) at d = 4, 16, 64 with 400 samples;
+- run on 2026-12-07 at 22:50–23:15, 4 parallel jobs, next to P1 on 6 jobs.
+
+Results:
+
+- **Pooled correlations are mostly a size effect.** Over all feasible-TSP runs:
+  - log dim(g) vs budget to target: ρ = 0.91 (n = 36);
+  - gradient variance vs budget: ρ = −0.88.
+
+  Within one size (Spearman per size, then the correlation of within-size ranks), log dim(g) vs budget:
+
+  | stratum | ρ | n | p |
+  |---|---|---|---|
+  | TSP-4 | −0.30 | 6 | 0.56 |
+  | TSP-5 | 0.49 | 15 | 0.06 |
+  | TSP-6 | 0.47 | 7 | 0.28 |
+  | pooled within-size ranks | 0.32 | 28 | |
+
+  Gradient variance vs budget within size has no consistent sign: TSP-5 +0.43, TSP-6 −0.47, pooled within-size
+  0.01.
+
+  → The thesis must not report the pooled correlations as evidence that the DLA predicts cost. Within a size,
+  dim(g) separates the pools: the smaller algebra (city) is cheaper. This is a weak-to-moderate effect, not a
+  continuous predictor.
+- **Same direction in every family** (pool comparisons; one instance each, so anecdotal):
+
+  | problem | smaller algebra | larger algebra |
+  |---|---|---|
+  | H4 | fermionic pool: dim 310 (block 20 / 190), target after 1583 budget units | qubit pool: dim 3968 (block 32 / 496), 7509 |
+  | ring6 | x_plus: dim 17, 949 | x_single: dim 132 (saturated), 5474 |
+  | ring8 | x_plus: dim 23, 2163 | x_single: dim 240, target not reached (r = 0.875) |
+
+- **Pilot checks:**
+  - city/pos normalised gradient variance ratio at d = 16: 1.8 / 1.6 (TSP-4), 2.3 / 2.0 (TSP-5), 2.4 / 2.6 (TSP-6),
+    consistent with the pilot (≈ 2);
+  - median budget to target, city vs pos:
+
+    | size | ADAPT-QAOA city | ADAPT-QAOA pos | random ADAPT city | random ADAPT pos |
+    |---|---|---|---|---|
+    | TSP-5 | 908 | 2479 | 677 | 3348 |
+    | TSP-6 | 9091 | 10 681 | 12 890 | 21 979 |
+
+  - H4 fermionic pool stays in a 20-state block (pilot: yes).
+- **Exact DLA at TSP-6 completes in the worker:** H_C + city pool reaches 7199 (= the pilot's value, which took
+  about 100 min in the pilot), and the pos pool reaches 14 400 (saturated). Several TSP-6 runs ended before their
+  worker answered (`abandoned`), so they are excluded from the dim correlations.
+- **ADAPT-QAOA's first step depends on the units of the cost (a spec issue).** On calibration seed 1091 it stops at
+  step 0 ("max|g| < 0.001", dim 0) for TSP-4 (both pools) and TSP-5 (pos pool).
+  - The gradients are not zero. The first-step gradient is linear in γ₀: on TSP-4 seed 1091, city pool,
+    7.8e-4 / 7.8e-3 / 7.6e-2 at γ₀ = 0.01 / 0.1 / 1.
+  - It falls below the absolute threshold eps = 1e-3 (spec 7) on the instances with the smallest spread of tour
+    lengths: TSP-4 seed 1091 L ∈ [2.31, 2.65] gives 7.8e-4, while seed 1090 L ∈ [2.08, 2.74] gives 2.9e-3. TSP-6
+    instances are above the threshold.
+  - Reproduce: the loop in the session log, or `cand_grads(HC.expm(γ₀, ψ0), H, pool)` per instance.
+  - Proposed fix, for the author and advisor, because it changes the spec: make the stop rule scale-free, either
+    by normalising H_C to unit spectral width for every problem (QAOA angles simply rescale, metrics still use the
+    raw L), or with a relative threshold eps·max|g_first|. Not implemented: defaults follow spec 7.
+
+---
+
+### 3.2 Does dim g predict the variance? Ragone et al. 2024 checked on the P3 ensembles
+
+**Question (author, 2026-12-08):** is the dim(DLA) reading meaningful in our experiments, do they fit the theory,
+and from what point does dim g relate to barren plateaus?
+
+**Theory used** (Ragone et al., Nat. Commun. 2024, arXiv:2309.09342, read from `Thesis/Papers/2309.09342v3.pdf`):
+- Theorem 1: if O ∈ ig or ρ ∈ ig, and the circuit is deep enough to be a 2-design on each simple or abelian
+  component of G = e^g, then Var_θ[ℓ] = Σ_j P_{g_j}(ρ) P_{g_j}(O) / dim g_j. The sum runs over the simple ideals; the
+  centre contributes only to the mean. P_g(H) = Σ_a Tr[B_a H]² over an HS-orthonormal Hermitian basis of ig.
+- Theorem 3: the variance of an L-layer circuit approaches this value exponentially fast in L. The rate depends on
+  the expressiveness of one layer.
+- Corollary 1: a BP follows if dim g, 1/P_g(ρ) or 1/P_g(O) grows like b^n with b > 2.
+- The paper treats the loss and says the gradient version is a "straightforward modification".
+
+**Gradient formula (our derivation, not in the paper).** Take a gate exp(−itA) in the middle of a deep circuit.
+The parts before and after it are independent and Haar on G. The adjoint action of a simple ideal is a real
+irreducible orthogonal representation, which gives
+
+  Var[∂ℓ/∂t] = Σ_j P_j(ρ) P_j(O) ‖ad_A‖²_{F,j} / dim(g_j)²,
+
+where ‖ad_A‖²_{F,j} = Σ_{a∈g_j} ‖[A, B_a]‖²_HS. For g_j = su(D) this is 2D·Tr A² − 2(Tr A)².
+
+**Where Theorem 1 applies in our experiments:**
+- **QAOA-type ensembles** (TSP feasible and ring, each layer = cost layer + random pool operator): O = H_C is
+  itself a generator, so O ∈ ig. The theorem applies.
+- **Molecular pools** (H4, no cost layer, HF start): the generators are i·(real antisymmetric), and H and ρ_HF are
+  real. The projection of O onto i·so(N) is exactly 0, so Theorem 1 would predict a variance of 0, which is
+  wrong. Instead, when the block algebra is all of so(N), which is checked exactly, the deep circuit maps HF to
+  a uniform point on the real sphere S^{N−1}. That gives exactly
+  Var[ℓ] = 2(Tr O_b² − (Tr O_b)²/N) / (N(N+2)).
+  The gradient term is computed by Monte Carlo over Haar SO(N).
+
+**How the check is performed** (`scripts/bench/ragone_check.py`, module `hpcqc/diagnostics/lie_variance.py`):
+1. **Ensemble.** Exactly the P3 ensemble (`gradvar.fixed_depth`): a random pool operator per layer, a cost layer
+   with scaled H_C for QAOA-type problems, angles uniform. Calibration seeds 1090 and 1091. Problem × pool:
+   TSP-4 and TSP-5 × {city, pos, adj, G_all}; ring6 and ring8 × {x_single, x_plus}; H4 × {fermionic, qubit};
+   TSP-6 × {city, pos}.
+2. **Exact dimension.** dim g of Lie⟨H_C, pool⟩ from the GF(p) closure (tracker), including the exact sector and
+   block dimensions.
+3. **Decomposition.**
+   - The algebra is split along the symmetry sectors: tour reversal R for TSP, global X parity for rings.
+   - Inside each sector, a floating-point HS-orthonormal basis is built by bracket closure. It is used only for
+     projections; its size is cross-checked against the exact dimension.
+   - The centre is the null space of the brackets with the generators.
+   - Simple ideals come from the eigenvalues of the adjoint Casimir Σ_a ad²_{B_a}.
+   - A sector whose exact dimension is d_j² (all of u(d_j)) uses the su(d_j) formulas directly.
+4. **Validation of the predictor.** Random u(4) reproduces the Haar formula exactly (0.5325929 = 0.5325929). An
+   su(2) ⊕ su(3) direct sum is split into ideals of dimension 3 and 8 and reproduces the blockwise Haar sum to
+   1e-15.
+5. **Empirical variance.** Loss and middle-gradient variance at depths 2, 4, …, 256 with S = 400 circuits each
+   (sampling error about ±10 %).
+6. **L\*.** The first depth from which the measured variance stays within 15 % of the prediction for the loss, or
+   20 % for the gradient.
+
+**Results so far** (TSP-4 and TSP-5, all 16 cases; raw output `reports/bench/ragone_check.txt`, tables
+`reports/ragone_check.{json,md}`, figures `reports/ragone/`):
+
+| case | dim g (exact) | predicted Var[loss] | measured at depth 4 / 16 / 64 / 256 | L* loss | L* grad |
+|---|---|---|---|---|---|
+| tsp4 s1090 city | 18 = su(3)⊕su(3)⊕centre | 0.0235 | 0.018 / 0.0254 / 0.0226 / 0.0224 | 8 | 4 |
+| tsp4 s1090 pos | 36 = u(6) | 0.0135 | 0.0093 / 0.0138 / 0.0142 / 0.0137 | 16 | 8 |
+| tsp4 s1090 G_all | 36 | 0.0135 | 0.0046 / 0.0105 / 0.0122 / 0.0142 | 32 | 8 |
+| tsp5 s1090 city | 145 | 0.00804 | 0.0074 / 0.0086 / 0.0077 / 0.0081 | 4 | 2 |
+| tsp5 s1090 pos | 576 = u(24) | 0.00418 | 0.0032 / 0.0041 / 0.0041 / 0.0044 | 8 | 2 |
+| tsp5 s1090 adj | 576 | 0.00418 | 0.0030 / 0.0035 / 0.0043 / 0.0046 | 32 | 8 |
+| tsp5 s1090 G_all | 576 | 0.00418 | 0.0007 / 0.0023 / 0.0040 / 0.0043 | 64 | 32 |
+| tsp5 s1091 city | 145 | 0.00353 | 0.0029 / 0.0036 / 0.0035 / 0.0036 | 8 | 128 (noise) |
+| tsp5 s1091 G_all | 576 | 0.00184 | 0.0003 / 0.0007 / 0.0017 / 0.0017 | 64 | 64 |
+
+All 16 TSP cases reach the deep-circuit prediction within the sampling error. The other seeds and pools are in
+`reports/ragone_check.md`.
+
+**What this says for the thesis (TSP so far):**
+- **dim g is predictive only in the deep regime, and with the purities.**
+  - The deep-circuit variance is exactly P(ρ)P(O)/dim g per ideal. With the uniform start, the TSP state lives
+    only in the R+ sector, so P(ρ) of the R− ideal is 0 and that ideal does not count.
+  - City vs pos at 5 cities: dims 145 vs 576 (ratio 4.0), predicted variance ratio 1.9. The purities, not
+    dim g alone, set the ratio. This matches P3's measured city/pos variance ratio of 1.6–2.6.
+  - "Smaller algebra = larger variance" holds in the deep limit, but not in proportion to 1/dim g.
+- **The depth at which dim g starts to govern the variance (L\*) depends on the pool.** Below L*, the measured
+  variance is smaller than the deep value (shallow circuits are not yet 2-designs on G):
+  - L* is 2–16 for pools whose single layers already spread over the algebra (city, pos);
+  - L* is 32–64 for G_all, which has many operators each acting on a small part.
+- **Comparison with ADAPT.** On these instances (`reports/probe_p3.json`), P3's ADAPT-QAOA and random-ADAPT runs
+  reached the target at step 0–9: ADAPT-QAOA runs ended after 0–14 steps, random-ADAPT after 60. That is at or
+  below L* (4–16 for city and pos at 5 cities). So during an ADAPT run the circuit is mostly not in the regime where dim g fixes the variance, and the
+  "dim g ↔ BP" reading applies to random initialisation of deep circuits, not to the grown circuits
+  themselves. P3's weak within-size correlation (Section 3.1) is consistent with this.
+- **Barren plateaus in n.** With dim g = u((n−1)!) for the pos pool, the deep-circuit variance falls like 1/(n−1)!
+  times the purities. That is a BP by Corollary 1 for deep circuits, regardless of the pool's sector structure
+  (the city pool keeps half the space).
+
+**The remaining cases** (finished 2026-12-08 04:30):
+
+| case | dim g (exact) | structure (from the decomposition) | predicted Var[loss] | measured at depth 16 / 64 / 128 / 256 | L* loss / grad |
+|---|---|---|---|---|---|
+| tsp6 s1090 city | 7199 | su(60) ⊕ su(60) ⊕ centre (R sectors, each all of u(60) by exact dim 3600) | 0.00193 | 0.0021 / 0.0022 / 0.0019 / 0.0018 | 16 / 16 |
+| tsp6 s1090 pos | 14400 | u(120) | 0.000974 | 0.00091 / 0.0011 / 0.00098 / 0.00097 | 16 / 16 |
+| ring6 x_single | 132 | so(12) ⊕ so(12) (X-parity sectors, each simple, Casimir check) | 0.545 | 0.68 / 0.59 / 0.56 / 0.53 | 32 / 8 |
+| ring6 x_plus | 132 | same | 0.545 | 0.61 / 0.57 / 0.49 / 0.50 | 8 / 8 |
+| ring8 x_single | 240 | so(16) ⊕ so(16) | 0.533 | 0.93 / 0.59 / 0.53 / 0.52 | 64 / 32 |
+| ring8 x_plus | 240 | same | 0.533 | 0.64 / 0.54 / 0.58 / 0.53 | 64 / 16 |
+| h4 fermionic | 630 (block 36: so(36)) | Theorem 1 not applicable; sphere formula, N = 36 | 0.0103 | 0.027 / 0.011 / 0.0081 / 0.0098 | 256 (noise) / 64 |
+| h4 qubit | 8064 (block 64: so(64), 2016) | Theorem 1 not applicable; sphere formula, N = 64 | 0.0112 | 0.020 / 0.010 / 0.013 / 0.0115 | 64 / 32 |
+
+**Conclusions over all 26 cases:**
+1. **Where Theorem 1 applies (every QAOA-type ensemble, 22 cases), the deep-circuit variance equals the
+   Lie-algebraic prediction within the sampling error.** This holds for loss and gradient, from 18 to 14 400
+   dimensions. So the dim g reading is meaningful in our TSP and ring experiments, with three qualifications (2–4).
+2. **dim g enters with the purities and only through the ideals the state actually sees.**
+   - With the uniform start, the TSP state lies in the R+ sector, so only one of the two su(60) ideals of the
+     6-city city pool counts. The variance ratio city/pos at 6 cities is 1.98 (5 cities: 1.92), although
+     dim g differs by 2.0 (5 cities: 4.0).
+   - On the ring, the variance stays O(1): 0.545 at n = 6, 0.533 at n = 8. dim so(2n) grows like 2n², but
+     P_g(O) grows with it. This is the "polynomial DLA, no BP from expressiveness" case of Ragone's Corollary 1,
+     seen directly.
+3. **The full-space dim g can be the wrong number.** H4: the qubit pool generates dim 8064 on the full space,
+   12.8× the fermionic pool's 630, but the deep-circuit loss variances are 0.0112 vs 0.0103 (measured 0.0115 vs
+   0.0098). What sets the variance is the reachable block and its algebra: N = 64 vs 36, so(N), in the exact sphere
+   formula. Here Theorem 1 does not even apply, because neither O nor ρ lies in ig. This supports direction B
+   ("the algebra the state sees") over the full dim g.
+4. **dim g governs the variance only beyond a depth L\*.**
+   - L* is 2–16 layers for city and pos pools, 32–64 for G_all, 8–64 on the rings, and 32–256 for H4.
+   - Below L*, the variance can be smaller (TSP, G_all: up to 14× at depth 2) or larger (ring8: 1.7× at depth
+     16; H4: 5–13× at depth 2–4) than the deep value.
+   - The ADAPT runs of P3 reach their targets at step 0–9, mostly below L*. So the dim g ↔ BP statement
+     concerns deep randomly initialised circuits, not the circuits ADAPT grows. This is consistent with P3's weak
+     within-size correlation between dim g and the cost to target (Section 3.1).
+5. **For n-scaling (barren plateaus):**
+   - pos pool: u((n−1)!), so the deep-circuit variance ∝ 1/(n−1)! up to purities, a BP by Corollary 1;
+   - city pool: two su((n−1)!/2) ideals, of which the state sees one; still factorial;
+   - ring P_X: polynomial, no BP from expressiveness, confirmed numerically for n = 6, 8;
+   - molecules: set by the reachable block N, which grows combinatorially with orbitals and electrons.
+
+### 3.3 Probe P4: DLA in the loop (`hpcqc probe p4`; `reports/probe_p4.json`)
+
+**How.** `configs/probe/p4.yaml`, presets tsp4f, tsp5f (city, pos), ring6 (x_single), maxcut6 (multi_qubit) and h4
+(fermionic, qubit); learning seeds; BFGS; inline exact DLA (cap 30 s), 30-min wall limit per run (P23). There are
+104 runs, one instance per problem, so every comparison is anecdotal. They ran 04:03–04:18 with 4 jobs,
+alongside the wall study. Cost = budget units to target, compared with the base method on the same instance
+(ratio < 1 means cheaper).
+
+**Results:**
+
+| variant | effect |
+|---|---|
+| (a) `dla_weight` c ∈ {−0.5, 0.5, 1} | H4 qubit 0.78 / 1.01 / 0.81; ring6 1.0 / 1.0 / 0.80; H4 fermionic 0.99 / 1.0 / **1.55**; TSP, maxcut6 ≈ 1.0 |
+| (b) algebra-aware λ ∈ {−1, 0.1, 1, 10} | H4 qubit fails / **0.69** / 1.28 / 1.18; ring6 fails / 1.0 / 1.0 / 0.80; H4 fermionic fails / 1.0 / 1.0 / **1.43**. λ = −1 fails on H4 (both pools) and ring6 (r = 0.75) |
+| (c) symmetry-filtered pool | maxcut6 **0.70**, same r; ring6, TSP city, H4 fermionic 1.0; tsp4f pos and H4 qubit: the filter keeps no operator (no pos or qubit-pool operator commutes with R or N, S_z), so the run makes 0 steps |
+| (d) saturation stop (reuse / feedback) | reuse ≈ 1.0 (ring6 1.02); feedback ≈ 1.0, except ring6, which fails (r = 0.81 after 218 layers) |
+| (e) algebraic pruning vs plain pruning | identical to plain pruning everywhere (no pruning event changed the algebra) |
+
+**Other observations:**
+- On tsp4f and tsp5f with the city pool, every variant selects exactly the same operators as plain ADAPT-QAOA.
+  With pools of 6 and 10 operators, the DLA terms never change the argmax.
+- tsp5f with the pos pool: every arm stops at step 0. This is the ADAPT-QAOA ε / cost-scale issue of Section 3.1
+  (preset seed 9101).
+- **Classical cost.** On maxcut6, the DLA-scored selections take 42–76 s of wall time against 0.6–0.7 s for the
+  base, about 100× slower. The difference is the Δdim computed per candidate; the in-loop DLA itself is only
+  0.4–0.6 s. Elsewhere the DLA time is < 1 s.
+
+**Reading for the direction decision (D).** There is no consistent gain: the same variant saves 20–30 % on one
+problem and costs 40–55 % more on another. The only clean saving is the symmetry filter on maxcut6, and that comes
+from a smaller pool (fewer candidates to score), not from the algebra. The filter also needs a fallback when it
+empties the pool. Direction D is not supported by this probe as it stands. A test with several seeds per problem
+would be needed before claiming any effect.
+
+### 3.4 Every method on its own: `hpcqc demo` (2026-12-08)
+
+How it was run:
+- `hpcqc demo --all --jobs 6 --device cpu --timeout 600`. Each of the 36 registered methods runs in its own
+  process on a small default problem (table in `hpcqc/demo.py`, `DEMOS`).
+- The machine was shared: 5 stuck P1 workers held 5 of 22 cores, and the GPU was hung (Section 4.1 caveats). So
+  everything ran on the CPU, including the Family 4 adapters (torch `device=cpu`).
+- Methods fixed after the first pass were rerun with `--fresh`; the four Family 4 timeouts were rerun with
+  `--timeout 2400`.
+- Each method writes its JSON, a six-panel figure and `status.json` to `results/demo/<method>/`. The overview is
+  `results/demo/SUMMARY.md` and `overview.png`.
+- Verdicts are computed from the JSON:
+  - **OK**: the problem's target was reached;
+  - **RUNS**: the final energy is below step 0 (the start state), but the target was not reached;
+  - **NO PROGRESS**: the final energy is not below step 0.
+
+Result, after the fixes below (Family 4 CPU reruns: see `results/demo/SUMMARY.md`):
+
+| family | OK | RUNS | NO PROGRESS | notes |
+|---|---|---|---|---|
+| 0 static and controls | qaoa, qaoa_layerwise, hea_vqe, random_adapt (5/5 seeds) | — | — | |
+| 1 grow | all 14 | — | — | adapt_qaoa / dynamic / geo stop at r = 0.984, p_opt = 0.5 on maxcut6 s9000 (the stationary point already noted in Section 3) |
+| 2 grow + prune | pruned_adapt (maxcut8), ha_adapt, algebraic_prune | pect (H4 err 1.5e-2), quantum_dropout (r 0.923), vans (TFIM-4 err 5.1e-2) | — | |
+| 3 feedback | falqon, fqa (tsp5f, city drivers), nova_adapt (H4, chemical accuracy at step 32) | falqon_c (tsp4p, feasible 0.13; placeholder H_p) | — | |
+| 4 search (2000 evaluations, CPU) | rl_qas, tensorrl_qas (H2) | — | crlqas, evqe (return the HF circuit: err = 2.05e-2 = HF error) | gqe, conditional_gqe, dqas, quantumnas: > 600 s on the CPU (Conditional-GQE took 83 s on the GPU in Section 5) |
+
+Bugs found by the demos (each fixed, with a regression test or a check):
+1. **NoVa-ADAPT never moved on molecules.**
+   - Cause: fermionic excitations are not involutory, so the angle fell back to a 5-point scan on [−π/2, π/2].
+     From HF the best angle is small (about 0.1), so θ = 0 won, the energy stayed at E_HF, and the same operator
+     was selected for 40 steps.
+   - Fix: these generators satisfy G³ = G, so E(θ) = a0 + a1 cos θ + b1 sin θ + a2 cos 2θ + b2 sin 2θ. E(0)
+     plus 4 energies at θ = 2πj/5 fix the curve exactly (4 budget units), and its minimum is taken.
+   - Result: H4 reaches chemical accuracy at step 32 (before: never).
+   - Tests: `tests/test_nova_angle.py` (200 random trig-2 curves; H4 end to end).
+   - **Consequence: the "molecules NoVa-ADAPT" row of the Section 4.1 wall table (target "never") came from this
+     bug and is invalid; rerun pending.** MaxCut NoVa runs are not affected: Pauli generators are involutory and
+     use the exact 2-point rule.
+2. **DLA-in-the-loop selection crashed when the DLA ran in its worker process** (adapt_dla_weight,
+   adapt_algebra_aware).
+   - Cause: `delta` deep-copies the closure for a trial candidate. The copy also tried to pickle the closure's
+     progress hook, a `multiprocessing.Value`, which Python forbids outside inheritance. The worker answered
+     `{"error": …}`, and the selection code took that dict as a number.
+   - Fix: trial copies are made without the hook (`tracker._trial_copy`), which also stops a trial from moving
+     the logged lower bound. A non-numeric answer now counts as "unknown".
+   - Probe P4 is not affected: it ran the DLA in-process (`worker: false`).
+3. **VAns could not entangle.**
+   - Cause: the two-qubit block was CNOT·RZ_c·RX_t·CNOT. Both rotations commute with that CNOT, so the block was
+     a product of local rotations. All angles also started at 0, and |0000⟩ is a stationary point of the TFIM, so
+     BFGS stopped at iteration 0 and every insertion was rejected (NO PROGRESS, err 0.43).
+   - Fix: ported qvans `utilities/idinserter.py` (commit 6ee1139). The two-qubit block is now CNOT, RZ RX RZ on
+     the control, RX RZ RX on the target, CNOT; new angles are ±ε with ε = 0.1 and random signs.
+   - Result: blocks are accepted and the error goes from 0.43 to 0.051 (the best product state gives 0.06). VAns
+     still stalls after about 4 accepted blocks.
+   - Still TODO(verify): the simplifier against qvans `simplifier.py`, and the 1 + floor(Exp(rate)) blocks per
+     step.
+4. **AHWO-QAOA started from the uniform state over all 9 qubits** on `tsp4p` (P(feasible) = 0.012). The
+   Hamming-weight-preserving pool kept it at exactly 0.012, so it never reached the target.
+   - Fix: problems whose start state lies in the feasible subspace get the tag `feasible_start`. These are the
+     one-hot ring-XY encoding, with the same penalty Hamiltonian and a start in the uniform superposition of
+     valid tours. AHWO requires the tag.
+   - Result: on `tsp4xy` feasibility is 1.000 at every step and the optimal tour is reached at step 2.
+5. **Run start-up took 10–35 s** because the logger imported PennyLane only to record its version. It now reads
+   package metadata: an ADAPT-QAOA demo takes 8 s instead of 2 min. (The first import of Matplotlib or PennyLane
+   from `/mnt/c` can also take about 17 s with a cold file cache; the second import takes 0.5 s.)
+
+Reproduce: `hpcqc demo --all --jobs 6 --device cpu` (or `hpcqc demo <method>`), then `hpcqc demo --plot-only`.
+
+### 3.5 Estimates before running, the standard dashboard, CNOT counts (2026-12-08 midday)
+
+What was built and how it was checked:
+- **`hpcqc estimate`.** Laptop and A100 time, memory, and the DLA overhead, per method, problem type and size.
+  - Basis, in order of preference:
+    1. measured wall-study runs at that size: the cumulative time after every round, read at the run's round limit
+       (`reports/walls_measured.json`, snapshot of `results/walls/*.jsonl`);
+    2. interpolation between measured sizes;
+    3. the fitted wall-study model above the largest finished size;
+    4. P1 anchors for one-hot TSP.
+  - DLA overhead: added seconds per run from the P1 pairs with and without the DLA, per method where measured and per
+    class (fixed generator set or growing ADAPT set) otherwise. It is clipped to rounds × cap + 60 s, the most the
+    default worker mode can add.
+  - A100: RTX ÷ 6 on GPU-sized runs, an assumption. The DLA part gets no A100 speed-up, because it is CPU work.
+  - Tables: `reports/estimates.md` and `reports/estimates_dla.md`.
+  - `demo`, `learn` and `run` refuse a run estimated above `--max-time` (30 min for demo/learn, 1 h per run for run)
+    or above the laptop memory, unless `--force`.
+  - Tests: `tests/test_estimate.py`. Every demo method has an estimate; times grow with size; the DLA is CPU-only on
+    the A100; the guard stops one-hot TSP-6 FALQON (≫ 64 days).
+- **First version rejected.** Fits extrapolated downwards and P1 DLA factors applied as multipliers gave times that
+  fall with size (layerwise QAOA on MaxCut: 27 s at 8 qubits, 17 s at 12) and DLA ranges up to ×130 (random ADAPT on
+  maxcut6: 34 min predicted, about 11 s measured in P1). Hence measured-first and additive DLA cost (P32).
+- **`hpcqc figures`.** The thesis metric suite, following presentation v2, slide 11 (convergence, convergence cost,
+  energy, circuit cost, feasibility, gradient variance, dim(DLA)) and slide 13 (saturation-vs-convergence timing).
+  - It draws from flattened rows, so any number of result directories or CSVs combine into one dashboard per problem.
+  - Each group is drawn as the median with the 25–75 % band over seeds or instances.
+  - `steps.csv` and `runs.csv` are written next to each figure.
+  - The demo figures are now the same dashboard.
+- **CNOT count per step** (`diagnostics/circuit_cost.py`, column `cnots`). Every generator is decomposed into Pauli
+  strings and each string is charged 2(w − 1) CNOTs (naive gadget, uncompiled upper bound).
+  - Diagonals are decomposed by Walsh–Hadamard transform; antisymmetric and sparse generators band by band.
+  - Checked: X0X1 → 2; MaxCut-6 H_C → 18 (9 edges); H2 single excitation → 8; double → 48.
+  - Feasible-subspace TSP has no qubit circuit, so the count is None.
+
+First observations from the dashboards (small demos; to be measured properly in E2):
+- **dim g saturates before convergence.** random_adapt on maxcut6, 3 seeds: dim g stops growing at steps 12, 13
+  and 9 (exact: 2046, and 4095 = dim su(64), the full algebra, twice); the target is reached at steps 23, 19 and 21
+  (`results/demo/random_adapt/random_adapt.png`, panel j). On H4, tetris_adapt and qubit_adapt reach the target
+  before their algebra stops growing (steps 8 / 11 and 14 / 23); NoVa-ADAPT after it (32 / 38)
+  (`results/demo/compare_h4/dashboard.png`).
+- **NoVa-ADAPT's metric rank stays at 10–12 while its parameters grow to 40** (H4). Most of its angles are
+  redundant directions, consistent with never re-optimising old angles. ADAPT-VQE's rank stays equal to its
+  parameter count to step 18.
+
+Caveats:
+- All of today's demo timings are inflated: the GPU has been hung since about 07:05, and 5 stuck P1 workers are
+  still running (a CLI call now spends 25–60 s outside the run; random_adapt maxcut6 took 10–27 s instead of the 2 s
+  measured in P1). The estimator is calibrated on the clean wall study, not on today's runs.
+- The four Family 4 demos that ran into the 40 min timeout (gqe, conditional_gqe, dqas, quantumnas) used a few
+  percent of one CPU; their adapters were probably blocked on the hung GPU. This says nothing about CPU speed.
+  - The demo timeout used to leave the adapter grandchildren running as orphans (4 found and stopped). Each method
+    now runs in its own process group, and the whole group is stopped on timeout.
+
+Reproduce: `hpcqc estimate --refresh --table` and `hpcqc estimate --table --dla`; `hpcqc demo random_adapt --seeds 0,1,2`;
+`hpcqc figures results/demo/adapt_vqe results/demo/qubit_adapt results/demo/nova_adapt results/demo/tetris_adapt
+--out results/demo/compare_h4`.
+
+### 3.6 Paper check of the methods without official code (2026-12-08 afternoon)
+
+Status: all verdicts below were fixed the same evening; Section 3.7 has the fixes, the reruns and what the reruns found.
+
+Method: each reimplemented method compared line by line with its paper. Before this check the code followed the
+plan's one-line descriptions (taken from the review chapter) and web-search snippets; **no paper had been read in
+full** (the first honest answer to "did you read the papers?" was no). Sources: the PDFs in `Thesis/Papers/`
+(01–14) plus four papers not in that folder, fetched from arXiv: Dynamic-ADAPT-QAOA (2309.00047), AHWO
+(2601.01516), FQA (2303.02917), QEB-ADAPT (2011.10540), FALQON-C (2406.08169; the local paper 14 is the follow-up
+FALQON-IC). Text extracted with pypdf.
+
+Verdicts: **match** = same rule; **minor** = same algorithm, a setting or stop rule differs; **differs** = the
+selection, pruning or update rule is not the paper's; **bug** = the code does not do what its own docstring says.
+
+| method | verdict | what the paper does (section) | what our code does |
+|---|---|---|---|
+| adapt_vqe | minor | stop when the *norm* of the pool gradient < ε (Grimsley Sec. "Algorithm", step 6); pool = **generalized** spin-complemented singles/doubles (all p,q,r,s, not only occupied→virtual), one parameter per spin-complement pair | stop on max\|g\| (spec 7); pool = occupied→virtual excitations, one parameter each (spec 6.5, pilot values depend on it) |
+| adapt_qaoa | minor | pool keeps only strings that commute with F = ⊗X (even number of Y/Z): {X_i, ΣX} ∪ {XX, YY, ZZ, YZ, ZY}; stop on gradient norm; Nelder–Mead | spec pool of size 2n+2+9n(n−1)/2 includes the F-odd strings (their gradient is exactly 0, so the choice is the same but the selection budget is ≈ 2× too large); max\|g\|; BFGS |
+| qubit_adapt | match | JW strings of the excitations, Z chains removed, odd #Y (Tang Sec. II) | same |
+| qubit_minimal pool | missing | {V_j}_n = {Z_n{V}_{n−1}, iY_n, iY_{n−1}}, {V}_2 = {iZ_2Y_1, iY_2}; or {G_j}: iZ_{k+1}Y_k and iY_k (k ≠ 1) (App. B, C) | listed in the pool table but not built |
+| qeb_adapt | minor | pool = **all** unique single and double qubit excitations, C(N,2)+3C(N,4) = 238 for H4; optional spin-complement partner with its own parameter; stop when the best ΔE < ε (n = 1 case) | occupied→virtual, spin-conserving QEs only (26 for H4); no spin complement; stop on max\|g\| |
+| ceo_adapt | **bug** | OVP-CEO = QE₁ ± QE₂ for every 4-orbital set (opposite spin: 2 QEs → 2 CEOs; same spin: 3 QEs → 6) over *all* orbitals, plus all single QEs; the default CEO-ADAPT-VQE* takes the MVP-CEO whenever > 1 QE has a nonzero gradient (Sec. II B 4) | built from the occupied→virtual QEB doubles only: each 4-orbital set has one such QE, so **no CEO is ever formed and singles are dropped**. H4: `ceo_ovp` = the 18 QEB doubles, 0 CEOs, 0 singles; LiH-12q: 76 QEB doubles. ceo_adapt has been "QEB-doubles ADAPT" |
+| tetris_adapt | match | add operators by descending \|g\| with disjoint support until none with nonzero gradient is left (Sec. II C, step 4′); qubit and QE pools; stop on gradient norm 1e-7 | same rule; default molecular pool is fermionic (support includes the JW Z chain) |
+| geo_adapt | differs | score \|(F⁻¹g)_j\|, F_ij = Cov(O_i,O_j) (match); stop when ‖g̃‖_F = √(gᵀF⁻¹g) < ε; **skip the append if the same operator wins twice in a row**; inner optimiser = QNGD with fixed κ steps (Alg. 1) | regularised (F + 10⁻³I)⁻¹; stop on max\|ν\|; always appends; BFGS. `geo_adapt_diag` is our own variant |
+| dynamic_adapt_qaoa | **differs** | pick A_p = argmax\|G_p(0;A)\| at ψ (no cost layer). If A_p is a Pauli string, split H = H₋ + H₊ (H₊ anticommutes with A_p), measure B = ⟨iA H₊⟩, C = ⟨A H₊²⟩, D = ⟨iA H₊³⟩; **drop the cost layer iff \|C\| ≤ δ₁ and B·D > δ₂** (γ* = 0 is a local minimum). Otherwise re-score at γ = ±γ̃ (γ̃ = 0.1) and take argmax of max(\|G(+γ̃)\|, \|G(−γ̃)\|) (Alg. 1, Eq. 16–18); stop on \|E_{p−1} − E_p\| < ε, they use P = 12 | compares the best gradient with a cost layer at γ₀ = 0.01 against the best without and takes the larger. Not the paper's criterion |
+| ahwo_qaoa | **differs** | fixed-p QAOA whose mixer is a **growing sum** H_m ← H_m + M_j (plus ΣX on unconstrained qubits); M_j chosen by the resulting energy (Fig. 2: argmin ⟨ψ′\|M_i† H_c M_i\|ψ′⟩), not by a gradient; pool = sparse O(n) chain of Hamming Weight Operators from a prefix search (App. A); tested on portfolio and jet clustering (one linear constraint), **not on TSP** | ADAPT-QAOA layers (one new layer per step, gradient selection) with all 4-qubit rectangle exchanges (real part = Eq. 9 for the row/column constraints) **plus imaginary parts the paper does not have**. Our TSP version is an adaptation, not a reproduction |
+| pect | differs | pruned parameters go to 0 (gate removed) — matches, so the old TODO is answered; prune **every** \|θ\| below a threshold H, with H halved if K > 1.1 N_p and doubled if K < 0.9 N_p (Alg. 1); regrow K slots per layer in proportion to the survivors (Eq. 1); start angles uniform in [0, 4π] (H⁽⁰⁾ = 0.01) | prune a fixed k_p smallest, regrow uniformly at random, start at 0 |
+| quantum_dropout | minor | drop R = 50 % of the clauses, chosen from an "available subset" (clauses not violated by the low-lying local minima found by SA); same mask in all layers or different per layer | p_drop = 0.3 from all clauses; same/different masks match |
+| vans | differs | per iteration: insert → rules 1–5 → optimise → rule 6 (remove gates whose removal raises the cost by less than a threshold) → Metropolis accept with exp(−β ΔC/C₀); rule 5 compiles ≥ 3 rotations into Rz Rx Rz; two-qubit gates placed preferably on weakly connected pairs (Sec. II, Alg. 1) | rules 1–4 match; rule 5 missing; rule 6 replaced by "tiny angle"; order optimise → simplify → optimise; greedy accept (only if E drops); uniform placement |
+| pruned_adapt | differs | decision factor f_i = e^{−α i/N}/θ_i² over **all** operators (α ≈ 10); the max-f operator is removed if \|θ_j\| < τ = 0.1·mean(\|θ\| of the last N_L = 4); no re-optimisation, **no undo** (Eq. 2–5, Alg. 1) | τ matches; candidate = smallest \|θ\| among operators older than the last 4 (no position factor); undo if E rises > 1e-6 |
+| ha_adapt | **differs** (placeholder) | per candidate a 1-D VQE against its sub-Hamiltonian H_i (terms sharing an orbital index) → θ*_i; **score \|h_i sin 2θ*_i\|** (h_i = the matching one-/two-electron integral); append with θ*_i as warm start; stop when ‖θ*‖ < 10⁻⁴; prune **all** operators with \|θ\| < tol that lie before the last operator with \|θ\| > tol, re-optimise, halve tol if E rose > 10⁻⁷ Ha (tol₀ = 5·10⁻⁴) (Sec. 3, Steps 1–7) | gradient selection; remove the one operator with the smallest E(θ_l→0) − E if below 0.1·max\|g\| |
+| falqon | match | β₁ = 0, β_{k+1} = −⟨i[H_d,H_p]⟩, layer U_d(β)U_p (Magann Fig. 1) | same |
+| fqa | **differs** | one driver: H_d = T (hopping, Hubbard) or H_d = H₁ (one-body part, molecules); start in the driver's ground state in the right sector; Δt ≤ 1/(4‖H_p‖‖H_d‖²); the multi-parameter form (App. B) splits T into 4 commuting groups with one β each | one β per pool operator (city swaps, fermionic excitations, exchange, X_i); start = HF / problem default. This is our own multi-driver generalisation |
+| falqon_c | **differs** | circuit cost layer uses the **cost only**, e^{−iH_cΔt}; the feedback uses the Lyapunov operator L = H_c + Σ_j γ_j H_p^{(j)}: ζ_{k+1} = −K f(Δt⟨i[H_m, L]⟩), ζ₁ = ζ_init (Rahman 2024 Sec. 3, Eq. 13, 15) | plain FALQON on H_c + λ·penalty (penalty in the circuit as well as in the signal) |
+| nova_adapt | differs | η_n = −γ ∂E/∂θ with a constant γ (runs: γ = 1 and 0.75), or the Newton step γ* = −(∂²E/∂η²)⁻¹, or the safe γ = 1/(4‖H‖‖A‖²) (Eq. 5–10) | default `exact_1d` (exact line minimum, not in the paper); `gradient_step` with η = 1 is the paper's constant-γ rule |
+
+Not checked line by line: Family 4 (official codes run unchanged through adapters; only their settings are ours,
+Section 5) and quantum dropout's tutorial port (checked against the paper only).
+
+Consequences for results already in this file:
+- Every number for **ceo_adapt**, **ha_adapt**, **dynamic_adapt_qaoa**, **fqa**, **falqon_c** and **ahwo_qaoa** so far
+  describes our variant, not the paper's method (Sections 3.4, 3.5, 4.1 wall study, P1/P3/P4 where they appear).
+- nova_adapt numbers are for the exact line search (stronger than the paper's rule).
+- The adapt_vqe / qubit_adapt / tetris_adapt numbers stand (pool scope is a spec decision, see below).
+
+Reproduce: the paper text is extracted with `python3 -c "import pypdf…"` into a scratch folder; the CEO count with
+`from hpcqc.problems.molecules import ceo_pools; len(ceo_pools(8, 4))` (18, all named `q…`, none `ceo…`).
+
+### 3.7 Fixing the methods to their papers, and what the reruns found (2026-12-08 evening)
+
+Method: every method with a **bug**/**differs**/**minor** verdict in Section 3.6 was rewritten from the paper text
+(sections and equations in each docstring). The previous rule stays available under its own name, so earlier
+numbers can be reproduced. Then the demos of all 24 changed methods were rerun with the DLA on
+(`hpcqc demo <list> --isolated --jobs 4 --fresh`), plus the fast and slow test suites.
+
+**Name mapping (which name gives which rule):**
+
+| name now | rule | earlier numbers in this file under the same name |
+|---|---|---|
+| `ceo_adapt` / `ceo_adapt_ovp` | CEO-ADAPT-VQE* (MVP when > 1 QE gradient ≠ 0) / OVP-CEOs only | were QEB-doubles ADAPT (bug) |
+| `qeb_adapt` | pool `qeb_all` (238 QEs for H4) | pool of 26 occupied→virtual QEs |
+| `geo_adapt` / `geo_adapt_bfgs` / `geo_adapt_spec` / `geo_adapt_diag` | paper (pinv, √(gᵀF⁻¹g) stop, skip repeat, QNGD) / same with BFGS / spec 7 (ridge 1e-3, max\|ν\| stop, BFGS) / spec 7 diagonal | `geo_adapt` = today's `geo_adapt_spec` |
+| `pruned_adapt` / `pruned_adapt_spec` | paper / spec 7 rule | `pruned_adapt` = today's `pruned_adapt_spec` |
+| `ha_adapt` / `ha_adapt_placeholder` | paper / earlier placeholder | `ha_adapt` = placeholder |
+| `fqa` / `fqa_multi` / `fqa_pool` | paper single driver / App. B commuting groups / one β per pool operator | `fqa` = today's `fqa_pool` |
+| `ahwo_qaoa` / `ahwo_adapt_qaoa` | paper (growing mixer sum) / ADAPT-QAOA with the Hamming-weight pool | `ahwo_qaoa` = today's `ahwo_adapt_qaoa` |
+| `nova_adapt` / `nova_adapt_newton` / `nova_adapt_linesearch` | γ = 1 / Newton γ* / exact 1-D minimum | `nova_adapt` = line search |
+| `falqon_c`, `dynamic_adapt_qaoa`, `pect`, `vans`, `quantum_dropout` | paper (no old variant kept) | earlier numbers describe the old rules |
+
+The probe configs P1 and P4 now name `pruned_adapt_spec` and `geo_adapt_spec`: they are spec experiments, and their
+JSONs (run under the old names) are the same rules. The wall study (Section 4.1, `scripts/bench/walls.py`) ran the
+old rules for every method in the table above. Its walls for those methods have to be re-measured before they are
+used for the paper methods.
+
+**Demo results after the fixes** (default demo problem, seed 0):
+
+| method | problem | result | before the fix |
+|---|---|---|---|
+| ceo_adapt | h4 | chemical accuracy at step 8, FCI (error 7e-10) | — (bug) |
+| ceo_adapt_ovp / qeb_adapt / adapt_vqe | h4 | step 10 / 10 / 10 | |
+| nova_adapt (γ = 1) / newton / linesearch | h4 | chemical accuracy at step 43 / 33 / 32 | line search 32 |
+| dynamic_adapt_qaoa | maxcut6 | r 0.984 in 4 steps, **0 cost layers**, 4 parameters (adapt_qaoa: 8) | 8 parameters |
+| geo_adapt (paper) | h4 / maxcut6 | step 15 (QNGD, later jumps) / **r 1.000, p_opt 0.99 at step 4** | maxcut6 r 0.984 |
+| geo_adapt_bfgs | h4 / maxcut6 | step 10, FCI / r 0.928, stops "stalled" | |
+| geo_adapt_spec | maxcut6 | r 0.970, runs to p_max = 40 (see item 2) | |
+| pruned_adapt (paper) | h4 | chemical accuracy at step 10, stops on a cycle (error 1.44 mHa) | |
+| ha_adapt (paper) | h4 | chemical accuracy at step 11, error 7e-11 | placeholder: step 10 |
+| fqa (paper) | h4d, 2000 layers, Δt = 0.01 | error 0.331 Ha, monotone (slow) | |
+| fqa_multi | hubbard2x2d, 1000 layers | error 1.1e-2 | |
+| fqa_pool | tsp5f | p_opt 0.85, feasible 1 | |
+| falqon_c (paper) | tsp4p, 200 layers | monotone, r 0.982, feasible 0.071, p_opt 0 | feasible 0.13 (H_c + λ·penalty in the circuit) |
+| ahwo_qaoa (paper) | tsp4xy | feasible 1.000, p_opt 1.000 at step 2 | |
+| pect (paper) | h4 | error 7.7e-3, stops on oscillation | 1.5e-2 |
+| vans (paper / qvans) | tfim4 | error 1.3e-4 at step 4 | 5.1e-2 |
+| quantum_dropout (paper) | maxcut6, p = 4 | r 0.857, p_opt 0.19 | r 0.923 (Bernoulli 0.3 over all clauses) |
+
+**New findings from the fixes and the reruns:**
+
+1. **Natural-gradient selection picks operators with zero gradient (Geo-ADAPT, MaxCut).** On maxcut6, both the
+   spec rule ((F + 10⁻³I)⁻¹g) and the paper rule (pinv F · g) select Z_iZ_j operators whose gradient is exactly 0
+   (|g| ≈ 1e-16) but whose |ν_j| is the largest in the pool (0.83–2.9). The off-diagonal metric entries carry the
+   gradients of the other operators into ν_j. Appending one such operator cannot lower the energy to first order,
+   because only the combined natural direction does. Consequences:
+   - `geo_adapt_spec` appends Z1Z4 36 times with no energy change and never stops (max|ν| stays ≈ 0.9);
+   - `geo_adapt_bfgs` deadlocks (item 2);
+   - the paper rule with QNGD reached r = 1.000 in 4 steps before any such pick on this instance, which is luck of
+     the path, not a property.
+   This bears on H5 (geometric vs gradient selection) and must be visible in E2: log |g_j*| of the chosen operator
+   together with |ν_j*|.
+   Reproduce: `hpcqc demo geo_adapt_spec -vv`; `hpcqc demo geo_adapt_bfgs --problem maxcut6 -vv`, `geo:` lines
+   (top: name, |ν|, |g|).
+2. **The paper's skip-repeat rule needs a moving inner loop.** Sohail Alg. 1 skips the append when the same operator
+   wins twice and optimises instead. With a converged BFGS that optimisation changes nothing, so the same operator
+   wins forever. On maxcut6, `geo_adapt_bfgs` ran 33 identical "reoptimize" steps to p_max. Fix: stop with
+   "stalled" when a re-optimisation left E unchanged (1e-10). The paper's 5-step QNGD inner loop does move the state.
+3. **Pruned-ADAPT cycles without the paper's stop criteria.** The decision factor with no undo removed the newest
+   operator and re-added it forever on H4, including a 2-cycle. Paper criteria 1 (newest |θ| ≈ 0) and 3 (the same
+   operator removed and re-added), with 3 generalised to any repeated layer sequence, end it: H4 stops at chemical
+   accuracy. Reproduce: `hpcqc demo pruned_adapt -vv`.
+4. **Quantum dropout's compatible clause set is empty when too many excited states are used.** With the 10 lowest
+   excited states, every clause of maxcut6 is violated by at least one of them, so nothing can be dropped. The
+   default is 4 (two Z₂ pairs). The paper takes the states from a few SA runs, so its set size is not fixed.
+   Reproduce: `DropoutPolicy._candidates` with `n_ex` = 4 / 10 on maxcut6/8/10.
+5. **Geo-ADAPT QNGD diverges with a tiny pseudo-inverse cutoff.** With rcond 1e-10 the H4 energy rose to an
+   error of 0.23 Ha after reaching chemical accuracy. rcond = 1e-6 removes the divergence; occasional jumps remain,
+   in line with the paper's step-size sensitivity.
+6. **Tang's minimal pool is "complete" in the transitive sense, not so(2ⁿ).** {Z_{k+1}Y_k, Y_k} (2n − 2
+   operators) does not generate so(2ⁿ). Its completeness criterion is that the group acts transitively on the
+   real unit sphere, i.e. the tangent space at a real state has rank 2ⁿ − 1. Test: `tests/test_vans_rules.py` (n
+   = 2, 3, 4).
+7. **Dynamic-ADAPT-QAOA drops every cost layer on maxcut6.** The B/C/D test found γ* = 0 a local minimum at every
+   step. The result is the same energy as ADAPT-QAOA with half the parameters (4 vs 8) and less budget (1640 vs
+   2062 units).
+8. **NoVa-ADAPT with the paper's γ = 1 needs more steps** on H4 (43) than the Newton step (33) or our exact line
+   search (32). Earlier NoVa numbers in this file are for the line search.
+9. **Real-coefficient generators in the exact DLA** (found by the reruns: AHWO's single cost terms c_k Z_k, and
+   FQA's molecular H and driver H₁, were rejected as "not a small rational"). These were the first methods to put
+   such operators in the circuit; earlier smoke tests ran with `--no-dla`.
+   - Single Pauli terms are marked generic (the coefficient only rescales the generator).
+   - The molecular H and H₁ use **value-keyed generic weights** (`PauliSum(by_value=True)`): the GF(p) weight is a
+     function of |c| (rounded to 1e-10) and the draw, sign kept. Terms with equal coefficients (spin symmetry) keep
+     equal weights in every generator. The linear relation H = H₁ + H₂ is not kept (a string's coefficient in H
+     sums its one- and two-body parts), the usual limit of generic weights.
+   - Check: H₂ with {H, H₁}: dim 5 (full), u(2) = 4 on the 2-state block, the same for draws 0, 1 and both.
+10. **FALQON-C keeps a lower feasible probability than the penalty-in-the-circuit version** on tsp4p (0.071 vs
+    0.13 after 200 layers). The Lyapunov feedback lowers E monotonically, but the cost-only circuit does not push
+    the state into the feasible space within 200 layers at K = 1.
+
+Reproduce all demos: `hpcqc demo ceo_adapt,ceo_adapt_ovp,qeb_adapt,falqon_c,nova_adapt,nova_adapt_newton,
+nova_adapt_linesearch,dynamic_adapt_qaoa,pruned_adapt,pruned_adapt_spec,ha_adapt,ha_adapt_placeholder,fqa_multi,
+fqa_pool,ahwo_qaoa,ahwo_adapt_qaoa,pect,vans,geo_adapt,geo_adapt_bfgs,geo_adapt_diag,geo_adapt_spec,quantum_dropout
+--isolated --jobs 4 --fresh` and `hpcqc demo fqa --force` (≈ 35 s; the estimate says 34 min, too high).
+Tests: `pytest -q -m "not slow"` 54 passed, 1 skipped; `pytest -q -m slow` 9 passed, and `test_N10_adapters[evqe]` failed: QUEASARS raises "terminated without having evaluated any population" at 500 evaluations, because population 10 × SPSA(33) exceeds the budget before the first generation is scored. Not caused by these fixes; the test now gives EVQE the demo budget of 2000 and passes. The `hpcqc demo` estimate for `fqa` on h4d (34 min, from the old pool-driver wall runs) is about 60× too high for the single-driver paper rule (32 s).
+
+## 4. Simulation on the GPU
+
+- **Statevector engine:** the same code runs on numpy or CuPy arrays.
+  - Pauli sums use one fused CUDA kernel that recomputes indices and signs on the fly, so no per-term arrays
+    are stored.
+  - Adjoint energy + gradient, 40 Pauli rotations + weighted ZZ cost, GPU speed relative to the CPU:
+
+    | qubits | 12 | 14 | 15 | 16 | 17 | 18 | 20 | 22 |
+    |---|---|---|---|---|---|---|---|---|
+    | GPU/CPU | 0.2× | 0.7× | 2.1× | 5.4× | 11× | 16× | 21× | 23× |
+
+  - `auto` uses the GPU from 15 qubits.
+  - The learning problems (4–12 qubits) are faster on the CPU. The GPU matters for penalty TSP at 16–25 qubits
+    and for larger MaxCut.
+- **Pitfall: BLAS threading.** Multithreaded `zdotc` (`np.vdot`) on vectors of 2^14 elements and more was up to
+  **50× slower** when other runs shared the machine: 0.27 s instead of 0.0105 s per gradient at 14 qubits. Every
+  hpcqc process now sets BLAS to one thread when it imports the package (`HPCQC_THREADS`).
+- **Memory:** caching per-term index and sign arrays costs O(K·2^n). A molecular Hamiltonian with hundreds of
+  terms at 20 qubits would need more than 10 GB, so the arrays are cached only while K·2^n ≤ 2^23.
+- **Exact DLA:** stays on the CPU. Integer-exact GF(p) arithmetic needs FP64 or integer GEMMs, and the laptop GPU
+  has weak FP64.
+
+### 4.1 Wall study: where the laptop stops and an A100 is needed (`reports/walls.md`, `reports/walls/*.png`)
+
+**Question (author, 2026-12-08):** run the methods on growing problems, find where they stop being feasible on the
+laptop GPU, and infer the time for more qubits or rounds.
+
+**Method.**
+- `scripts/bench/walls.py`: four lanes run in parallel from 02:47 to the deadline at 06:50 (4 h budget).
+  - MaxCut: weighted 3-regular graphs, n = 6, 8, …, 30, seed 1090 (calibration), 11 methods, pool `multi_qubit`.
+  - Molecules (STO-3G): H2 4, H4 8, LiH(2e,5o) 10, H6 12, BeH2 14, H8 16 qubits; 11 methods.
+  - TSP in the feasible subspace: 4–10 cities, d = (n−1)!, seed 1090; 5 methods.
+  - Family 4: MaxCut 6–30 qubits, 6 official-code adapters, 2000 circuit evaluations each.
+- Each method climbs its ladder until a run fails. Breadth first: every method's next size before anyone's
+  size after that.
+- Caps: 15 min per CPU run, 10 min per GPU run, then 2 min grace before a kill.
+- ADAPT-type runs use p_max 200. FALQON/FQA use 2000 layers and stop at the target.
+- Targets: MaxCut r ≥ 0.95; TSP p(best tour) ≥ 0.5; molecules |E − E_FCI| < 1.6 mHa.
+- Device `auto`: GPU from 15 qubits; TSP from d ≥ 2^15 (9 cities).
+- One GPU run at a time, through a fair lock (P13, P25). CPU runs shared the 22 cores with up to 8 other runs and
+  the P2 probe, so **CPU times include contention**.
+- Per run: one JSON, a partial JSON after every step, wall time per step, and peak RSS / GPU memory. Records in
+  `results/walls/<lane>.jsonl`.
+- Runs whose cap was shortened by the deadline are "cut by deadline", not walls. Two such runs: TETRIS MaxCut-18,
+  cap 10 s.
+- **Models** (`scripts/bench/walls_report.py`, decision P26):
+  1. Size growth = time of the first K rounds against size, on one device.
+     - log-linear if it grows at least as fast as d;
+     - otherwise T = α + β·d (per-round overhead + amplitude work), which tends to the d growth;
+     - if no growth was measured at all: "~" = T·d/d_last.
+  2. Times the predicted rounds: linear in size over the finished runs; at least the rounds of an unfinished
+     capped run; at most the round cap. The round model t_k ~ k^b is fitted per run.
+  3. Anchored at the largest finished run. A run that hit its cap is a lower bound ("≥"), grown with the model.
+  4. A100 = laptop time / 6 (memory-bandwidth ratio 1.6–2.0 TB/s vs 256 GB/s). **Assumed, not measured.**
+     Memory: m = m0 + c·d fitted on GPU runs, giving the largest q for 8 GB and 80 GB.
+
+**Results (laptop; full tables in `reports/walls.md`).**
+
+| lane / method | largest size finished (time) | target met at largest size | wall (first size not finished) | predicted size at 30 min / 24 h |
+|---|---|---|---|---|
+| MaxCut ADAPT-QAOA, dynamic, pruned | 18 q (41 s – 2 min) | 18 q, round 14, 9–10 s | none up to 18 (deadline) | ~22–23 / ~26–29 |
+| MaxCut TETRIS | 16 q (3 min) | 18 q, round 5, 7 s | none (18 cut by deadline) | ~19 / ~25 |
+| MaxCut Geo-ADAPT (full metric) | 12 q (9.5 min) | 12 q, round 131, 2 min | 14 q: 140 rounds in 15 min, est. 22 min | 14 / 17.5 |
+| MaxCut Geo-ADAPT (diag) | 14 q (5 min) | 16 q, round 49, 95 s | 16 q: 93 rounds in 10 min | 17.7 / 22.7 |
+| MaxCut random ADAPT | 12 q (35 s) | 12 q, 6 s | 14 q: 64 rounds in 15 min, est. ≥ 8.7 h | 14 / 15.6 |
+| MaxCut FALQON (2000 layers) | 18 q (2 min) | 12 q only | none | ~22 / ~27 |
+| molecules ADAPT-VQE, qubit-, CEO-ADAPT | 14 q BeH2 (11 s – 15 min) | 14 q, round 10, 10–30 s | 16 q H8: 118–145 rounds in 10 min, target not met | 16–18 / 21–24 |
+| molecules QEB, TETRIS, HA, pruned (fermionic) | 10 q LiH (2 s) | 12 q H6, rounds 63–116, 2–5 min | 12 q H6: 108–176 rounds in 15 min (target met, stop rule not) | ~13 / ~17.5 |
+| molecules FQA | 16 q H8 (9 min) | 16 q, round 208, 9 min | none | ~18 / ~23 |
+| molecules NoVa-ADAPT — **invalid, angle-rule bug (Section 3.4 item 1); rerun pending** | 14 q (6 min) | never | 16 q | 17 / 23 |
+| TSP ADAPT-QAOA city / pos, Geo-ADAPT city | 6 cities (12–46 s) | 7 cities, round 55–62, 38 s – 2 min | 7 cities: 140–148 rounds in 15 min | 7.6 / 8.6–9.6 |
+| TSP QAOA layerwise | 8 cities (13 min) | 8 cities, round 35 | 9 cities: 10 rounds in 11 min, est. 11.5 h | 9.0 / 9.6 |
+| TSP FALQON | 9 cities (7 min, 2000 layers) | 7 cities, layer 1601 | 10 cities: 1080 layers in 10 min | 10.6 / 11.6 |
+| Family 4: EVQE, GQE, QuantumNAS | 12–14 q (2–5 min) | QuantumNAS 10 q; others never | none up to 14 (deadline) | 18–19 / 24 |
+| Family 4: RL-QAS | 12 q (76 s) | never | 14 q killed at 12 min | 15.5 / 21 |
+| Family 4: DQAS | 6 q (11 min) | 6 q | 8 q killed at 12 min | — |
+| Family 4: Conditional-GQE | 10 q (4 min) | 10 q | 12 q: model limit (error) | — |
+
+**Findings.**
+1. **Most walls come from the stop rule, not from the size.**
+   - The ADAPT stop rule (max|g| < ε or 200 rounds) keeps running long after the target is met.
+   - TSP-7 ADAPT-QAOA met the target at 38–47 s (round 55–57) and then ran to the 15-min cap.
+   - H6 (fermionic pools) met chemical accuracy at 2–5 min and ran to the cap.
+   - Measured to the target, every Family 1–3 method is far from its wall at the sizes tested, except:
+     - H8 (no ADAPT variant met the target in 10 min on the GPU);
+     - Geo-ADAPT with the full metric;
+     - TSP QAOA layerwise.
+   - For E1, a stop-at-target or a budget stop decides the compute more than the hardware does.
+2. **Difficulty is set by the instance, not only by the qubit count.**
+   - H6 (12 q, stretched chain) needs 63–116 rounds; BeH2 (14 q) needs 10.
+   - The molecule curves are therefore not monotone in qubits, and their extrapolations carry the rounds of the
+     next molecule as the main unknown.
+3. **The laptop GPU is not saturated up to 18 qubits.**
+   - ADAPT-QAOA, FALQON, FQA and NoVa show no growth of the fixed-rounds time from 14 to 18 qubits on the GPU:
+     per-round overheads (kernel launches, optimiser, Python) dominate.
+   - Their extrapolations are scaled estimates ("~"), not fits.
+   - Peak GPU memory: ≤ 0.5 GB for every MaxCut run at 18 qubits, ≤ 1.2 GB for the molecules at 16; only
+     Geo-ADAPT-diag reached 3.5 GB (MaxCut, 16 qubits).
+4. **Memory walls (8 GB laptop / 80 GB A100), from the fitted bytes per amplitude:**
+   - plain statevector methods (QAOA, FALQON: 107–128 B/amp): 25–26 / 29 qubits;
+   - methods that keep pool-applied states (`multi_qubit` pool: about 1.5 KB/amp): 22 / 25;
+   - Geo-ADAPT full metric (M×d matrix of pool states: 67.5 KB/amp): **16 / 20**. This is the only method whose
+     wall is memory before time.
+5. **Rounds:**
+   - Per-round time grows as k^b with b = 0–1.6 for most runs; TETRIS on MaxCut-16 has b = 2.2.
+   - Doubling the rounds costs ×2–×9.
+   - Random ADAPT on MaxCut-14 is an optimiser effect: from round ≈ 60, BFGS rounds take 20–30 s each, against
+     0.3 s at 12 qubits.
+6. **TSP in the feasible subspace grows factorially.**
+   - Each city multiplies d by n − 1, so a 6× faster GPU buys less than one city.
+   - Memory is not the limit: 10 cities = 3.6·10^5 amplitudes = 6 MB.
+   - What limits it is rounds × pool size × the cost of H_M.
+   - Beyond about 9 cities (layerwise) or 8 (ADAPT to the stop rule), an A100 does not help; the stop rule or the
+     pool must change.
+7. **Where an A100 is needed** (laptop prediction > 30 min per run, or memory > 8 GB). The A100 values below
+   assume the 6× speed-up and 80 GB.
+
+   | where | sizes | A100 effect |
+   |---|---|---|
+   | MaxCut, ADAPT-type to the stop rule | ≥ 20–22 qubits | ≈ +2.6 qubits at the same time |
+   | MaxCut, Geo-ADAPT full metric | ≥ 16 qubits (memory) | memory wall moves to 20 |
+   | molecules | H8 (16 q) and larger | 16-q runs ≈ 2–10 min instead of 10–60 min |
+   | Family 4 adapters | ≥ 16 qubits | — |
+   | TSP feasible | — | the A100 does not move the TSP walls (finding 6) |
+
+   - The E1 calibration sizes (MaxCut 6–12, penalty TSP 3–5 cities, feasible TSP 4–6 cities) are all below every
+     wall: E1 fits on the laptop (to be confirmed by P1).
+
+**Evidence:** `results/walls/{maxcut,molecule,tsp,search}.jsonl` (179 records); per-run JSON and traces in
+`results/walls/<lane>/<tag>/`; drivers' logs `results/walls/<lane>.driver2.log`; figures
+`reports/walls/<lane>_{time,rounds,memory}.{png,pdf}`; tables and fits `reports/walls.{md,json}`.
+
+**Reproduce:**
+- Runs: `uv run --no-sync python scripts/bench/walls.py --lane <lane> --workers 3 --deadline "<time>"`, with 2
+  workers for tsp and 1 for search.
+- Report: `uv run --no-sync python scripts/bench/walls_report.py`.
+- Hardware: RTX 4070 Laptop 8 GB (driver 597.01), 22 cores, 15 GB RAM, WSL2.
+- Versions: numpy 2.3.1, scipy 1.16.0, cupy 14.2.0. The repo is at commit 38e31ce plus uncommitted `thesis` work.
+
+**Caveats:**
+- One instance per size (seed 1090); times vary across instances by the round count.
+- CPU times include contention.
+- The A100 factor is assumed.
+- Ladders above 18 qubits (MaxCut) and 14 qubits (Family 4) were not reached in the 4 h budget, so those are
+  extrapolations.
+
+---
+
+## 5. Family 4: what running the official codes took
+
+Problems found in the published code (fixed in the adapter, never in the authors' files):
+
+| method | problem | how the adapter handles it |
+|---|---|---|
+| CRLQAS (anonymous zip) | the `wandb_project` / `wandb_entity` assignments in `main.py` are redacted, which is a syntax error | completed in memory when the module is loaded |
+| CRLQAS | `env.opt_ang_save` is read but never set | set before the first episode |
+| TensorRL-QAS | `agent_test` logs `env.current_bond_distance`, which this environment never sets | set to the geometry label; it is used only in stats and file names |
+| RL-QAS, CRLQAS, TensorRL-QAS | SciPy ≥ 1.16 replaced the Fortran COBYLA; the new one fails with "zero-size array" on their calls | `scipy<1.16` pinned |
+| QuantumNAS | torchquantum 0.1.8 on PyPI pins `qiskit<1.0` | GitHub main at a pinned commit |
+| GQE | the `cudaq-solvers` package on PyPI is an empty stub | `cudaq-solvers-cu12` |
+| GQE | the Open MPI wheel segfaults | MPICH wheel |
+| GQE | the exact-arch check rejects sm_89, although the sm_86 kernels run on it | accepted after a real CUDA matmul succeeds |
+| GQE | CUDA-Q segfaults at interpreter exit | `os._exit` after `out.json` is written |
+| EVQE | SPSA calibration gives NaN on a flat start | fixed SPSA steps |
+
+Smoke runs: tfim4, or h2 for the chemistry codes; 2000 evaluations; `device: auto`.
+
+| method | E | E0 | device | wall |
+|---|---|---|---|---|
+| RL-QAS (tfim4) | −3.225 | −3.427 | cuda | 28 s |
+| RL-QAS (h2, earlier run) | reaches FCI (error 1.3e-7) | | | |
+| TensorRL-QAS (h2) | −1.040185 (error 3e-5 Ha); harness re-evaluation of a second run −1.040187 | −1.040218 | cuda | 43 s |
+| CRLQAS (h2) | stays at HF (−1.0197) with 2000 evaluations | −1.040218 | cuda | 30 s |
+| DQAS (tfim4) | −3.367 | −3.427 | gpu | 438 s (includes first-run TF kernel JIT) |
+| QuantumNAS (tfim4) | −3.118 | −3.427 | cuda | 76 s |
+| EVQE (tfim4) | −3.291 | −3.427 | cpu (Aer GPU from 14 qubits) | 63 s |
+| GQE (tfim4) | −3.069 | −3.427 | cuda | 254 s |
+| Conditional-GQE / GQCO (maxcut6), `model.ckpt` | −2.560019 = exact optimum (r = 1.000, p_opt = 1.000); circuit dim g = 14 | −2.560019 | cuda | 93 s |
+| Conditional-GQE / GQCO (maxcut6), `model_finetuned.ckpt` | −2.560019 = exact optimum; circuit dim g = 49 | −2.560019 | cuda | 83 s |
+
+Conditional-GQE (2026-12-08): 2000 sampled circuits at temperature 2.0, seed 0, pretrained models from Zenodo
+15858977 (downloaded by the author; sha256 `356e4131…5e1f94` for `model.ckpt`, `a3ad9689…401919` for
+`model_finetuned.ckpt`). Both models return a circuit that prepares the optimal cut exactly, with no training
+(offline cost 0, 2000 inference samples). The two circuits generate different algebras (dim 14 vs 49) for the same
+final state, which is an example of the final dim g describing the circuit, not the solution. Command:
+`hpcqc learn --problem maxcut6 --methods conditional_gqe --set budget_evals=2000 checkpoint=general|finetuned -v`;
+raw output `reports/bench/cgqe_maxcut6_{general,finetuned}.txt`, run JSONs `results/learn/cgqe/`.
+
+Same-budget comparisons of these numbers are not meaningful yet: budgets and configurations are smoke-test
+sizes. E0 = exact ground energy of the preset: tfim4 −3.42703, h2 −1.04022 (electronic part, offset excluded).
+
+---
+
+## 6. Open questions raised so far
+
+- Does dim g (or the block algebra) say anything about convergence or trainability? This is P3, pending.
+- Do DLA-aware selection or stopping rules help? This is P4, pending.
+- Is the exact DLA affordable in the loop at E1 scale, given Sections 2.4–2.5 and the speed-ups of 2.3?
+  P1 needs to be re-measured with the new closure.
+- The ADAPT-QAOA stationary point on maxcut6 seed 9000 (Section 3).
+
+---
+
+## 7. Decision log (decisions that came from a run, successful or failed)
+
+Format: decision; the run that decided it; what was rejected; where it is in the code. "Not measured" marks a
+choice made without a run of its own, which still needs one.
+
+### 7.1 DLA computation
+
+| # | decision | run evidence | rejected alternative | code |
+|---|---|---|---|---|
+| D1 | exact GF(p) arithmetic, never floating point | D1 maxcut6 {H_C, Z2Y3}: float 14, exact 13; pilot 575 vs 145 | float closure with a 1e-10 cut; `qml.lie_closure` | `diagnostics/dla/gfp.py` |
+| D2 | bracket with the generators only, incrementally | D1: the legacy all-pairs, from-scratch closure times out at 8 qubits (h4, heis8); exact takes 0.06 s and 0.63 s | all pairs, recompute every step | `gfp.LieClosure`, `pauli.SentenceClosure` |
+| D3 | unit Pauli strings: closure as a set of strings | heis8 / hea_pauli dim 16 256 in 0.63 s | matrices or sentences for strings | `pauli.string_closure` |
+| D4 | batched reduction, about 512 rows per pass | profile heis8 exchange (8 gens, dim 3136): 96% in reductions of about 8 rows each (memory-bound); batching 145 s → 45 s | 8 to 32 rows per pass | `HPCQC_DLA_BATCH`, `ROWS_PER_REDUCTION` |
+| D5 | **sparse** fully reduced echelon by default | measured basis density 0.06% (4.5 nnz/row of 8064); 45 s → 1.9 s for 8 generators; full D1 sequence 499 s dense (batch 512) vs **4.6 s** sparse (reports/bench) | dense float64 rows with GEMMs | `dla/sparse_span.py` |
+| D6 | dense fallback when nnz/row > 2% of the columns (and dim > 256) | not measured: the 2% threshold is a guess. Weighted MaxCut-6 QAOA switched to dense and both modes take 8.5–8.8 s | | `DENSE_SWITCH_FILL` (`HPCQC_DLA_DENSE_FILL`) |
+| D7 | rejected: blocked dense elimination that updates the whole basis per 64-row panel | heis8 exchange 180 s, against 45 s for the per-row update (the basis is sparse, so most rows do not need an update) | kept with row-restricted updates: 47 s, same as before; used only in the dense fallback | `gfp.Span.add_many` |
+| D8 | string-closure upper bound as the saturation stop and as the upper end of a timeout interval | weighted MaxCut-6 QAOA: bound 2046 = exact dim, about 100 s → 8.8 s; heis8 exchange bound 8064 vs dim 6307 (not tight there) | only problem-specific bounds | `SentenceClosure._update_upper` |
+| D9 | matrix closures (feasible TSP, sectors) also sparse: CSR elements, exact integer brackets | TSP-6 feasible {H_C} + city pool, 120 s cap: dim 4117 (old, batch 32) → 6959 (dense, batch 256) → 7171 (sparse; 2.7 nnz/row of 14 400), idle machine, reports/bench | dense d×d elements | `gfp.LieClosure(sparse=True)`, `_Gen.bracket_sparse` |
+| D10 | DLA in a worker process for long runs; inline only where the algorithm needs the answer at once | P1: 11 inline runs did not finish in 2 h 50 min (MaxCut n = 10/12, one-hot TSP-5); MaxCut-8 ADAPT-QAOA 241 of 242 s was DLA | inline DLA everywhere | `diagnostics.dla.worker` in the YAML |
+| D11 | P1 stopped at 121/132; a separate run without the DLA gives every arm's optimisation-only time | machine swapping (3 of 4 GB swap), 9 GB held by 8 workers | waiting for the stalled runs | `configs/probe/p1_nodla.yaml`, `probe.p1` |
+| D12 | the exact DLA stays on the CPU on the laptop; the GPU kernel (R8) only for the A100, after approval | RTX 4070 FP64 rate is 1/64 of FP32; the sparse path (D5) is not a GEMM workload | GPU echelon on the laptop | (plan rule) |
+| D14 | incremental closure of unit Pauli strings (`StringClosure`): a new generator is bracketed once with every existing string, then BFS against all generators | profile of test N5 (H4 qubit pool, 160 ADAPT steps): the from-scratch `string_closure` was called twice per step, 17 s in total | recompute the closure every step | `pauli.StringClosure`; tracker views `pauli` and `block` |
+| D15 | incremental reachable-block algebra (`RestrictedSpan`): one GF(p) span per X-pattern; new strings only add their sign rows; rebuilt when the block changes or a generator is removed | same profile: `restricted_dim` recomputed each step with one-row dense reductions (609 k small GEMMs), 55 s; N5 test 60 s → **3.3 s**, all values unchanged (8064 / 64 / 2016) | recompute per step | `pauli.RestrictedSpan`, `tracker._block_update` |
+| D16 | matrix closures use the sparse path only for d ≥ 64; the dense path below | A/B with `HPCQC_DLA_SPARSE=0/1`: TSP-5 (d = 24) dense 3.3 s vs sparse 5.4 s; test N3 6.0 s vs 9.2 s; TSP-6 (d = 120) sparse better (D9). The threshold 64 lies between the two measured sizes and is not tuned | sparse everywhere | `gfp.SPARSE_MIN_D` (`HPCQC_DLA_SPARSE_MIN_D`) |
+| D17 | switch `HPCQC_DLA_SPARSE=0` forces the dense path everywhere | needed for A/B measurements and reproducibility of the pre-change numbers | — | `gfp.SPARSE_DEFAULT` |
+| D13 | when counting DLA seconds in P1, a step whose DLA record is unchanged is not counted again | first P1 summary over-counted repeated records | summing every step's seconds | `probe.reduce_run` |
+
+### 7.2 Statevector engine and devices
+
+| # | decision | run evidence | rejected alternative | code |
+|---|---|---|---|---|
+| E1 | `auto` uses the GPU from d = 2^15 | benchmark (adjoint gradient, 40 rotations + weighted ZZ): GPU/CPU 0.2× (12 qubits), 0.7× (14), 2.1× (15), 5.4× (16), 16× (18), 23× (22) | 2^17, my guess before measuring | `sim/device.py` |
+| E2 | discarded a failed benchmark | the first run showed the CPU 50× slower from 13 to 14 qubits; the cause was BLAS threading under load (E3), not the CPU itself | taking it at face value, which would have set the threshold at 14 | — |
+| E3 | BLAS = 1 thread on `import hpcqc` (threadpoolctl) | `np.vdot` → multithreaded `zdotc`: 0.27 s vs 0.0105 s per gradient at 14 qubits with other jobs running (26–50×) | setting the thread count only in the CLI | `hpcqc/__init__.py` |
+| E4 | per-term Pauli index/sign arrays cached only while K·2^n ≤ 2^23 | 20-qubit benchmark killed by out-of-memory (exit 137); K·2^n·24 B for molecules is more than 10 GB | always cache | `generators.PRECOMPUTE_MAX` |
+| E5 | diagonal of a Pauli-Z sum built term by term | the K×2^n sign matrix (480 MB at 20 qubits, 60 terms) | vectorised outer construction | `PauliSum.__init__` |
+| E6 | GPU Pauli sums: one fused kernel that recomputes indices and signs per element | memory O(d) instead of O(K d) (follows from E4) | moving the cached CPU arrays to the GPU | `sim/gpu.py` |
+| E7 | GPU exponential of non-commuting sums: stepped Taylor series (tolerance 1e-15) | test N12: GPU = CPU to 1e-10 for every generator kind | dense eigendecomposition on the GPU | `gpu.taylor_expm` |
+| E9 | metric rank (spec 8.2) from forward-mode tangent vectors, cached across steps while the circuit only grows and the old angles are unchanged | profile of test T12 (FALQON, 150 layers): 57 of 59 s in recomputing all derivative states each step (O(L²) per step, O(L³) per run); with the cache T12 takes under 3.4 s and the fast suite 38 s instead of 82 s. Test N1 (cached = recomputed, growing and after angle changes) | recompute per step | `numpy_sv.TangentCache`, `metric_rank_cached`; `policy` logging |
+| E10 | rejected: skip the rank once it reaches 2(d−1) | FALQON states stay in a symmetry sector, so the rank saturates below 2(d−1) and the shortcut never fired (T12 still 56 s) | replaced by E9 | — |
+| E8 | FALQON / feedback layers run through the device engine | FALQON applies thousands of layers; it was on the CPU only | — | `numpy_sv.feedback_step` |
+| E11 | one shared `arange(d)` per dimension, and per-term index/sign caches built lazily on the first CPU use under a global budget (`HPCQC_PRECOMPUTE_MB`, default 1024); beyond it they are recomputed per application | wall study, first launch: every MaxCut run at 18 qubits was killed by the kernel OOM killer within 15 s (exit −9), and qaoa_layerwise at 16 qubits already had 2.4 GB RSS. Profile (maxcut16, qaoa_layerwise): RSS 138 MB → 1124 MB in `init_state`, i.e. the 1114-operator `multi_qubit` pool, each operator holding its own `arange(d)` (8 B/amplitude) and eagerly cached index + sign arrays (24 B/amplitude) → 32 B × d per operator. After the fix: adapt_qaoa at 18 qubits, 2 steps, 804 MB RSS (before: killed). Engine tests N1 and GPU test N12 pass unchanged (the arrays are identical; only when and whether they are stored changed) | per-operator caches (the old design: host RAM, not the GPU, was the wall at 18 qubits) | `generators.PauliSum._term`, `_basis` |
+| E12 | molecular FCI from a sector-only Hamiltonian block, built term by term (K × \|sector\| entries) | H8 (16 qubits, 2912 terms) was killed by the OOM killer when building `H.sparse()` (K × 2^16 ≈ 1.9·10^8 entries, about 4 GB) only to cut out the 4900-state sector. The new block equals the old one to 1.1e-15 on H4 and LiH; H8 builds in 2.4 s at 300 MB RSS | full sparse matrix then slicing | `molecules.sector_block` |
+
+### 7.3 Family 4 environments and adapters
+
+| # | decision | run evidence | rejected alternative |
+|---|---|---|---|
+| A1 | CUDA torch 2.15 (cu132) from PyPI in every torch adapter | all adapters run with CUDA available; scipy stays at 1.15.3 | CPU-index wheels (the first setup) |
+| A2 | `scipy<1.16` in the RL environment, re-pinned after quimb / qiskit | SciPy 1.17's COBYLA raises a zero-size max error on the RL codes' calls; the quimb install upgraded SciPy again | newer SciPy |
+| A3 | GQE: `cudaq-solvers-cu12` + MPICH | the PyPI `cudaq-solvers` is an empty stub; the Open MPI wheel segfaults | Open MPI; the GPT fallback was not needed |
+| A4 | GQE: keep the GPU visible; for CPU mode only torch is told there is no CUDA | `CUDA_VISIBLE_DEVICES=""` breaks the CUDA-Q import | hiding the GPU |
+| A5 | GQE: accept sm_89 after a real CUDA matmul | CUDA-Q's arch check fails, although the sm_86 kernels run | CPU only |
+| A6 | QuantumNAS: torchquantum from GitHub at a pinned commit | torchquantum 0.1.8 on PyPI pins qiskit<1.0, which conflicts with the rest | the PyPI version |
+| A7 | EVQE: fixed SPSA steps (lr 0.05, perturbation 0.05) | SPSA calibration gives NaN on a flat start | calibrated SPSA |
+| A8 | EVQE `auto`: Aer GPU from 14 qubits | not measured for Aer: the threshold is taken from E1 | — |
+| A9 | neural-network adapters: `auto` = GPU when available | not measured yet: DQAS on the GPU took 438 s, including TensorFlow's first-run JIT for sm_89; a CPU timing for DQAS, QuantumNAS and RL-QAS is pending | — |
+| A10 | RL adapters stop inside the episode at the budget | TensorRL: one episode used 12 995 evaluations for a budget of 2000 | stop only between episodes |
+| A12 | adapters refuse start states that are neither a basis state nor \|+⟩^n | found by reading `adapter_base`: any start that was not a single basis state was sent as "plus", which is wrong for the one-hot ring-XY TSP (feasible superposition) | silently using \|+⟩^n | `adapter_base.start_spec` |
+| A13 | Conditional-GQE (GQCO) only for diagonal Ising problems (tags `maxcut`, `onehot`), n ≤ the model's `num_qubit` | the code builds H = Σ_{i≤j} adj_ij Z_i Z_j; the published model was trained on such Hamiltonians up to 10 qubits | applying it to spin or molecular problems | `adapter_base.APPLIES` |
+| A14 | GQCO environment exactly as the authors pin it (torch 2.1.0 cu118, qiskit 1.2.0, cuda-quantum 0.8.0, lightning 2.3.3, torch_geometric 2.5.3, transformers 4.42.1) + `setuptools<70` | without setuptools<70 the import fails (`pkg_resources` missing: lightning/torch 2.1 need it); with it, torch 2.1.0+cu118 sees the GPU | newer stack (risk of changed model loading) |
+| A15 | GQCO pretrained checkpoint must be downloaded by hand | Zenodo answers 403 ("unusual traffic from your network") to this machine, both the API and the file URL; one attempt each, no retries | training our own model (the authors trained on the ABCI cluster) |
+| A16 | the adapter tests (N10) are marked `slow` | they run every official code end to end (minutes each) and made the "fast" suite exceed 30 min | — |
+| A17 | Conditional-GQE checkpoint selectable (`checkpoint: general` = `model.ckpt`, default; `finetuned` = `model_finetuned.ckpt`) | the authors' README: `model.ckpt` "for general purposes", the fine-tuned one "specifically for sparse graphs consisting of 10 nodes"; both solve maxcut6 exactly (Section 5) | only the general model | `adapter_base.EXTRA`, `adapters/conditional_gqe/run_adapter.py` |
+| A11 | start-state conjugation U0 H U0 for codes that start at \|0…0⟩ | RL-QAS on h2 from HF reaches FCI (error 1.3e-7); the adapter energy equals the harness re-evaluation | changing the authors' environments |
+
+### 7.4 Problems, probes and defaults
+
+| # | decision | run evidence | rejected alternative |
+|---|---|---|---|
+| P1 | D1 uses each problem's own start state and pool: h2 with the qubit pool from HF | h2 with the exchange pool from HF makes 0 ADAPT steps (all gradients vanish); tfim4 / exchange also 0 steps | the seminar's \|+⟩^n everywhere |
+| P2 | QAOA default `param_init: linear_ramp` | not measured: chosen from the literature (avoids the flat region near zero angles); to compare in `configs/static/qaoa_depth_sweep.yaml` | heuristic 0.01/0.01 (the seminar default) |
+| P4 | pytest runs `-m 'not slow'` by default | the slow tests (LiH block dim 130 560, about 41 min; weighted MaxCut-6; adapters) were in the default run, which is why the "fast" suite timed out at 15 and 30 min | — |
+| P5 | P1 is rerun completely with the current code; the v1 results are archived (`results/probe/archive/p1_v1_oldDLA`, `p1_nodla_v1_partial`, `probe_p1_v1.json`) | P1 v1 measured the old DLA closure (D5, D14, D15 not yet in place) and the O(L³) metric rank (E9), so its wall times overstate what E1 would cost now | extrapolating E1 from outdated code | `configs/probe/p1.yaml`, `p1_nodla.yaml` |
+| P6 | P1 v2 runs with 6 parallel jobs; P3 runs alongside on 4 jobs (10 of 22 cores busy); P2 (pure timing) runs alone afterwards | P1 v1 with 8 jobs swapped (D11); P3 measures quality, dims and budget, not wall time. P1 wall times therefore include moderate contention, and the load average is in the logs | running everything in sequence (idle cores) or everything at once (contention, as in v1) | — |
+| P7 | learning group F includes CRLQAS on the same four problems, and Conditional-GQE only on maxcut6 and tsp4p | not measured: completeness of the 25-method set; GQCO's domain (A13) | — | `configs/learn/group_F.yaml` |
+| P8 | parallel runs (`--jobs > 1`) use non-daemonic processes, one per run, instead of `multiprocessing.Pool`; failures print and save their traceback (`<out>/errors.log`) | P3 run 1: 50 of 54 runs failed with "daemonic processes are not allowed to have children". Pool workers are daemonic and cannot start the DLA worker process. Every config with `dla.worker: true` and `--jobs > 1` was affected (P3, the learning groups); P1 runs its DLA inline and was not. The pool also hid the tracebacks. After the fix: 3 of 3 test runs pass with 2 jobs | `multiprocessing.Pool` | `runner._parallel` |
+| P9 | P3 reports within-size (stratified) correlations next to the pooled ones | the pooled ρ(log dim, budget) = 0.91 falls to 0.32 within size; size drives both variables | pooled correlations only (the original P3 summary) | `probe.p3` → `correlations.within_size` |
+| P10 | `load_runs` reads only run files (with `run_id` and `steps`) | the P3 summary crashed on `gradvar.json` in the same folder (KeyError 'steps') | — | `probe.load_runs` |
+| P11 | wall study (Section 9): ladders of growing size per method, 30-min cap per run (the author's choice), ladder stops at the first run that does not finish; DLA and metric rank off (their walls are P2 / 4) | not measured beforehand; the cap is the author's | a fixed size grid for every method (wastes hours above the wall) | `scripts/bench/walls.py` |
+| P12 | wall-study runs stop at the first step boundary after the cap (`budget.max_wall_s`, stop_reason `time_limit`) and are killed at cap + 600 s; every step is saved to `<run>.json.partial` | a single step can be longer than the cap at large n (one BFGS re-optimisation), and a killed run must still report its per-step times for the extrapolation | killing without partial output | `policy.grow`, `logger.RunLogger(partial=)` |
+| P13 | GPU-sized wall runs (d ≥ 2^15, and every Family 4 adapter) hold a file lock, so one at a time uses the GPU; CPU-sized runs of the four lanes run concurrently (with P1 still running on 6 jobs) | GPU memory is one of the walls being measured, so it must not be shared; the CPU-sized runs take seconds to minutes, so contention changes them little (load average logged per run) | running all lanes in sequence (about 4× longer) | `walls.py uses_gpu` |
+| P14 | wall study raises the step caps: `p_max` 200 for ADAPT-type and layerwise QAOA, FALQON / FQA 2000 layers with stop at target | the first launch stopped adapt_vqe on H6 at the default p_max = 40 before chemical accuracy, which measures the cap, not the wall | default caps | `walls.py with_caps` |
+| P15 | run ids of molecule problems include the molecule name | the wall study's molecule ladder gave every molecule the same run id (`walls_molecule-molecule-…`), so each run overwrote the previous JSON; presets were not affected (their id is the preset name) | — | `runner.problem_id` |
+| P16 | molecules H6 (12 qubits), BeH2 (14) and H8 (16), STO-3G, all orbitals, added for the size ladder; FCI by Lanczos (`eigsh`) when the N, S_z sector has more than 4000 states | H6: 918 terms, sector 400, pool 117 fermionic / 828 qubit; BeH2: 665 terms, sector 1225, pool 204 / 1488 (built in 3 s each) | — | `problems/molecules.GEOM` |
+| P17 | H8 at 1.0 Å, not the H4 spacing 1.5 Å | at 1.5 Å PennyLane's built-in SCF does not reach the Hartree–Fock state: E(HF determinant) = −1.186 Ha while the lowest determinant in the sector is −3.087 Ha (FCI −3.995). At 1.0 Å the HF determinant is the lowest one (−4.1744; FCI −4.3076). H6 at 1.5 Å is consistent (−2.7502 both) | a broken start state | `molecules.GEOM["H8"]` |
+| P18 | wall study within the author's 4-hour total budget (2026-12-08 03:15 → runs end 06:50, report by 07:15): breadth first (all methods at size s before size s+1), up to 3 concurrent CPU-sized runs per lane (tsp 2, search 1), cap 15 min for CPU-sized and 10 min for GPU-sized runs (a GPU run still holds the GPU alone), no run past the deadline; capped runs feed the extrapolation through their time per round | the author: "you have 4h time budget if you are running parallel, 30 mins was a single run utilising full gpu". With per-method ladders and 30-min caps, the first launch would have needed ≈ 20 h (≈ 33 method ladders × ≈ 40 min) | method-by-method ladders with 30-min caps (P11, replaced) | `walls.py main` |
+| P19 | records from the first launch at ≥ 16 qubits (MaxCut, molecules) and the OOM kills were moved to `results/walls/archive_pre_memfix.jsonl` and rerun | they measured the per-operator caches of E11, not the methods | keeping them | — |
+| P20 | P1 v2 with the inline DLA stopped at 117/132 after 4.3 h; the 15 missing runs are reported as unfinished (≥ 2.8 h) by the P1 summary; P1 without the DLA then started (6 jobs, concurrent with the wall study) | the last trace update of the remaining runs was 23:20 (TSP-6 seed 1091 pos-pool and MaxCut-12 runs); at 03:20 their processes (231–817 MB RSS) were still inside the inline exact closure. The summary's threshold for "unfinished" is 2 h 50 min (`P1_UNFINISHED_AFTER_S`), so waiting longer changes nothing in the table | waiting for them (blocks P1-without-DLA, P4 and P2 for an unknown time) | — |
+| P21 | P1 without the DLA stopped at 64/132 at 03:48 and moved after the wall study (rerun with `--resume`); the wall study's search-lane records of DQAS and QuantumNAS at 6 qubits (killed at the 10-min cap) moved to `results/walls/archive_gpu_contention.jsonl` and rerun | nvidia-smi at 03:47: 7.7 GB of 8 GB GPU memory and 62 % utilisation held by the six P1 workers (one-hot penalty / ring-XY TSP with 16 and 25 qubits run on the GPU under `device: auto`), outside the wall study's GPU lock (P13). DQAS took 438 s alone earlier (Section 5) but was killed after 720 s here. Wall runs on the GPU must have it alone | letting both run (contaminates the GPU walls, risks GPU OOM) | — |
+| P22 | Ragone check (Section 3.2): exact dim g from GF(p); a floating-point basis only for projections (purities, ad norms), with its size cross-checked against the exact dimension; ideals from the adjoint Casimir; su(d) formulas where the exact dimension shows a full u(d) block; sphere formula for so(N) molecular blocks, where Theorem 1 does not apply | validation: random u(4) = Haar formula exactly; su(2)⊕su(3) split and summed to 1e-15; TSP-4/5: 16 of 16 cases reach the prediction | `qml.lie_closure` or a float dimension (spec rule 10) | `diagnostics/lie_variance.py`, `scripts/bench/ragone_check.py` |
+| P23 | P4 started at 04:03 alongside the wall study (4 jobs, CPU only: every P4 problem has d ≤ 256), with `budget.max_wall_s: 1800` per run | at 04:02 the wall study was in its GPU-sized runs (load average 2.1); P4 measures budget units, quality and layers, and its DLA seconds are a secondary column. The inline DLA cap is soft (Section 2.4; P1 runs stayed in the inline closure for > 4 h, P20), so a per-run wall limit is set | waiting for the wall study (≈ 3 h idle CPU) | `configs/probe/p4.yaml` |
+| P24 | P2 split: ring, path, MaxCut and molecules run now, one process per family, in parallel with the wall study, cap 30 min / 3 GB per case; TSP (largest closures, GB-scale bases) runs after the wall study with 30 min / 10 GB. P2 options `--time-cap`, `--mem-cap` added; R1/R12 keep their 600 s cap | the author's 30-min-per-run window (P18) replaces the plan's 1 h laptop cap. A 10 GB case next to the wall runs (host RSS up to several GB at 20+ qubits) on a 15 GB machine risks the OOM kills of E11. A case that hits 3 GB is a recorded wall ("cap"), not a failure. Timing contamination: one wall-study process plus 4 single-thread P2 processes on 22 cores; the load average is logged | all of P2 alone after everything (≥ 3 h later); the plan's 1 h / 12 GB caps | `hpcqc probe p2 --families … --time-cap 1800 --mem-cap 3` |
+| P25 | wall-study GPU lock made fair between lanes: a lane that needs the GPU registers its wait time (`results/walls/.gpu_wait/<lane>`); a worker takes the GPU only if no other lane has waited longer, and goes to the back of the queue after each GPU run. Drivers restarted at 04:16 (in-flight runs lost; finished runs kept) | the search lane (1 worker) got no GPU turn for 25 min (03:48–04:13) while the MaxCut and molecule lanes (3 workers each, non-blocking tries every 5 s) took the lock run after run; with about 2.5 h left the Family 4 ladder would have starved | first-come lock (P13) | `walls.py pick()` |
+| P26 | wall-study report models (`walls_report.py`): (1) size growth fitted on the time of the first K rounds (not the total), on one device; (2) T = α + β·d when the fitted growth is slower than d, "~" scaled estimate when none is measured; (3) rounds needed from finished sizes, floored by the rounds of capped unfinished runs; (4) predictions anchored at the largest finished run, capped runs give lower bounds; (5) runs whose cap was shortened by the deadline are not walls; (6) time to target reported next to time to stop | the first fit (log total time vs size, last 3 finished) predicted times that *fall* with size for 6 methods (×0.1–×0.7 per step): it mixed the CPU→GPU switch at 15 qubits with round counts that differ by instance (H6 63–116 rounds vs BeH2 10). Predictions "12 q: 20 s" sat next to a measured 12-q run capped at 15 min | log-linear fit of total time | `scripts/bench/walls_report.py` |
+| P27 | every registered method gets a small default demo problem and runs in its own process (`hpcqc demo`); verdict OK / RUNS / NO PROGRESS from the JSON, comparing with step 0 | the author needs to run and check each method alone; one hung or crashing method must not stop the rest (the first batch had 3 crashes and 4 timeouts) | only group configs with one shared figure per problem | `hpcqc/demo.py` |
+| P28 | NoVa-ADAPT angle for G³ = G generators: exact degree-2 trig reconstruction (4 new energies) | coarse 5-point scan picked θ = 0 from HF and never moved on H4 (Section 3.4 item 1) | the 5-point scan; a gradient step (needs η) | `methods/feedback/nova.py` |
+| P29 | VAns blocks and angles as in qvans `idinserter.py` (commit 6ee1139) | the old block could not entangle and zero angles stalled at a stationary point (Section 3.4 item 3) | Gaussian noise on the old block (tried: error 0.06, no block ever accepted) | `methods/grow/vans.py` |
+| P30 | AHWO requires a feasible start (`feasible_start` tag; ring-XY one-hot encoding) | from the uniform state over all qubits, P(feasible) stayed at 0.012 forever (Section 3.4 item 4) | switching the start inside the policy (other code reads `problem.psi0`) | `problems/tsp.py`, `methods/grow/__init__.py` |
+| P31 | the run JSON stays the only source; `hpcqc export` flattens any set of result directories to CSV, and `hpcqc plot` merges directories or CSVs into one figure (median and 25–75 % band per group, the plotted numbers saved as CSV) | the author wants to run E0–E3 in parallel pieces (laptop shards, A100 jobs) and combine them afterwards. Not measured: a design choice | a CSV per run as the primary output | `hpcqc/export.py`, `hpcqc/combine.py` |
+| P32 | run-time estimates come from measured runs first (time to the run's own round limit at a measured size; interpolation between sizes; the fit only above the largest finished size); the DLA cost is additive (seconds per run, per method or generator-set class), clipped to rounds × cap + 60 s | the fit-everywhere version predicted times falling with size and DLA ranges up to ×130 (Section 3.5) | extrapolating the wall-study fit downwards; DLA as a multiplier | `hpcqc/estimate.py` |
+| P33 | one standard dashboard (`hpcqc figures`) for every set of runs, drawn from flattened rows (so directories and CSVs combine): convergence, convergence cost, energy, CNOTs, parameters, feasibility, dim(DLA), metric rank, selection signal, measurements to target, saturation vs convergence, gradient variance when logged | the author's metric list (presentation v2, slides 11 and 13); the per-method six-panel demo figure could not combine runs. Not measured: a design choice | separate plot scripts per experiment | `hpcqc/figures.py` |
+| P34 | circuit cost = naive Pauli-gadget CNOT count per step (2(w−1) per string), the same rule for every method | a compiled count would depend on the compiler and routing; the naive count is exact to compute and comparable. Not measured against a compiler | PennyLane decomposition per step (slow, compiler-dependent) | `hpcqc/diagnostics/circuit_cost.py` |
+| P35 | every reimplemented method is compared with its paper before its numbers are used; verdicts and fixes are recorded in Section 3.6 | the paper check found 1 bug (CEO pool) and 6 methods whose rule is not the paper's (Section 3.6) | trusting the plan's one-line summaries | `reports/FINDINGS.md` 3.6 |
+| P36 | paper methods take the paper's name; the previous rule stays as a named variant (`*_spec`, `*_placeholder`, `*_ovp`, `*_pool`, `ahwo_adapt_qaoa`, `nova_adapt_linesearch`); the probe configs P1/P4 name the spec variants | Section 3.6 found 13 methods off their papers; earlier P1/P4/demo numbers must stay reproducible | renaming the old rules away (loses reproducibility) or keeping the old names for the paper rules (misleading) | `hpcqc/methods/*/__init__.py`, `configs/probe/` |
+| P37 | Geo-ADAPT with a converged inner optimiser stops ("stalled") when a repeated operator follows a re-optimisation that did not change E | `geo_adapt_bfgs` ran 33 identical steps on maxcut6 (Section 3.7 item 2) | picking the second-best operator (not the paper's rule) | `hpcqc/methods/grow/adapt.py` |
+| P38 | Geo-ADAPT stop rule is a parameter: `geo_stop = nu` (paper √(gᵀF⁻¹g)), `max_nu` (spec 7), `grad` | the paper and the spec disagree; both are needed | one fixed rule | `hpcqc/methods/grow/adapt.py` |
+| P39 | molecular H and H₁ enter the exact DLA with value-keyed generic weights | FQA puts them in the circuit; real integrals are not small rationals (Section 3.7 item 9) | independent generic weights per term (breaks the spin-symmetric equalities); rational approximations (break exactness) | `hpcqc/generators.py`, `hpcqc/problems/molecules.py` |
+| P40 | Pruned-ADAPT stop criteria 1 and 3 with criterion 3 generalised to any repeated layer sequence | the paper rule without them cycles on H4 (Section 3.7 item 3) | the spec undo rule (not the paper's) | `hpcqc/methods/grow/rules_prune.py` |
+| P41 | quantum dropout uses the 4 lowest excited states for the compatible clause set | 10 states left no candidate clause on maxcut6 (Section 3.7 item 4) | SA runs as in the paper (non-deterministic set size) | `hpcqc/methods/grow/dropout.py` |
+| P3 | TSP one-hot (n² qubits) keeps the leaking mixers as a documented negative control | test T8: p_valid ≈ 0.17 after the ring mixer | removing them |
+
+---
+
+## 8. How to reproduce the numbers in this file
+
+Environment: `export UV_PROJECT_ENVIRONMENT=$HOME/.venvs/hpcqc`, run from the repo root with
+`uv run --no-sync python …`. Every benchmark script prints a header with the date, git commit (and whether
+`hpcqc/` had uncommitted changes), package versions, hardware, load average and BLAS threads. The raw outputs are in
+`reports/bench/`.
+
+| numbers | command | raw output |
+|---|---|---|
+| Section 4 / E1–E3 engine CPU vs GPU | `scripts/bench/engine_gpu_vs_cpu.py 10,12,13,14,15,16,17,18,20,22` | `reports/bench/engine_gpu_vs_cpu.txt` |
+| Section 2.3 / D4–D8 heis8 exchange | `scripts/bench/dla_heis8_exchange.py sparse`; `HPCQC_DLA_BATCH=512 … dense`; `HPCQC_DLA_BATCH=8 … dense 8` | `reports/bench/dla_heis8_exchange_*.txt` |
+| D8 weighted MaxCut-6 QAOA | `scripts/bench/dla_qaoa_closure.py maxcut6 600` | `reports/bench/dla_qaoa_maxcut6.txt` |
+| D9, D16 matrix closures | `scripts/bench/dla_matrix_closure.py tsp5f city 120`; `… tsp6f city 120` | `reports/bench/dla_matrix_*.txt` |
+| D1 benchmark | `hpcqc report d1` | `reports/d1_dla_before_after.{json,md}` |
+| P1 | `hpcqc probe p1 --jobs 6` (runs `configs/probe/p1.yaml` and `p1_nodla.yaml`) | `results/probe/p1*/`, `reports/probe_p1.json` |
+| Section 3.4 method demos | `hpcqc demo --all --jobs 6 --device cpu --timeout 600` (fixed methods: `--fresh`; Family 4: `--timeout 2400`) | `results/demo/*/`, `results/demo/SUMMARY.md` |
+| Section 3.5 estimates and dashboards | `hpcqc estimate --refresh --table`; `hpcqc estimate --table --dla`; `hpcqc figures …` | `reports/estimates*.md`, `reports/walls_measured.json`, `results/demo/*/` |
+| Section 4.1 wall study | `scripts/bench/walls.py --lane … --deadline …` then `scripts/bench/walls_report.py` | `results/walls/*.jsonl`, `reports/walls.{md,json}`, `reports/walls/*.png` |
+| tests quoted (N1, N3, N5, N12, T4, T12) | `pytest -q` (fast), `pytest -q -m slow` (slow) | — |
+
+Caveats:
+- Numbers measured before 2026-12-07 22:30 (Sections 2.3 and 4 first drafts) came from ad-hoc scratch
+  scripts. The scripts above reproduce them; where a rerun differs, the `reports/bench` value is the one to cite.
+- The "dense, batch 8" run reproduces the old reduction size, but not the old per-row `Span.add_many` (which
+  changed in D7), so it approximates the pre-change cost.

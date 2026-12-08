@@ -1,0 +1,27 @@
+# DLA heis8/exchange D1 sequence, mode=sparse, batch=512
+# date 2026-12-07 22:34:24; git 38e31ce (branch thesis, hpcqc/ dirty)
+# python 3.11.18; numpy 2.3.1; scipy 1.16.0; cupy 14.2.0
+# Linux-6.6.87.2-microsoft-standard-WSL2-x86_64-with-glibc2.35; cores 22; RAM 15.3 GB; GPU NVIDIA GeForce RTX 4070 Laptop GPU, 597.01; load avg (2.7626953125, 5.51904296875, 6.66650390625)
+# HPCQC_THREADS=1 HPCQC_DEVICE=auto
+# command: scripts/bench/dla_heis8_exchange.py sparse
+k	op	dim	status	seconds	mode	upper	D1_exact_dim	D1_exact_s
+1	XY-YX(0,1)	1	exact	0.00	sparse	2	1	0.0006
+2	XY-YX(2,3)	2	exact	0.00	sparse	4	2	0.0006
+3	XY-YX(4,5)	3	exact	0.00	sparse	6	3	0.0004
+4	XY-YX(6,7)	4	exact	0.00	sparse	8	4	0.0005
+5	XY-YX(3,4)	8	exact	0.00	sparse	16	8	0.0024
+6	XY-YX(1,2)	16	exact	0.00	sparse	32	16	0.0043
+7	XY-YX(5,6)	28	exact	0.00	sparse	56	28	0.0071
+8	XY-YX(0,3)	3136	exact	0.89	sparse	8064	3136	156.1014
+9	XY-YX(4,7)	3136	exact	0.12	sparse	8064	3136	16.6739
+10	XY-YX(2,5)	3136	exact	0.12	sparse	8064	3136	22.7768
+11	XY-YX(1,4)	3136	exact	0.11	sparse	8064	3136	21.0647
+12	XY-YX(3,6)	3136	exact	0.15	sparse	8064	3136	16.9325
+13	XY-YX(2,7)	3136	exact	0.11	sparse	8064	3136	14.9127
+14	XY-YX(0,5)	3136	exact	0.12	sparse	8064	3136	15.4841
+15	XY-YX(1,6)	3136	exact	0.12	sparse	8064	3136	15.8928
+16	XY-YX(1,3)	6307	exact	2.04	sparse	16256	None	600.1798
+17	XY-YX(4,6)	6307	exact	0.27	sparse	16256	None	600.2308
+18	XY-YX(0,7)	6307	exact	0.23	sparse	16256	6307	400.1477
+19	XY-YX(3,5)	6307	exact	0.26	sparse	16256	6307	109.0133
+# total 4.6 s

@@ -1,0 +1,24 @@
+# Group F: Family 4 (outer search) through adapters. Needs adapters/<m>/setup.sh first; qubit problems only.
+name: learn_F
+seeds_policy: learn
+blocks:
+  - problems: [{preset: tfim4}, {preset: heis6}, {preset: h2}, {preset: maxcut6}]
+    methods:
+      - {name: rl_qas}
+      - {name: crlqas}
+      - {name: tensorrl_qas}
+      - {name: dqas}
+      - {name: evqe}
+      - {name: quantumnas}
+      - {name: gqe}
+  - problems: [{preset: maxcut6}, {preset: tsp4p}]      # Conditional-GQE: diagonal Ising, <= 10 qubits (pretrained)
+    methods:
+      - {name: conditional_gqe}
+optimizers:
+  - {name: bfgs, gtol: 1.0e-5, maxiter: 500}
+budget: {B: null}
+diagnostics:
+  dla: {enabled: true, worker: true, time_cap_s: 30, wait_at_end_s: 60}
+  metric_rank: true
+trace: {verbosity: 1, file: true}
+output: {dir: "results/learn/F", plots: true}

@@ -8,3 +8,11 @@ wheels/
 
 # Virtual environments
 .venv
+
+# thesis branch
+results/
+adapters/*/vendor/
+adapters/*/.venv
+*.parquet
+.cache/
+.pytest_cache/

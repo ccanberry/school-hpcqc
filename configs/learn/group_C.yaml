@@ -1,0 +1,28 @@
+# Group C: Family 2 (grow and prune).
+name: learn_C
+seeds_policy: learn
+blocks:
+  - problems: [{preset: maxcut6}, {preset: tsp4f}]
+    methods:
+      - {name: pruned_adapt}
+      - {name: pruned_adapt_spec}
+      - {name: algebraic_prune}
+      - {name: quantum_dropout, params: {mode: [isotropic, random]}}
+      - {name: pect}
+  - problems: [{preset: h4}, {preset: lih}]
+    methods:
+      - {name: pruned_adapt, params: {pool: fermionic}}
+      - {name: ha_adapt}                # He 2026: fermionic pool, molecules only
+      - {name: algebraic_prune, params: {pool: fermionic}}
+      - {name: pect}
+  - problems: [{preset: tfim4}, {preset: heis6}]
+    methods:
+      - {name: vans, seeds: [0, 1]}
+optimizers:
+  - {name: bfgs, gtol: 1.0e-5, maxiter: 500}
+budget: {B: null}
+diagnostics:
+  dla: {enabled: true, worker: true, time_cap_s: 30, wait_at_end_s: 60}
+  metric_rank: true
+trace: {verbosity: 1, file: true}
+output: {dir: "results/learn/C", plots: true}

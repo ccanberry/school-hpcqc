@@ -1,0 +1,126 @@
+"""Verbose console trace for learning runs (plan 4.8).
+
+-v    one line per step + final summary + ASCII sparkline
+-vv   + top-10 candidates, optimiser summary, method-specific lines, DLA timing
+-vvv  + all candidate scores, top-8 basis states with probabilities, raw gradients
+"""
+from __future__ import annotations
+
+import sys
+
+import numpy as np
+
+SPARK = " .:-=+*#%@"
+
+
+def sparkline(vals, width=60):
+    v = np.asarray([x for x in vals if x is not None and np.isfinite(x)], dtype=float)
+    if v.size == 0:
+        return ""
+    if v.size > width:
+        v = v[np.linspace(0, v.size - 1, width).astype(int)]
+    lo, hi = v.min(), v.max()
+    if hi - lo < 1e-15:
+        return SPARK[-1] * len(v)
+    # lower energy = taller bar
+    lvl = ((hi - v) / (hi - lo) * (len(SPARK) - 1)).round().astype(int)
+    return "".join(SPARK[i] for i in lvl)
+
+
+def _fmt(x, nd=4):
+    if x is None:
+        return "-"
+    if isinstance(x, float):
+        return f"{x:.{nd}f}"
+    return str(x)
+
+
+class Trace:
+    def __init__(self, verbosity=1, tag="", file=None, stream=None):
+        self.v = verbosity
+        self.tag = tag
+        self.f = open(file, "w") if file else None
+        self.stream = stream or sys.stdout
+        self.E = []
+
+    def out(self, line, level=1):
+        if self.f is not None:
+            self.f.write(line + "\n")
+            self.f.flush()
+        if self.v >= level:
+            print(line, file=self.stream, flush=True)
+
+    def method_line(self, text, level=2):
+        self.out(f"    · {text}", level)
+
+    def step(self, rec, s, ctx, initial=False):
+        self.E.append(rec["E"])
+        m = rec["metrics"]
+        q = []
+        for k in ("r", "p_opt", "p1", "feas", "err", "leak"):
+            if k in m:
+                v = m[k]
+                q.append(f"{k}={v:.3g}" if k in ("err", "leak") else f"{k}={v:.3f}")
+        dla = rec.get("dla") or {}
+        dl = ""
+        if dla:
+            dim = dla.get("dim")
+            st = dla.get("status", "")
+            dl = f"| dim g={dim if dim is not None else '>=' + str(dla.get('lower_bound'))} {st} {dla.get('seconds', 0):.2f}s"
+            if dla.get("block_size") is not None:
+                dl += f" | block {dla['block_size']}" + (f" alg {dla.get('dim_block')}" if dla.get("dim_block") else "")
+            for k, v in dla.items():
+                if k.startswith("dim_sector") and not k.endswith("status") and v is not None:
+                    dl += f" | {k[4:]} {v}"
+        rk = f" | rank {rec['metric_rank']}" if rec.get("metric_rank") is not None else ""
+        if initial:
+            self.out(f"[{self.tag}] start E={rec['E']:.6f} {' '.join(q)} {dl}{rk}")
+            return
+        sel = rec.get("selection") or {}
+        ch = "+".join(rec.get("chosen") or [])
+        gtxt = ""
+        top = sel.get("top") or []
+        if top and sel.get("rule") != "random":
+            gtxt = f" |g|={abs(top[0][2] if len(top[0]) > 2 else top[0][1]):.3g}"
+            if len(top) > 1:
+                gtxt += f" (2nd {top[1][0]} {abs(top[1][2] if len(top[1]) > 2 else top[1][1]):.3g})"
+        self.out(f"[{self.tag}] k={rec['step']} +{ch}{gtxt} E={rec['E']:.6f} {' '.join(q)} "
+                 f"p={rec['n_params']} budget +{rec['budget_step']} (sel {rec['budget_sel']}) ={rec['budget']} "
+                 f"{dl}{rk}")
+        if self.v >= 2 and top:
+            self.out("    top candidates: " + ", ".join(f"{t[0]}:{t[1]:.3g}" for t in top[:10]), 2)
+        if self.v >= 2 and rec.get("opt"):
+            o = rec["opt"]
+            self.out(f"    optimiser nit={o.get('nit')} nfev={o.get('nfev')} njev={o.get('njev')} units={o.get('units')}", 2)
+        if self.v >= 2 and rec.get("prune"):
+            self.out(f"    prune: {rec['prune']}", 2)
+        if self.v >= 2 and rec.get("feedback"):
+            fb = rec["feedback"]
+            self.out(f"    feedback: " + ", ".join(f"{k}={_fmt(v, 5)}" for k, v in fb.items()), 2)
+        if self.v >= 2 and rec.get("extra"):
+            for k, v in rec["extra"].items():
+                self.out(f"    {k}: {v}", 2)
+        if self.v >= 3:
+            if sel.get("all"):
+                self.out("    all scores: " + ", ".join(f"{a}:{b:.3g}" for a, b in sel["all"]), 3)
+            pr = ctx.problem
+            prob = np.abs(s.psi) ** 2
+            idx = np.argsort(prob)[::-1][:8]
+            self.out("    top states: " + ", ".join(f"{pr.label(int(i))}:{prob[i]:.3f}" for i in idx), 3)
+
+    def finish(self, s, ctx, reason):
+        h = s.history
+        last = h[-1] if h else {}
+        self.out(f"[{self.tag}] done: {reason}; steps={s.step} params={s.n_params} E={s.E:.6f} "
+                 f"budget={ctx.budget.used} (selection {ctx.budget.selection_units()}, "
+                 f"optimiser {ctx.budget.optimizer_units()})")
+        hit = next((r for r in h if r.get("reached")), None)
+        if hit:
+            self.out(f"[{self.tag}] target reached at step {hit['step']} with budget {hit['budget']}")
+        dla = last.get("dla") or {}
+        if dla:
+            self.out(f"[{self.tag}] final dim g = {dla.get('dim')} ({dla.get('status')})")
+        self.out(f"[{self.tag}] E: {sparkline(self.E)}")
+        if self.f:
+            self.f.close()
+            self.f = None

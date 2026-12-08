@@ -1,0 +1,22 @@
+# Same QAOA circuits on different simulators (numpy reference vs PennyLane devices) for wall-time comparison.
+# Run once per backend: change `name` and the `backend` line (numpy | pennylane default.qubit | lightning.qubit |
+# lightning.gpu). The monitor samples CPU / GPU / memory during each run.
+name: static_backend_numpy
+seeds_policy: learn
+problems:
+  - {preset: maxcut10}
+  - {preset: tsp4p}
+methods:
+  - {name: qaoa, params: {p: [2, 4]}}
+optimizers:
+  - {name: bfgs, gtol: 1.0e-5, maxiter: 200}
+backend: {engine: numpy}
+# backend: {engine: pennylane, device: lightning.qubit, interface: autograd}
+# backend: {engine: pennylane, device: lightning.gpu, interface: autograd}
+budget: {B: null}
+diagnostics:
+  dla: {enabled: false}
+  metric_rank: false
+  monitor: {enabled: true, interval_s: 0.5}
+trace: {verbosity: 1, file: true}
+output: {dir: "results/static/{name}", plots: false}

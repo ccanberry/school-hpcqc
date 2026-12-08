@@ -1,0 +1,21 @@
+# Group A: static ansatze and controls on every compatible learning problem.
+name: learn_A
+seeds_policy: learn
+blocks:
+  - problems: [{preset: maxcut6}, {preset: ring6}, {preset: tsp4p}, {preset: tsp4f}, {preset: tsp5f}]
+    methods:
+      - {name: qaoa, params: {p: [2, 4]}}
+      - {name: qaoa_layerwise}
+      - {name: random_adapt, seeds: [0, 1, 2]}
+  - problems: [{preset: tfim4}, {preset: heis6}, {preset: h2}, {preset: h4}]
+    methods:
+      - {name: hea_vqe, params: {layers: [2, 4]}}
+      - {name: random_adapt, seeds: [0, 1, 2]}
+optimizers:
+  - {name: bfgs, gtol: 1.0e-5, maxiter: 500}
+budget: {B: null}
+diagnostics:
+  dla: {enabled: true, worker: true, time_cap_s: 30, wait_at_end_s: 60}
+  metric_rank: true
+trace: {verbosity: 1, file: true}
+output: {dir: "results/learn/A", plots: true}

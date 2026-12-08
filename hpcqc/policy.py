@@ -1,0 +1,475 @@
+"""The common loop. Static ansaetze, ADAPT families, pruning, feedback and search methods are all policies.
+
+    s = policy.init_state(ctx)
+    while not done:
+        cands  = policy.propose(s, ctx)            # candidate structure changes
+        scores = policy.score(s, cands, ctx)       # charges the budget (gradients, metric, ...)
+        chosen, why = policy.select(s, cands, scores, ctx)   # [] + reason => converged
+        s = policy.accept(s, chosen, ctx)          # append + optimise (or set feedback angles)
+        s = policy.post_accept(s, ctx)             # pruning hook
+        -> DLA tracker update (added / removed distinct generators), metrics, trace, log
+
+State
+    layers   list[Layer]; a Layer holds ops (generator, local parameter slot, scale) and its own parameters
+    params   global parameter vector (concatenation over layers), trainable mask (PECT, feedback layers)
+Generator set (the "ansatz algebra", spec 8.1): distinct generators of all parametrised ops in the circuit,
+counted by multiplicity so that a generator leaves only when its last copy is removed.
+"""
+from __future__ import annotations
+
+import time
+from collections import Counter
+from dataclasses import dataclass, field
+
+import numpy as np
+
+from hpcqc.ir import FixedGate, Op
+from hpcqc.sim import numpy_sv as sv
+
+
+@dataclass
+class Layer:
+    ops: list                    # [(gen, slot or None, scale, fixed_angle)]
+    params: list                 # values of this layer's own slots
+    name: str = ""
+    kind: str = "mixer"          # 'qaoa' | 'mixer' | 'vqe' | 'feedback' | 'gate' | 'static'
+    trainable: list | None = None
+    meta: dict = field(default_factory=dict)
+
+    def gens(self):
+        return [g for g, slot, sc, fa in self.ops if not isinstance(g, FixedGate)]
+
+
+class State:
+    def __init__(self, problem):
+        self.problem = problem
+        self.layers: list[Layer] = []
+        self.params = np.zeros(0)
+        self.trainable = np.zeros(0, dtype=bool)
+        self.psi = np.asarray(problem.psi0, dtype=complex)
+        self.E = problem.energy(self.psi)
+        self.step = 0
+        self.info = {}
+        self.history = []
+
+    # --- structure
+    def offsets(self):
+        off, out = 0, []
+        for L in self.layers:
+            out.append(off)
+            off += len(L.params)
+        return out
+
+    def add_layer(self, layer: Layer, index: int | None = None):
+        tr = layer.trainable if layer.trainable is not None else [True] * len(layer.params)
+        if index is None or index >= len(self.layers):
+            self.layers.append(layer)
+            self.params = np.concatenate([self.params, np.asarray(layer.params, dtype=float)])
+            self.trainable = np.concatenate([self.trainable, np.asarray(tr, dtype=bool)])
+        else:
+            off = self.offsets()[index]
+            self.layers.insert(index, layer)
+            self.params = np.concatenate([self.params[:off], layer.params, self.params[off:]])
+            self.trainable = np.concatenate([self.trainable[:off], np.asarray(tr, dtype=bool), self.trainable[off:]])
+
+    def remove_layer(self, i: int) -> Layer:
+        off = self.offsets()[i]
+        L = self.layers.pop(i)
+        k = len(L.params)
+        L.params = list(self.params[off:off + k])
+        self.params = np.delete(self.params, np.s_[off:off + k])
+        self.trainable = np.delete(self.trainable, np.s_[off:off + k])
+        return L
+
+    def layer_params(self, i):
+        off = self.offsets()[i]
+        return self.params[off:off + len(self.layers[i].params)]
+
+    def ops(self):
+        out = []
+        off = 0
+        for L in self.layers:
+            for g, slot, sc, fa in L.ops:
+                if isinstance(g, FixedGate):
+                    out.append(Op(g, None, tag="fixed"))
+                elif slot is None:
+                    out.append(Op(g, None, sc, fa, tag=L.kind))
+                else:
+                    out.append(Op(g, off + slot, sc, tag=L.kind))
+            off += len(L.params)
+        return out
+
+    def gen_counter(self) -> Counter:
+        """Distinct generators of the parametrised ops with multiplicity (spec 8.1 generator rule).
+        Ops whose angle is 0 and frozen (inactive PECT parameters) are skipped unless the layer says
+        `count_zero`. Gate-level circuits (fixed Clifford gates present): every rotation generator is
+        conjugated by all fixed gates applied after it (plan 4.6), so the algebra is that of the circuit."""
+        c = Counter()
+        self.gen_objs = {}
+        has_fixed = any(isinstance(g, FixedGate) for L in self.layers for g, *_ in L.ops)
+        items = []
+        off = 0
+        for L in self.layers:
+            for g, slot, sc, fa in L.ops:
+                if isinstance(g, FixedGate):
+                    items.append(("fixed", g))
+                    continue
+                if slot is None:
+                    if fa == 0:
+                        continue
+                else:
+                    k = off + slot
+                    if k < len(self.params) and self.params[k] == 0 and not self.trainable[k] \
+                            and not L.meta.get("count_zero"):
+                        continue
+                items.append(("gen", g))
+            off += len(L.params)
+        if has_fixed:
+            items = _conjugate_through_fixed(items)
+        for kind, g in items:
+            if kind == "gen":
+                c[g.name] += 1
+                self.gen_objs[g.name] = g
+        return c
+    def refresh(self, ctx):
+        self.psi = ctx.engine.run(self.ops(), self.params, self.problem.psi0)
+        self.E = self.problem.energy(self.psi)
+        return self
+
+    def copy(self):
+        s = State.__new__(State)
+        s.__dict__.update(self.__dict__)
+        s.layers = [Layer(list(L.ops), list(L.params), L.name, L.kind, L.trainable, dict(L.meta)) for L in self.layers]
+        s.params = self.params.copy()
+        s.trainable = self.trainable.copy()
+        s.info = dict(self.info)
+        return s
+
+    @property
+    def n_params(self):
+        return int(len(self.params))
+
+    def n_layers(self, kind=None):
+        return sum(1 for L in self.layers if kind is None or L.kind == kind)
+
+
+_CONJ_CACHE = {}
+
+
+def conjugate_string(x, z, gates, n):
+    """W P W^dag for Clifford gates applied in order (nearest first); returns (x', z') (sign dropped)."""
+    from hpcqc.conventions import wire_bit
+    for G in gates:
+        nm = G.name
+        if nm == "h":
+            b = wire_bit(G.wires[0], n)
+            xb, zb = x & b, z & b
+            x, z = (x & ~b) | zb, (z & ~b) | xb
+        elif nm in ("s", "sdg"):
+            b = wire_bit(G.wires[0], n)
+            if x & b:
+                z ^= b
+        elif nm in ("cx", "cnot"):
+            c, t = (wire_bit(w, n) for w in G.wires)
+            if x & c:
+                x ^= t
+            if z & t:
+                z ^= c
+        elif nm == "cz":
+            a, b = (wire_bit(w, n) for w in G.wires)
+            if x & b:
+                z ^= a
+            if x & a:
+                z ^= b
+        elif nm == "swap":
+            a, b = (wire_bit(w, n) for w in G.wires)
+            for m in ("x", "z"):
+                v = x if m == "x" else z
+                va, vb = bool(v & a), bool(v & b)
+                v = (v & ~(a | b)) | (b if va else 0) | (a if vb else 0)
+                if m == "x":
+                    x = v
+                else:
+                    z = v
+        elif nm in ("x", "z"):
+            pass
+        else:
+            raise ValueError(f"cannot conjugate through {nm}")
+    return x, z
+
+
+def _conjugate_through_fixed(items):
+    from hpcqc.generators import PauliSum, pauli_name
+    out = []
+    fixed_after = []
+    for kind, g in reversed(items):
+        if kind == "fixed":
+            fixed_after.append(g)
+            continue
+        if not fixed_after:
+            out.append((kind, g))
+            continue
+        if getattr(g, "kind", "") != "pauli" or len(g.terms) != 1:
+            out.append((kind, g))      # non-Pauli generator: left unconjugated (documented limitation)
+            continue
+        _, x, z = g.terms[0]
+        n = g.n
+        xx, zz = conjugate_string(int(x), int(z), list(reversed(fixed_after)), n)
+        key = (xx, zz, n)
+        if key not in _CONJ_CACHE:
+            _CONJ_CACHE[key] = PauliSum(pauli_name(xx, zz, n), n, [(1.0, xx, zz)])
+        out.append((kind, _CONJ_CACHE[key]))
+    return list(reversed(out))
+
+
+@dataclass
+class Candidate:
+    name: str
+    gens: list                  # generators to append (one; several for MVP-CEO)
+    with_cost: bool = False
+    meta: dict = field(default_factory=dict)
+
+
+class Ctx:
+    """Everything a policy needs besides the state."""
+
+    def __init__(self, problem, engine=sv, budget=None, tracker=None, logger=None, trace=None, opt_spec=None,
+                 rng=None, params=None, diagnostics=None):
+        from hpcqc.budget import BudgetCounter
+        self.problem = problem
+        self.engine = engine
+        self.budget = budget or BudgetCounter(None)
+        self.tracker = tracker
+        self.logger = logger
+        self.trace = trace
+        self.opt_spec = opt_spec
+        self.rng = rng or np.random.default_rng(0)
+        self.params = params or {}
+        self.diag = diagnostics or {}
+        self.t0 = time.time()
+
+    def optimize(self, s: State, spec=None):
+        from hpcqc.optim import minimize
+        ops = s.ops()
+        pr = self.problem
+
+        def fg(x):
+            return self.engine.energy_grad(ops, x, pr.psi0, pr.H)
+
+        res = minimize(fg, s.params, spec or self.opt_spec, self.budget, mask=s.trainable, rng=self.rng)
+        s.params = res.x
+        s.refresh(self)
+        s.info["opt"] = res.summary()
+        return res
+
+
+class Policy:
+    """Base class: override the hooks. `name`, `family` are set by the registry."""
+    name = "base"
+    family = 0
+    defaults: dict = {}
+
+    def __init__(self, **params):
+        self.p = {**self.defaults, **params}
+
+    def init_state(self, ctx) -> State:
+        return State(ctx.problem)
+
+    def propose(self, s, ctx):
+        return []
+
+    def score(self, s, cands, ctx):
+        return np.zeros(len(cands))
+
+    def select(self, s, cands, scores, ctx):
+        if not cands:
+            return [], "no candidates"
+        return [cands[int(np.argmax(scores))]], None
+
+    def accept(self, s, chosen, ctx) -> State:
+        return s
+
+    def post_accept(self, s, ctx) -> State:
+        return s
+
+    def done(self, s, ctx):
+        return False, None
+
+    def describe(self):
+        return {"name": self.name, "family": self.family, "params": _jsonable(self.p)}
+
+    def hint_generators(self, ctx):
+        """Generators that may appear (for choosing the DLA backend). Default: cost + pool."""
+        out = []
+        pr = ctx.problem
+        if getattr(self, "cost_layer", False):
+            out.append(pr.HC)
+        try:
+            out += pr.pool(self.p.get("pool"))
+        except Exception:
+            pass
+        return out
+
+
+def _jsonable(d):
+    out = {}
+    for k, v in d.items():
+        if isinstance(v, (int, float, str, bool, type(None))):
+            out[k] = v
+        elif isinstance(v, (list, tuple)) and all(isinstance(a, (int, float, str, bool)) for a in v):
+            out[k] = list(v)
+        else:
+            out[k] = str(v)
+    return out
+
+
+def grow(policy: Policy, ctx: Ctx, max_steps: int = 10_000):
+    """Run a policy to completion. Returns the final State (logger holds the record)."""
+    pr = ctx.problem
+    s = policy.init_state(ctx)
+    gens_prev = Counter()
+    _after_step(policy, s, ctx, gens_prev, initial=True)
+    gens_prev = s.gen_counter()
+    reason = None
+    while s.step < max_steps:
+        stop, why = policy.done(s, ctx)
+        if stop:
+            reason = why
+            break
+        if ctx.budget.exhausted():
+            reason = "budget"
+            break
+        if ctx.diag.get("max_wall_s") and time.time() - ctx.t0 > ctx.diag["max_wall_s"]:
+            reason = "time_limit"
+            break
+        ctx.budget.step = s.step + 1
+        b0 = ctx.budget.snapshot()
+        cands = policy.propose(s, ctx)
+        scores = policy.score(s, cands, ctx)
+        chosen, why = policy.select(s, cands, scores, ctx)
+        if not chosen:
+            reason = why or "converged"
+            break
+        sel_units = ctx.budget.used - b0["used"]
+        s = policy.accept(s, chosen, ctx)
+        s = policy.post_accept(s, ctx)
+        s.step += 1
+        s.info["budget_step"] = ctx.budget.used - b0["used"]
+        s.info["budget_sel"] = sel_units
+        s.info["chosen"] = [c.name for c in chosen]
+        gens_prev = _after_step(policy, s, ctx, gens_prev)
+    else:
+        reason = "max_steps"
+    s.info["stop_reason"] = reason
+    if ctx.tracker is not None:
+        ctx.tracker.close(wait_s=ctx.diag.get("dla_wait_at_end_s", 0.0))
+    if ctx.logger is not None:
+        ctx.logger.finish(s, ctx, reason)
+    if ctx.trace is not None:
+        ctx.trace.finish(s, ctx, reason)
+    return s
+
+
+def _after_step(policy, s, ctx, gens_prev, initial=False):
+    """DLA update, metrics, logging and trace after a structural change."""
+    pr = ctx.problem
+    gens_now = s.gen_counter()
+    dla = None
+    if ctx.tracker is not None and ctx.tracker.enabled:
+        added = [g for g in gens_now if g not in gens_prev]
+        removed = [g for g in gens_prev if g not in gens_now]
+        for gname in removed:
+            dla = ctx.tracker.remove(gname)
+        for gname in added:
+            dla = ctx.tracker.add(gname, s.gen_objs[gname])
+        if dla is None:
+            dla = ctx.tracker.current()
+        if removed:
+            dla["removed"] = removed
+    m = pr.metrics(s.psi)
+    rank = None
+    if ctx.diag.get("metric_rank", True) and s.n_params and s.n_params <= ctx.diag.get("metric_rank_max_params", 400):
+        # incremental forward-mode tangents (exact): reused while the circuit only grows and old angles are fixed
+        # (feedback methods); recomputed otherwise. FALQON test T12: 57 s of 59 s were O(L^2)-per-step recomputation.
+        cache = getattr(ctx, "_tangents", None)
+        if cache is None:
+            cache = ctx._tangents = sv.TangentCache()
+        try:
+            rank = sv.metric_rank_cached(cache, s.ops(), s.params, pr.psi0, s.n_params)
+        except Exception:
+            rank = None
+    try:                                                    # circuit cost (Pauli-gadget CNOTs; None off the qubit form)
+        from hpcqc.diagnostics.circuit_cost import circuit_cnots
+        cnots = circuit_cnots(s.ops()) if pr.kind != "feasible" else None
+    except Exception:
+        cnots = None
+    rec = {
+        "step": s.step, "E": m["E"], "metrics": m, "n_params": s.n_params, "n_layers": len(s.layers), "cnots": cnots,
+        "n_cost_layers": sum(1 for L in s.layers if L.kind == "qaoa" or L.meta.get("cost")),
+        "budget": ctx.budget.used, "budget_step": s.info.get("budget_step", 0),
+        "budget_sel": s.info.get("budget_sel", 0), "wall_s": round(time.time() - ctx.t0, 4),
+        "chosen": s.info.get("chosen", []), "selection": s.info.pop("selection", None),
+        "opt": s.info.pop("opt", None), "prune": s.info.pop("prune", None),
+        "feedback": s.info.pop("feedback", None), "extra": s.info.pop("extra", None),
+        "dla": dla, "metric_rank": rank, "n_generators": len(gens_now),
+        "reached": pr.reached(m),
+    }
+    s.history.append(rec)
+    if ctx.logger is not None:
+        ctx.logger.step(rec)
+    if ctx.trace is not None:
+        ctx.trace.step(rec, s, ctx, initial=initial)
+    return gens_now
+
+
+# ---------------------------------------------------------------- registry
+
+@dataclass
+class MethodSpec:
+    name: str
+    family: int                    # 0 = static/control, 1..4 = review families
+    applies_to: set
+    factory: object
+    defaults: dict
+    reference: str
+    code_source: str
+    needs: set = field(default_factory=set)      # e.g. {'cost'} (needs a cost Hamiltonian), {'onehot'}
+    doc: str = ""
+
+
+REGISTRY: dict[str, MethodSpec] = {}
+
+
+def register(name, family, applies_to, reference="", code_source="", needs=(), doc="", **defaults):
+    def deco(cls):
+        REGISTRY[name] = MethodSpec(name, family, set(applies_to), cls, defaults, reference, code_source,
+                                    set(needs), doc or (cls.__doc__ or "").strip().split("\n")[0])
+        return cls
+    return deco
+
+
+def compatible(spec: MethodSpec, problem) -> tuple[bool, str]:
+    if not (spec.applies_to & problem.tags):
+        return False, f"{spec.name} applies to {sorted(spec.applies_to)}, problem is {sorted(problem.tags)}"
+    for need in spec.needs:
+        if need not in problem.tags and not (need == "cost" and problem.kind in ("qubit", "feasible")
+                                             and problem.tags & {"maxcut", "tsp", "chain"}):
+            return False, f"{spec.name} needs {need}"
+    return True, ""
+
+
+def make_policy(name, **params) -> Policy:
+    load_methods()
+    spec = REGISTRY[name]
+    allowed = set(getattr(spec.factory, "defaults", {}) or {}) | set(spec.defaults)
+    unknown = set(params) - allowed
+    if allowed and unknown:
+        raise ValueError(f"{name}: unknown parameter(s) {sorted(unknown)}; allowed: {sorted(allowed)}")
+    pol = spec.factory(**{**spec.defaults, **params})
+    pol.name, pol.family = name, spec.family
+    pol.spec = spec
+    return pol
+
+
+def load_methods():
+    from hpcqc.methods import static, grow as _g, feedback, search  # noqa: F401

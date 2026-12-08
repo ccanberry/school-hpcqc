@@ -1,0 +1,16 @@
+# DLA heis8/exchange D1 sequence, mode=dense, batch=8
+# date 2026-12-07 22:42:50; git 38e31ce (branch thesis, hpcqc/ dirty)
+# python 3.11.18; numpy 2.3.1; scipy 1.16.0; cupy 14.2.0
+# Linux-6.6.87.2-microsoft-standard-WSL2-x86_64-with-glibc2.35; cores 22; RAM 15.3 GB; GPU NVIDIA GeForce RTX 4070 Laptop GPU, 597.01; load avg (1.03369140625, 1.86572265625, 4.296875)
+# HPCQC_THREADS=1 HPCQC_DEVICE=auto
+# command: scripts/bench/dla_heis8_exchange.py dense 8
+k	op	dim	status	seconds	mode	upper	D1_exact_dim	D1_exact_s
+1	XY-YX(0,1)	1	exact	0.00	dense	2	1	0.0006
+2	XY-YX(2,3)	2	exact	0.00	dense	4	2	0.0006
+3	XY-YX(4,5)	3	exact	0.00	dense	6	3	0.0004
+4	XY-YX(6,7)	4	exact	0.00	dense	8	4	0.0005
+5	XY-YX(3,4)	8	exact	0.00	dense	16	8	0.0024
+6	XY-YX(1,2)	16	exact	0.00	dense	32	16	0.0043
+7	XY-YX(5,6)	28	exact	0.00	dense	56	28	0.0071
+8	XY-YX(0,3)	3136	exact	77.89	dense	8064	3136	156.1014
+# total 77.9 s

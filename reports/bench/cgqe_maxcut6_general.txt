@@ -1,0 +1,35 @@
+=== cgqe_general-maxcut6-conditional_gqe[budget_evals2000_checkpointgeneral]-none-s0  (Family 4: conditional_gqe (adapter))
+[conditional_gqe|maxcut6] start E=0.000000 r=0.615 p_opt=0.031 err=2.56 | dim g=0 exact 0.00s
+[conditional_gqe|maxcut6] k=1 +conditional_gqe E=-2.560019 r=1.000 p_opt=1.000 err=2.66e-15 p=6 budget +1 (sel 0) =1 | dim g=14 exact 0.00s | rank 1
+    offline_cost: 2000
+    adapter_wall_s: 93.4
+    adapter_E: -2.560018936969465
+    adapter_device: cuda
+[conditional_gqe|maxcut6] done: adapter finished; steps=1 params=6 E=-2.560019 budget=1 (selection 0, optimiser 1)
+[conditional_gqe|maxcut6] target reached at step 1 with budget 1
+[conditional_gqe|maxcut6] final dim g = 14 (exact)
+[conditional_gqe|maxcut6] E:  @
+
+	Command being timed: "uv run --no-sync hpcqc learn --problem maxcut6 --methods conditional_gqe --set budget_evals=2000 checkpoint=general --no-plot -v --name cgqe_general --out results/learn/cgqe"
+	User time (seconds): 29.70
+	System time (seconds): 7.81
+	Percent of CPU this job got: 38%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 1:36.38
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 3050808
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 7788
+	Minor (reclaiming a frame) page faults: 757385
+	Voluntary context switches: 670704
+	Involuntary context switches: 280
+	Swaps: 0
+	File system inputs: 3797488
+	File system outputs: 49872
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0

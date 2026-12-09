@@ -44,7 +44,7 @@ def main():
     cell = defaultdict(list)  # (variant, cities, seed, pool) -> [first-hit budget or None]
     step0 = defaultdict(int)
     nrun = defaultdict(int)
-    for f in sorted(glob.glob(os.path.join(str(resolve(a.dir)), "*.json"))):
+    for f in sorted(f for d in a.dir.split(",") for f in glob.glob(os.path.join(str(resolve(d)), "*.json"))):
         r = json.load(open(f))
         m = re.search(r"cities(\d+)_encodingfeasible_seed(\d+)", r["run_id"])
         c, s = int(m.group(1)), int(m.group(2))

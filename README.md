@@ -10,7 +10,7 @@ variants are in one catalogue. You can:
 
 An exact logger computes the dynamical Lie algebra (DLA) of the ansatz at every step.
 
-It is the experiment code of the M.Sc. thesis *The Algebraic Boundaries of Geometric Growth* (TUM, CAPS). The
+earlier seminar code is on the branch `seminar`; the commit this rewrite started from is tagged `v0-seminar`.
 earlier seminar version stays on `master` and under the tag `v0-seminar`.
 
 ## Install

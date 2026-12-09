@@ -864,6 +864,99 @@ instance per family under gradient selection.
 
 Reproduce: `hpcqc run configs/probe/p6_selection.yaml --jobs 6`, then `scripts/bench/p6_selection_summary.py`.
 
+### 3.10 Why runs stop: stall classification and pool floors (2026-12-08/09)
+
+Question: when an adaptive run stops before its target, is the cause the algebra (the state cannot reach the ground
+state), the pool (no single operator sees the slope), the optimiser (a trap), or just the threshold?
+
+Method (`src/hpcqc/diagnostics/stalls.py`, tests `tests/unit/test_stalls.py`):
+- The final state is rebuilt from the run JSON.
+- The Riemannian gradient over u(d) has squared norm 2 Var(H); this is unit-tested.
+- Its shares are computed:
+  - inside the reachable block (f_block);
+  - inside the pool's algebra (f_alg);
+  - on the best single pool operator (f_pool);
+  - on the best new cost + mixer layer (f_layer).
+- The pool floor (the lowest energy the pool can reach) comes from the exact block algebra over GF(p). It is exact
+  when the algebra acts fully on the block, and a lower bound otherwise.
+- Classes, in this order:
+  - target;
+  - eigenstate;
+  - algebra (f_alg ≈ 0 at the floor);
+  - trapped / stationary (f_alg ≈ 0 above the floor);
+  - pool (f_alg > 0 but f_pool, f_layer ≈ 0);
+  - visible (a pool direction still had slope).
+- Runs: every pool-based run of P1, P3, P4 and P5 with d ≤ 1024. Floors: 117 problem × pool cases (TSP 4–6
+  cities, ring6/8, MaxCut 6–10, H2/H4/LiH).
+- `scripts/bench/stall_diagnostic.py --jobs 16 --time-cap 900`, 11.8 h on the laptop.
+
+| why the run stopped | runs (of 518 classified; 46 skipped: 43 without a pool, 3 with d > 1024) |
+|---|---|
+| target reached | 473 |
+| visible: stopped by the threshold or the step cap while a pool direction still had slope | 43: 37 by max\|g\| < ε (14 in P5, 14 in P4, 6 in P1, 3 in P3), 5 by p_max, 1 by an empty pool |
+| pool wall | 2: ring8 with x_single (P3) and ring6 with x_single (P4, f_alg = 0.125, f_pool ≈ 1e-25) |
+| algebra wall, trap or stationary point | 0 |
+
+Pool floors:
+- In all 117 cases the ground state lies in the reachable block.
+- The algebra on the block is not full in 12 of them, so the floor there is only a lower bound:
+  - h2 qubit (6); h4 fermionic (1582) and qubit (2016); ring6 x_single and x_plus (66);
+  - LiH qubit and MaxCut 8/10 multi_qubit, where the closure was capped;
+  - tsp5f city (79 of 143; 3.12 and the ideas document).
+
+Findings:
+1. **No run stopped at an algebra wall.** On these problems every pool's reachable block holds a ground state,
+   and no stop came from the algebra.
+2. **The 43 premature stops are threshold stops with a visible slope:** the absolute-ε artefact of 3.8, which the
+   relative stop of 3.12 removes.
+3. **Pool walls exist but are rare:** 2 of 518, both single-X pools on rings. These are the deep walls: on ring8 no
+   pool operator or nested commutator up to depth 3 sees the slope; depth 4 sees 0.0039 of it, depth 10 all of it.
+   → The algebra-window method (switch or extend the pool at a wall) has a narrow use case on these problems.
+
+Reproduce: `scripts/bench/stall_diagnostic.py --runs results/probe/p3,results/probe/p4,results/probe/p1,results/probe/p5_eps
+--jobs 16 --time-cap 900` → `reports/generated/stalls/{stalls.json,floors.json,stall_diagnostic.md}`.
+
+### 3.11 The deep-circuit variance formula as a pre-run predictor of the pool effect; TSP-7 (2026-12-08/09)
+
+Question:
+- Random ADAPT drifts toward the deep random ensemble of its pool's group, where the gradient variance is fixed by
+  the algebra (Ragone et al. 2024, Theorem 1; 3.2).
+- Does Var_grad(city) / Var_grad(pos), computed exactly before any run, predict the measured budget ratio
+  budget(pos) / budget(city) of random growth?
+
+Method:
+- `scripts/bench/p5_variance_prediction.py predict` (exact algebra, normalised mean gradient variance), then
+  `compare` against P5 (4–6 cities) and P7b/P7c (7 cities, 10 instances, p_max 150).
+- The prediction depends only on the algebra and the start state, so it is one value per size. Correlations within
+  a size are meaningless; the script compares the predicted value with the median measured ratio per size. An
+  earlier version printed a pooled Spearman ρ = 0.82; it was dropped as a size-step artefact.
+
+| cities | instances | algebra city / pos | predicted | measured, random growth: median [IQR] | measured, gradient |
+|---|---|---|---|---|---|
+| 4 | 9 | 18 / 36 | 1.70 | 0.84 [0.82, 1.00] | 1.05 |
+| 5 | 10 | 145 / 576 | 2.07 | **2.11** [1.84, 7.42] | 1.28 |
+| 6 | 4 | 7199 / 14 400 | 1.98 | **2.01** [1.83, 4.03] | 1.17 |
+| 7 | 10 | not computed | – | 0.87 [min 0.19, max 4.12]; city cheaper on 4 of 10, p = 0.70 | 0.85 (4 of 10) |
+
+Findings:
+1. **At 5 and 6 cities the formula predicts the random-growth ratio before any run** (2.07 vs 2.11; 1.98 vs 2.01).
+2. **At 4 and 7 cities it fails.**
+   - At 4 cities the problem has 3 tours and is too small for the deep regime.
+   - At 7 cities the city pool is no longer cheaper (4 of 10). With p_max 150 every run reaches the target, so the
+     runs are not censored. Why the effect disappears at 7 cities is open: random growth may reach the target
+     before the circuit approaches the deep ensemble.
+
+→ The pool claim narrows to: **the algebra predicts the cost of random growth at 5–6 cities**, not as a general
+size law. Gradient selection shows no consistent pool effect at any size.
+
+Reproduce:
+- `p5_variance_prediction.py predict --cities 4,5 …` (and `--cities 6`), then
+  `compare --pred reports/generated/varpred/pred_45.jsonl,pred_6a.jsonl,pred_6b.jsonl` →
+  `reports/generated/varpred/compare_all.md`;
+- TSP-7: `hpcqc run configs/probe/p7b_tsp7.yaml` and `p7c_tsp7.yaml`, then
+  `p5_eps_summary.py --dir results/probe/p7b_tsp7,results/probe/p7c_tsp7` →
+  `reports/generated/p7_tsp7_10inst_summary.md`.
+
 ### 3.12 A scale-free stop rule for ADAPT: the gradient factorises into convergence × visibility (probes P8, P8b; 2026-12-08 evening)
 
 Question: why does the absolute threshold misbehave (3.8), and is there a stop rule that needs no tuning per
@@ -1009,6 +1102,38 @@ Caveats:
 Reproduce: `hpcqc run configs/probe/p8_stoprule.yaml --jobs 10`; `hpcqc run configs/probe/p8b_stoprule.yaml --jobs
 12`; `scripts/bench/p8_stoprule_replay.py` → `reports/generated/p8_stoprule_replay.{md,json}`; tests in
 `tests/unit/test_relative_stop.py`.
+
+### 3.13 The stop rule at larger sizes: MaxCut 10–14, LiH, H6 (probes P9, P9b; 2026-12-09 night)
+
+Question: does ΔH / ΔH0 < 0.01 (3.12) keep working beyond the small problems?
+
+Setup:
+- `configs/probe/p9_sizes.yaml` (96 runs): weighted MaxCut n = 10, 12 (10 calibration seeds each) and LiH at bond
+  lengths 1.0, 1.57, 2.0 and 2.5 Å.
+- `configs/probe/p9b_sizes.yaml` (44 runs): MaxCut n = 14 and H6.
+- The same design as P8: stops disabled, both criteria logged, every threshold replayed. Pools x_plus and
+  multi_qubit for MaxCut, fermionic and qubit for the molecules. Published arm and fully scale-free arm.
+
+| ρ = 1e-3, families MaxCut-10, -12, -14, LiH, H6 | worst premature | worst overshoot |
+|---|---|---|
+| published ε = 1e-3 | 5 % (MaxCut-10) | 1.2 |
+| published ε = 1e-5 | 0 % | 1.4 |
+| published ε = 1e-6 | 0 % | 1.6 |
+| **δ = 0.01, τ off, scale-free** | 5 % (MaxCut-12, one run) | 1.4 |
+| δ = 0.01, τ off, units of H | 0 % | 1.5 |
+
+Findings:
+1. **The relative stop works at every size tested.** With P8 it works on all 12 families: TSP 5–6, MaxCut 6–14,
+   rings, H4, LiH and H6.
+2. **Here the absolute ε works too**, as derivation 2 of 3.12 predicts. The step-0 threshold ≈ 4 γ0 ΔH0² is about
+   0.25 on MaxCut-14 (ΔH0 ≈ 2.6), so every usual ε is far below it.
+
+→ The relative rule's advantage is robustness, not a gain at natural scales: one setting that works on every
+family and cost scale, including the small-scale problems where ε fails (TSP: 3.8, 3.12).
+
+Reproduce: `hpcqc run configs/probe/p9_sizes.yaml --jobs 10`, then `p9b_sizes.yaml --jobs 16`, then
+`scripts/bench/p8_stoprule_replay.py --dir results/probe/p9_sizes,results/probe/p9b_sizes --out
+reports/generated/p9_sizes_replay.md`.
 
 ## 4. Simulation on the GPU
 
@@ -1228,7 +1353,7 @@ sizes. E0 = exact ground energy of the preset: tfim4 −3.42703, h2 −1.04022 (
 - Does the pool effect survive gradient selection? **On calibration instances, no** (3.8, 3.9). Random growth:
   the smaller pool is cheaper on the TSP (14 of 14 at 5–6 cities, size-matched pools) and MaxCut. Gradient
   selection: no difference on the TSP, the larger pool cheaper on MaxCut, the smaller cheaper on H4. E2 (d) on the
-  frozen test set decides for the thesis.
+  frozen test set decides for the thesis. At 7 cities the random-growth effect is gone (4 of 10; 3.11): the claim holds at 5–6 cities only.
 
 ---
 
@@ -1378,6 +1503,9 @@ Environment: `export UV_PROJECT_ENVIRONMENT=$HOME/.venvs/hpcqc`, run from the re
 | Section 3.8 / probe P5 | `hpcqc run configs/probe/p5_eps.yaml --jobs 6`; `scripts/bench/p5_eps_summary.py` | `results/probe/p5_eps/`, `reports/generated/p5_eps_summary.md` |
 | Section 3.9 / probe P6 | `hpcqc run configs/probe/p6_selection.yaml --jobs 6`; `scripts/bench/p6_selection_summary.py` | `results/probe/p6_selection/`, `reports/generated/p6_selection_summary.md` |
 | Section 3.12 / probes P8, P8b | `hpcqc run configs/probe/p8_stoprule.yaml --jobs 10`; `hpcqc run configs/probe/p8b_stoprule.yaml --jobs 12`; `scripts/bench/p8_stoprule_replay.py` | `results/probe/p8_stoprule/`, `reports/generated/p8_stoprule_replay.{md,json}` |
+| Section 3.10 / stall classification | `scripts/bench/stall_diagnostic.py --runs results/probe/p3,results/probe/p4,results/probe/p1,results/probe/p5_eps --jobs 16 --time-cap 900` | `reports/generated/stalls/` |
+| Section 3.11 / variance prediction, TSP-7 | `scripts/bench/p5_variance_prediction.py predict|compare`; `hpcqc run configs/probe/p7b_tsp7.yaml`, `p7c_tsp7.yaml`; `scripts/bench/p5_eps_summary.py --dir results/probe/p7b_tsp7,results/probe/p7c_tsp7` | `reports/generated/varpred/compare_all.md`, `reports/generated/p7_tsp7_10inst_summary.md` |
+| Section 3.13 / probes P9, P9b | `hpcqc run configs/probe/p9_sizes.yaml`, `p9b_sizes.yaml`; `scripts/bench/p8_stoprule_replay.py --dir results/probe/p9_sizes,results/probe/p9b_sizes` | `reports/generated/p9_sizes_replay.md` |
 | Section 1.6 refactor regression | `scripts/bench/refactor_regression.py --ref results/demo` | `reports/generated/bench/refactor_regression.txt` |
 | tests quoted (N1, N3, N5, N12, T4, T12) | `pytest -q` (fast), `pytest -q -m slow` (slow) | — |
 

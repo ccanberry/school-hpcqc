@@ -53,8 +53,9 @@ def family(run):
     m = re.search(r"maxcut_n(\d+)", rid)
     if m:
         return f"MaxCut-{m.group(1)}", spec.get("seed"), 1.0
-    if "H4" in rid:
-        return "H4", spec.get("bond"), 1.0
+    m = re.search(r"molecule_([A-Za-z0-9]+)", rid)
+    if m:
+        return m.group(1), spec.get("bond"), 1.0
     m = re.search(r"(ring\d+)", rid)
     return m.group(1), 0, 1.0
 
@@ -167,7 +168,7 @@ def main():
     from hpcqc.paths import resolve
 
     runs = []
-    for f in sorted(glob.glob(os.path.join(str(resolve(a.dir)), "*.json"))):
+    for f in sorted(f for d in a.dir.split(",") for f in glob.glob(os.path.join(str(resolve(d)), "*.json"))):
         r = json.load(open(f))
         fam, inst, scale = family(r)
         rows, dH0 = trajectory(r)

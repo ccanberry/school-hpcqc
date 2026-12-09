@@ -1,0 +1,27 @@
+# Probe P9b: the next rung of the P9 size ladder (MaxCut n = 14, H6), same design; runs after P9 and P7c.
+# sizes? Same design as P8/P8b (stops disabled, max|g|, max s and dH logged at every selection, replayed offline
+# with scripts/bench/p8_stoprule_replay.py --dir results/probe/p9b_sizes): weighted MaxCut n = 10, 12 and LiH at
+# four bond lengths, published arm (gamma0 = 0.01 in units of H) and the fully scale-free arm. Calibration seeds.
+name: p9b_sizes
+seeds_policy: calib
+blocks:
+  - problems:
+      - {type: maxcut, n: [14], weighted: true, seeds: [1090, 1091, 1092, 1093, 1094, 1095, 1096, 1097, 1098, 1099]}
+    methods:
+      - {name: adapt_qaoa, params: {pool: [x_plus, multi_qubit], stop_rule: relative, stop_tau: 0.0, stop_delta: 0.0,
+                                    gamma0_unit: abs, gamma0: 0.01, init_gamma: 0.01}}
+      - {name: adapt_qaoa, params: {pool: [x_plus, multi_qubit], stop_rule: relative, stop_tau: 0.0, stop_delta: 0.0,
+                                    gamma0_unit: dH0, opt_unit: dH0, gamma0: 0.02, init_gamma: 0.02}}
+  - problems:
+      - {type: molecule, name: H6}
+    methods:
+      - {name: adapt_vqe, params: {pool: [fermionic, qubit], stop_rule: relative, stop_tau: 0.0, stop_delta: 0.0,
+                                   opt_unit: [H, dH0]}}
+optimizers:
+  - {name: bfgs, gtol: 1.0e-5, maxiter: 500}
+budget: {B: null}
+diagnostics:
+  dla: {enabled: false}
+  metric_rank: false
+trace: {verbosity: 0, file: true}
+output: {dir: "results/probe/p9b_sizes", plots: false}

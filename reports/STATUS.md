@@ -244,7 +244,12 @@ zero-gradient operator; it now stops ("stalled").
     (median 1.32), gradient: 0.82 (`reports/generated/p7b_tsp7_summary.md`).
   - TSP-6 variance predictions: 1.98 predicted vs 2.01 measured on 4 instances
     (`reports/generated/varpred/compare_all.md`).
-- **Still running at wrap-up:** the stall diagnostic (`reports/generated/stalls/`).
+- **Overnight 2026-12-08/09 (all finished; FINDINGS 3.10, 3.11, 3.13):**
+  - stall classification: 473 of 518 runs reached the target, 43 stopped at the threshold with a visible
+    slope, 2 hit pool walls, none an algebra wall;
+  - TSP-7 on 10 instances: no random-growth pool effect (4 of 10), so the pool claim holds at 5–6 cities only;
+  - stop-rule size ladder (MaxCut 10–14, LiH, H6): the relative stop works on all 12 families; the absolute ε
+    also works at these natural scales.
 - **Wrap-up (2026-12-08):**
   - wrap-up document: https://claude.ai/artifact/JruCxA8Eu2kfA7nVZZCKwh (status, findings, directions,
     experiment phase, decisions);

@@ -9,7 +9,8 @@ Per problem (one dashboard per --facet value) the panels that have data:
                          chemical accuracy dotted)
   (b) convergence cost   the same against the measurement budget (spec 5.3 units, log axis)
   (c) energy             <H> per step, exact ground energy dashed
-  (d) circuit cost       CNOTs of the built circuit per step (naive Pauli-gadget count, uncompiled upper bound);
+  (d) circuit cost       CNOTs of the built circuit per step (Pauli gadgets / compiled TSP tour circuits;
+                         all-to-all, no routing);
                          parameters as a second panel
   (e) feasibility        P(feasible) per step (constrained problems only)
   (f) dim(DLA)           dim g_k per step (exact; triangles = lower bound when the closure hit its cap)

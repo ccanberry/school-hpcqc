@@ -1,0 +1,117 @@
+('ring', 4, 'QAOA-u') dim=11 exact 0.15s {}
+('ring', 4, 'PX-u') dim=56 saturated 0.22s {}
+('ring', 4, 'PX+-u') dim=56 saturated 0.21s {}
+('ring', 4, 'QAOA-w') dim=56 saturated 0.16s {}
+('ring', 4, 'PX-w') dim=56 saturated 0.22s {}
+('ring', 4, 'PX+-w') dim=56 saturated 0.23s {}
+('ring', 6, 'QAOA-u') dim=17 exact 0.18s {}
+('ring', 6, 'PX-u') dim=132 saturated 0.62s {}
+('ring', 6, 'PX+-u') dim=132 saturated 0.46s {}
+('ring', 6, 'QAOA-w') dim=132 saturated 0.72s {}
+('ring', 6, 'PX-w') dim=132 saturated 0.56s {}
+('ring', 6, 'PX+-w') dim=132 saturated 0.52s {}
+('ring', 8, 'QAOA-u') dim=23 exact 0.15s {}
+('ring', 8, 'PX-u') dim=240 saturated 0.33s {}
+('ring', 8, 'PX+-u') dim=240 saturated 0.31s {}
+('ring', 8, 'QAOA-w') dim=240 saturated 0.21s {}
+('ring', 8, 'PX-w') dim=240 saturated 0.45s {}
+('ring', 8, 'PX+-w') dim=240 saturated 0.25s {}
+('ring', 10, 'QAOA-u') dim=29 exact 0.16s {}
+('ring', 10, 'PX-u') dim=380 saturated 0.38s {}
+('ring', 10, 'PX+-u') dim=380 saturated 0.77s {}
+('ring', 10, 'QAOA-w') dim=380 saturated 0.35s {}
+('ring', 10, 'PX-w') dim=380 saturated 0.46s {}
+('ring', 10, 'PX+-w') dim=380 saturated 0.43s {}
+('ring', 12, 'QAOA-u') dim=35 exact 0.18s {}
+('ring', 12, 'PX-u') dim=552 saturated 0.68s {}
+('ring', 12, 'PX+-u') dim=552 saturated 0.48s {}
+('ring', 12, 'QAOA-w') dim=552 saturated 0.47s {}
+('ring', 12, 'PX-w') dim=552 saturated 0.52s {}
+('ring', 12, 'PX+-w') dim=552 saturated 0.57s {}
+('path', 4, 'QAOA-u') dim=16 exact 0.21s {}
+('path', 4, 'PX-u') dim=28 saturated 0.19s {}
+('path', 4, 'PX+-u') dim=28 saturated 0.14s {}
+('path', 4, 'QAOA-w') dim=28 saturated 0.14s {}
+('path', 4, 'PX-w') dim=28 saturated 0.2s {}
+('path', 4, 'PX+-w') dim=28 saturated 0.17s {}
+('path', 6, 'QAOA-u') dim=36 exact 0.19s {}
+('path', 6, 'PX-u') dim=66 saturated 0.27s {}
+('path', 6, 'PX+-u') dim=66 saturated 0.31s {}
+('path', 6, 'QAOA-w') dim=66 saturated 0.39s {}
+('path', 6, 'PX-w') dim=66 saturated 0.29s {}
+('path', 6, 'PX+-w') dim=66 saturated 0.27s {}
+('path', 8, 'QAOA-u') dim=64 exact 0.22s {}
+('path', 8, 'PX-u') dim=120 saturated 0.26s {}
+('path', 8, 'PX+-u') dim=120 saturated 0.19s {}
+('path', 8, 'QAOA-w') dim=120 saturated 0.19s {}
+('path', 8, 'PX-w') dim=120 saturated 0.21s {}
+('path', 8, 'PX+-w') dim=120 saturated 0.19s {}
+('path', 10, 'QAOA-u') dim=100 exact 0.19s {}
+('path', 10, 'PX-u') dim=190 saturated 0.28s {}
+('path', 10, 'PX+-u') dim=190 saturated 0.32s {}
+('path', 10, 'QAOA-w') dim=190 saturated 0.23s {}
+('path', 10, 'PX-w') dim=190 saturated 0.39s {}
+('path', 10, 'PX+-w') dim=190 saturated 0.29s {}
+('path', 12, 'QAOA-u') dim=144 exact 0.22s {}
+('path', 12, 'PX-u') dim=276 saturated 0.29s {}
+('path', 12, 'PX+-u') dim=276 saturated 0.29s {}
+('path', 12, 'QAOA-w') dim=276 saturated 0.3s {}
+('path', 12, 'PX-w') dim=276 saturated 0.42s {}
+('path', 12, 'PX+-w') dim=276 saturated 0.39s {}
+('maxcut', 6, 'prism: QAOA') dim=2046 saturated 49.41s {}
+('maxcut', 6, 'prism: HC + first 8 ADAPT ops') dim=510 exact 1.18s {}
+('maxcut', 6, 'prism: HC + multi_qubit pool') dim=4095 saturated 11.3s {}
+('maxcut', 6, 'K33: QAOA') dim=1056 exact 26.7s {}
+('maxcut', 6, 'K33: HC + first 8 ADAPT ops') dim=496 exact 1.09s {}
+('maxcut', 6, 'K33: HC + multi_qubit pool') dim=4095 saturated 14.05s {}
+('molecule', 4, 'H2 0.74 fermionic') dim=6 saturated 0.27s {'block_size': 4, 'dim_block': 6}
+('molecule', 4, 'H2 0.74 qubit') dim=24 exact 0.24s {'block_size': 4, 'dim_block': 6}
+('molecule', 8, 'H4 0.75 fermionic') dim=630 saturated 26.93s {'block_size': 36, 'dim_block': 630}
+('molecule', 8, 'H4 0.75 qubit') dim=8064 exact 3.27s {'block_size': 64, 'dim_block': 2016}
+('molecule', 8, 'H4 1.0 fermionic') dim=630 saturated 27.42s {'block_size': 36, 'dim_block': 630}
+('molecule', 8, 'H4 1.0 qubit') dim=8064 exact 2.81s {'block_size': 64, 'dim_block': 2016}
+('molecule', 8, 'H4 1.5 fermionic') dim=630 saturated 21.42s {'block_size': 36, 'dim_block': 630}
+('molecule', 8, 'H4 1.5 qubit') dim=8064 exact 2.55s {'block_size': 64, 'dim_block': 2016}
+('molecule', 8, 'H4 2.0 fermionic') dim=630 saturated 22.62s {'block_size': 36, 'dim_block': 630}
+('molecule', 8, 'H4 2.0 qubit') dim=8064 exact 2.97s {'block_size': 64, 'dim_block': 2016}
+('molecule', 10, 'LiH 1.2 fermionic') dim=300 saturated 26.79s {'block_size': 25, 'dim_block': 300}
+('molecule', 10, 'LiH 1.2 qubit') dim=130560 exact 35.9s {'block_size': 256, 'dim_block': 32640}
+('molecule', 10, 'LiH 1.57 fermionic') dim=300 saturated 24.07s {'block_size': 25, 'dim_block': 300}
+('molecule', 10, 'LiH 1.57 qubit') dim=130560 exact 37.64s {'block_size': 256, 'dim_block': 32640}
+('molecule', 10, 'LiH 2.4 fermionic') dim=300 saturated 28.15s {'block_size': 25, 'dim_block': 300}
+('molecule', 10, 'LiH 2.4 qubit') dim=130560 exact 46.4s {'block_size': 256, 'dim_block': 32640}
+('molecule', 10, 'LiH 3.2 fermionic') dim=300 saturated 23.24s {'block_size': 25, 'dim_block': 300}
+('molecule', 10, 'LiH 3.2 qubit') dim=130560 exact 35.41s {'block_size': 256, 'dim_block': 32640}
+Traceback (most recent call last):
+  File "/mnt/c/Users/krono/Desktop/TUM/Thesis/school-hpcqc/scripts/thesis/e0_census.py", line 191, in <module>
+    main()
+  File "/mnt/c/Users/krono/Desktop/TUM/Thesis/school-hpcqc/scripts/thesis/e0_census.py", line 133, in main
+    for meta, pr, gens, cap in it:
+  File "/mnt/c/Users/krono/Desktop/TUM/Thesis/school-hpcqc/scripts/thesis/e0_census.py", line 70, in tsp_rows
+    yield dict(family="tsp", size=n, set=name, pool_size=pool_size, F=pr.dim), pr, gens, cap
+                                                                      ^^^^^^
+AttributeError: 'Problem' object has no attribute 'dim'
+('tsp', 3, 'HC+HM') dim=2 exact 0.15s {'dim_sector_Rp': 1, 'dim_sector_Rm': 1} ref=2 OK
+('tsp', 3, 'HC+city') dim=2 exact 0.1s {'dim_sector_Rp': 1, 'dim_sector_Rm': 1} ref=2 OK
+('tsp', 3, 'HC+pos') dim=2 exact 0.13s {'dim_sector_Rp': 1, 'dim_sector_Rm': 1} ref=2 OK
+('tsp', 3, 'HC+adj') dim=2 exact 0.09s {'dim_sector_Rp': 1, 'dim_sector_Rm': 1} ref=2 OK
+('tsp', 3, 'HC+G') dim=2 exact 0.11s {'dim_sector_Rp': 1, 'dim_sector_Rm': 1} ref=2 OK
+('tsp', 4, 'HC+HM') dim=18 exact 0.1s {'dim_sector_Rp': 9, 'dim_sector_Rm': 9} ref=18 OK
+('tsp', 4, 'HC+city') dim=18 exact 0.11s {'dim_sector_Rp': 9, 'dim_sector_Rm': 9} ref=18 OK
+('tsp', 4, 'HC+pos') dim=36 saturated 0.12s {'dim_sector_Rp': None, 'dim_sector_Rp_status': 'n/a', 'dim_sector_Rm': None, 'dim_sector_Rm_status': 'n/a'} ref=36 OK
+('tsp', 4, 'HC+adj') dim=36 saturated 0.1s {'dim_sector_Rp': None, 'dim_sector_Rp_status': 'n/a', 'dim_sector_Rm': None, 'dim_sector_Rm_status': 'n/a'} ref=36 OK
+('tsp', 4, 'HC+G') dim=36 saturated 0.12s {'dim_sector_Rp': None, 'dim_sector_Rp_status': 'n/a', 'dim_sector_Rm': None, 'dim_sector_Rm_status': 'n/a'} ref=36 OK
+('tsp', 4, 'G only') dim=15 exact 0.12s {'dim_sector_Rp': None, 'dim_sector_Rp_status': 'n/a', 'dim_sector_Rm': None, 'dim_sector_Rm_status': 'n/a'} ref=15 OK
+('tsp', 4, 'pos only') dim=4 exact 0.13s {'dim_sector_Rp': None, 'dim_sector_Rp_status': 'n/a', 'dim_sector_Rm': None, 'dim_sector_Rm_status': 'n/a'} ref=4 OK
+('tsp', 5, 'HC+HM') dim=145 exact 0.23s {'dim_sector_Rp': 79, 'dim_sector_Rm': 67} ref=145 OK
+('tsp', 5, 'HC+city') dim=145 exact 0.32s {'dim_sector_Rp': 79, 'dim_sector_Rm': 67} ref=145 OK
+('tsp', 5, 'HC+pos') dim=576 saturated 0.46s {'dim_sector_Rp': None, 'dim_sector_Rp_status': 'n/a', 'dim_sector_Rm': None, 'dim_sector_Rm_status': 'n/a'} ref=576 OK
+('tsp', 5, 'HC+adj') dim=576 saturated 0.52s {'dim_sector_Rp': None, 'dim_sector_Rp_status': 'n/a', 'dim_sector_Rm': None, 'dim_sector_Rm_status': 'n/a'} ref=576 OK
+('tsp', 5, 'HC+G') dim=576 saturated 0.92s {'dim_sector_Rp': None, 'dim_sector_Rp_status': 'n/a', 'dim_sector_Rm': None, 'dim_sector_Rm_status': 'n/a'} ref=576 OK
+('tsp', 5, 'G only') dim=276 exact 1.18s {'dim_sector_Rp': None, 'dim_sector_Rp_status': 'n/a', 'dim_sector_Rm': None, 'dim_sector_Rm_status': 'n/a'} ref=276 OK
+('tsp', 5, 'pos only') dim=12 exact 0.12s {'dim_sector_Rp': None, 'dim_sector_Rp_status': 'n/a', 'dim_sector_Rm': None, 'dim_sector_Rm_status': 'n/a'} ref=12 OK
+('tsp', 6, 'HC+HM') dim=7199 exact 1492.28s {'dim_sector_Rp': 3600, 'dim_sector_Rm': 3600} ref=7199 OK
+('tsp', 6, 'HC+city') dim=7199 exact 437.31s {'dim_sector_Rp': 3600, 'dim_sector_Rm': 3600} ref=7199 OK
+('tsp', 6, 'HC+pos') dim=14400 saturated 1569.74s {'dim_sector_Rp': None, 'dim_sector_Rp_status': 'n/a', 'dim_sector_Rm': None, 'dim_sector_Rm_status': 'n/a'}
+('tsp', 6, 'HC+adj') dim=14400 saturated 424.0s {'dim_sector_Rp': None, 'dim_sector_Rp_status': 'n/a', 'dim_sector_Rm': None, 'dim_sector_Rm_status': 'n/a'}
+('tsp', 6, 'HC+G') dim=14400 saturated 52.6s {'dim_sector_Rp': None, 'dim_sector_Rp_status': 'n/a', 'dim_sector_Rm': None, 'dim_sector_Rm_status': 'n/a'}

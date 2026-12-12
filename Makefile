@@ -5,7 +5,7 @@ export UV_PROJECT_ENVIRONMENT := $(VENV)
 RUN  := uv run --no-sync
 RUFF ?= uvx ruff
 
-.PHONY: help setup test test-unit test-all lint format check demo clean
+.PHONY: help setup test test-unit test-all test-e2e lint format check demo clean
 
 help:            ## list the targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | sed 's/:.*##/\t/'
@@ -18,6 +18,9 @@ test:            ## unit + integration tests (about 2 min); slow ones excluded
 
 test-unit:       ## unit tests only (about 20 s)
 	$(RUN) pytest -q -m "not slow and not integration"
+
+test-e2e:        ## GUI in a real browser (Playwright, own venv); screenshots in tests/e2e/artifacts
+	scripts/e2e.sh
 
 test-all:        ## everything, including the slow tests (official codes, big closures; 10+ min)
 	$(RUN) pytest -q -m ""

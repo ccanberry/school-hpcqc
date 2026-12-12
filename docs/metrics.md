@@ -37,8 +37,17 @@ DLA, the metric rank) are logged but never charged. With `budget.B` set, a run s
 Per step, `budget` is cumulative, `budget_step` is the step's share and `budget_sel` the part spent on choosing
 the operator. The final record splits the total by event.
 
-**Circuit cost:** `cnots` is the naive Pauli-gadget CNOT count (2(w − 1) per Pauli string of weight w), the same
-rule for every method. It is an upper bound before compilation. `n_params` is the number of parameters, and
+**Circuit cost:** `cnots` is the CNOT count of the circuit built so far, on the hardware register, the same rule
+for every method:
+- qubit problems: the Pauli-gadget count, 2(w − 1) per Pauli string of weight w;
+- TSP in the tour encoding: the compiled circuits on the (n−1)² one-hot qubits + 1 ancilla
+  (`problems/tsp_circuits.py`: 16(n−1) per city/position swap, 48 per rectangle exchange, 2(n−1)(n−2)² per cost
+  layer; H_M counts one Trotter step), although the simulation stores only the tour amplitudes
+  (`docs/SIMULATION_MODEL.md`).
+
+It assumes all-to-all connectivity (no routing SWAPs) and one fixed decomposition, so it is an upper bound that is
+the same for every method, not the minimum. Plot quality against cumulative CNOTs, not only against layers: four
+48-CNOT layers can cost more on a QPU than ten 16-CNOT layers. `n_params` is the number of parameters, and
 `n_layers` / `n_cost_layers` count layers and cost layers.
 
 **Time:** `wall_s` is the elapsed time of the run loop. The DLA in its worker process is not included.

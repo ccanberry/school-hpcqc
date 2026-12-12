@@ -1,0 +1,87 @@
+## A: main cases (draw 0, prime 2097133, spin-flip / tour-reversal blocks, no bound)
+# R8 exact GPU DLA: maxcut:6:1090 maxcut:6:1091 maxcut:7:1090 maxcut:7:1091 maxcutY:7:1090 tspcity:5:1090 tsphm:5:1090 tspcity:6:1090 tsphm:6:1090; cap 1800 s, budget 6.0 GB, mode fp64, batch 512
+# date 2026-12-12 16:45:58; git 972e841 (branch thesis, src/hpcqc/ dirty)
+# python 3.11.18; numpy 2.3.1; scipy 1.16.0; cupy 14.2.0
+# Linux-6.6.87.2-microsoft-standard-WSL2-x86_64-with-glibc2.35; cores 22; RAM 15.3 GB; GPU NVIDIA GeForce RTX 4070 Laptop GPU, 597.01; load avg (7.85546875, 5.8759765625, 3.26806640625)
+# HPCQC_THREADS=1 HPCQC_DEVICE=auto
+# command: scripts/bench/r8_gpu_dla.py maxcut:6:1090 maxcut:6:1091 maxcut:7:1090 maxcut:7:1091 maxcutY:7:1090 tspcity:5:1090 tsphm:5:1090 tspcity:6:1090 tsphm:6:1090
+case	name	d	prime	draw	involution	bound	dim	status	seconds	stats
+maxcut:6:1090	maxcut6w-3regular-s1090	64	2097133	0	True	-	2046	exact	4.8	{"device": "gpu", "mode": "fp64", "p": 2097133, "N": 2048, "blocks": [32, 32], "basis_gb": 0.016, "peak_gb": 0.226, "pool_gb": 1.547, "gemm_gflop": 32.4, "t_bracket": 0.12, "t_reduce": 4.21, "seconds": 4.417, "involution": true}
+maxcut:6:1091	maxcut6w-3regular-s1091	64	2097133	0	True	-	2046	exact	4.3	{"device": "gpu", "mode": "fp64", "p": 2097133, "N": 2048, "blocks": [32, 32], "basis_gb": 0.016, "peak_gb": 0.241, "pool_gb": 1.554, "gemm_gflop": 32.4, "t_bracket": 0.1, "t_reduce": 4.13, "seconds": 4.283, "involution": true}
+maxcut:7:1090	maxcut7w-er-s1090	128	2097133	0	True	-	8190	exact	23.4	{"device": "gpu", "mode": "fp64", "p": 2097133, "N": 8192, "blocks": [64, 64], "basis_gb": 0.25, "peak_gb": 1.129, "pool_gb": 2.325, "gemm_gflop": 2176.8, "t_bracket": 0.31, "t_reduce": 22.64, "seconds": 23.347, "involution": true}
+maxcut:7:1091	maxcut7w-er-s1091	128	2097133	0	True	-	8190	exact	25.1	{"device": "gpu", "mode": "fp64", "p": 2097133, "N": 8192, "blocks": [64, 64], "basis_gb": 0.25, "peak_gb": 1.379, "pool_gb": 2.539, "gemm_gflop": 2176.7, "t_bracket": 0.35, "t_reduce": 24.38, "seconds": 25.122, "involution": true}
+maxcutY:7:1090	maxcut7w-er-s1090	128	2097133	0	False	-	16383	exact	157.2	{"device": "gpu", "mode": "fp64", "p": 2097133, "N": 16384, "blocks": [128], "basis_gb": 1.0, "peak_gb": 1.924, "pool_gb": 2.746, "gemm_gflop": 23744.9, "t_bracket": 1.43, "t_reduce": 153.12, "seconds": 157.146, "involution": false}
+tspcity:5:1090	tsp5f-s1090	24	2097133	0	True	-	145	exact	0.6	{"device": "gpu", "mode": "fp64", "p": 2097133, "N": 288, "blocks": [12, 12], "basis_gb": 0.0, "peak_gb": 1.021, "pool_gb": 1.023, "gemm_gflop": 0.1, "t_bracket": 0.1, "t_reduce": 0.46, "seconds": 0.575, "involution": true}
+tsphm:5:1090	tsp5f-s1090	24	2097133	0	True	-	145	exact	0.6	{"device": "gpu", "mode": "fp64", "p": 2097133, "N": 288, "blocks": [12, 12], "basis_gb": 0.0, "peak_gb": 0.018, "pool_gb": 0.018, "gemm_gflop": 0.0, "t_bracket": 0.07, "t_reduce": 0.51, "seconds": 0.584, "involution": true}
+tspcity:6:1090	tsp6f-s1090	120	2097133	0	True	-	7199	exact	54.6	{"device": "gpu", "mode": "fp64", "p": 2097133, "N": 7200, "blocks": [60, 60], "basis_gb": 0.193, "peak_gb": 1.043, "pool_gb": 2.68, "gemm_gflop": 7924.8, "t_bracket": 2.02, "t_reduce": 51.83, "seconds": 54.6, "involution": true}
+tsphm:6:1090	tsp6f-s1090	120	2097133	0	True	-	7199	exact	27.2	{"device": "gpu", "mode": "fp64", "p": 2097133, "N": 7200, "blocks": [60, 60], "basis_gb": 0.193, "peak_gb": 1.241, "pool_gb": 2.688, "gemm_gflop": 1483.6, "t_bracket": 0.4, "t_reduce": 26.22, "seconds": 27.147, "involution": true}
+## B: second draw and second prime (validation)
+# R8 exact GPU DLA: maxcut:7:1090 tspcity:6:1090 maxcutY:7:1090; cap 1800 s, budget 6.0 GB, mode fp64, batch 512
+# date 2026-12-12 16:50:59; git 972e841 (branch thesis, src/hpcqc/ dirty)
+# python 3.11.18; numpy 2.3.1; scipy 1.16.0; cupy 14.2.0
+# Linux-6.6.87.2-microsoft-standard-WSL2-x86_64-with-glibc2.35; cores 22; RAM 15.3 GB; GPU NVIDIA GeForce RTX 4070 Laptop GPU, 597.01; load avg (8.4619140625, 7.529296875, 4.71484375)
+# HPCQC_THREADS=1 HPCQC_DEVICE=auto
+# command: scripts/bench/r8_gpu_dla.py maxcut:7:1090 tspcity:6:1090 maxcutY:7:1090 --draws 1 --primes 2097097
+case	name	d	prime	draw	involution	bound	dim	status	seconds	stats
+maxcut:7:1090	maxcut7w-er-s1090	128	2097097	1	True	-	8190	exact	28.0	{"device": "gpu", "mode": "fp64", "p": 2097097, "N": 8192, "blocks": [64, 64], "basis_gb": 0.25, "peak_gb": 1.097, "pool_gb": 2.299, "gemm_gflop": 2176.8, "t_bracket": 0.4, "t_reduce": 26.82, "seconds": 27.636, "involution": true}
+tspcity:6:1090	tsp6f-s1090	120	2097097	1	True	-	7199	exact	48.3	{"device": "gpu", "mode": "fp64", "p": 2097097, "N": 7200, "blocks": [60, 60], "basis_gb": 0.193, "peak_gb": 1.027, "pool_gb": 2.663, "gemm_gflop": 7924.8, "t_bracket": 1.8, "t_reduce": 45.85, "seconds": 48.25, "involution": true}
+maxcutY:7:1090	maxcut7w-er-s1090	128	2097097	1	False	-	16383	exact	208.6	{"device": "gpu", "mode": "fp64", "p": 2097097, "N": 16384, "blocks": [128], "basis_gb": 1.0, "peak_gb": 1.91, "pool_gb": 2.732, "gemm_gflop": 23744.9, "t_bracket": 2.19, "t_reduce": 202.38, "seconds": 208.53, "involution": false}
+## C: R6 bound (stop at 2(h^2-1))
+# R8 exact GPU DLA: maxcut:6:1090 maxcut:7:1090; cap 1800 s, budget 6.0 GB, mode fp64, batch 512
+# date 2026-12-12 16:55:47; git 972e841 (branch thesis, src/hpcqc/ dirty)
+# python 3.11.18; numpy 2.3.1; scipy 1.16.0; cupy 14.2.0
+# Linux-6.6.87.2-microsoft-standard-WSL2-x86_64-with-glibc2.35; cores 22; RAM 15.3 GB; GPU NVIDIA GeForce RTX 4070 Laptop GPU, 597.01; load avg (10.79736328125, 9.068359375, 6.0693359375)
+# HPCQC_THREADS=1 HPCQC_DEVICE=auto
+# command: scripts/bench/r8_gpu_dla.py maxcut:6:1090 maxcut:7:1090 --bound
+case	name	d	prime	draw	involution	bound	dim	status	seconds	stats
+maxcut:6:1090	maxcut6w-3regular-s1090	64	2097133	0	True	2046	2046	saturated	4.3	{"device": "gpu", "mode": "fp64", "p": 2097133, "N": 2048, "blocks": [32, 32], "basis_gb": 0.016, "peak_gb": 0.226, "pool_gb": 1.546, "gemm_gflop": 26.9, "t_bracket": 0.1, "t_reduce": 3.72, "t_panel_loop": 2.95, "seconds": 3.901, "involution": true}
+maxcut:7:1090	maxcut7w-er-s1090	128	2097133	0	True	8190	8190	saturated	20.6	{"device": "gpu", "mode": "fp64", "p": 2097133, "N": 8192, "blocks": [64, 64], "basis_gb": 0.25, "peak_gb": 1.097, "pool_gb": 2.294, "gemm_gflop": 1202.3, "t_bracket": 0.28, "t_reduce": 19.78, "t_panel_loop": 12.87, "seconds": 20.632, "involution": true}
+## D: without the spin-flip blocks
+# R8 exact GPU DLA: maxcut:6:1090 maxcut:7:1090; cap 1800 s, budget 6.0 GB, mode fp64, batch 512
+# date 2026-12-12 16:56:16; git 972e841 (branch thesis, src/hpcqc/ dirty)
+# python 3.11.18; numpy 2.3.1; scipy 1.16.0; cupy 14.2.0
+# Linux-6.6.87.2-microsoft-standard-WSL2-x86_64-with-glibc2.35; cores 22; RAM 15.3 GB; GPU NVIDIA GeForce RTX 4070 Laptop GPU, 597.01; load avg (9.70654296875, 8.9912109375, 6.1416015625)
+# HPCQC_THREADS=1 HPCQC_DEVICE=auto
+# command: scripts/bench/r8_gpu_dla.py maxcut:6:1090 maxcut:7:1090 --no-involution
+case	name	d	prime	draw	involution	bound	dim	status	seconds	stats
+maxcut:6:1090	maxcut6w-3regular-s1090	64	2097133	0	False	-	2046	exact	5.2	{"device": "gpu", "mode": "fp64", "p": 2097133, "N": 4096, "blocks": [64], "basis_gb": 0.062, "peak_gb": 0.468, "pool_gb": 1.16, "gemm_gflop": 66.4, "t_bracket": 0.09, "t_reduce": 4.72, "t_panel_loop": 3.8, "seconds": 4.93, "involution": false}
+maxcut:7:1090	maxcut7w-er-s1090	128	2097133	0	False	-	8190	exact	38.9	{"device": "gpu", "mode": "fp64", "p": 2097133, "N": 16384, "blocks": [128], "basis_gb": 0.5, "peak_gb": 1.424, "pool_gb": 2.736, "gemm_gflop": 4390.5, "t_bracket": 0.46, "t_reduce": 37.46, "t_panel_loop": 16.62, "seconds": 38.826, "involution": false}
+## E: fp32x9 mode
+# R8 exact GPU DLA: maxcut:7:1090 tspcity:6:1090; cap 1800 s, budget 6.0 GB, mode fp32x9, batch 512
+# date 2026-12-12 16:57:03; git 972e841 (branch thesis, src/hpcqc/ dirty)
+# python 3.11.18; numpy 2.3.1; scipy 1.16.0; cupy 14.2.0
+# Linux-6.6.87.2-microsoft-standard-WSL2-x86_64-with-glibc2.35; cores 22; RAM 15.3 GB; GPU NVIDIA GeForce RTX 4070 Laptop GPU, 597.01; load avg (8.73876953125, 8.7998046875, 6.22607421875)
+# HPCQC_THREADS=1 HPCQC_DEVICE=auto
+# command: scripts/bench/r8_gpu_dla.py maxcut:7:1090 tspcity:6:1090 --mode fp32x9
+case	name	d	prime	draw	involution	bound	dim	status	seconds	stats
+maxcut:7:1090	maxcut7w-er-s1090	128	2097133	0	True	-	8190	exact	107.6	{"device": "gpu", "mode": "fp32x9", "p": 2097133, "N": 8192, "blocks": [64, 64], "basis_gb": 0.25, "peak_gb": 1.735, "pool_gb": 4.579, "gemm_gflop": 2176.8, "t_bracket": 3.17, "t_reduce": 101.86, "t_panel_loop": 64.99, "seconds": 107.035, "involution": true}
+tspcity:6:1090	tsp6f-s1090	120	2097133	0	True	-	7199	exact	119.0	{"device": "gpu", "mode": "fp32x9", "p": 2097133, "N": 7200, "blocks": [60, 60], "basis_gb": 0.193, "peak_gb": 1.664, "pool_gb": 5.488, "gemm_gflop": 7924.9, "t_bracket": 27.41, "t_reduce": 90.36, "t_panel_loop": 19.12, "seconds": 118.916, "involution": true}
+## F: same code on the CPU (numpy, fp64 BLAS)
+# R8 exact GPU DLA: maxcut:7:1090 tspcity:6:1090; cap 1800 s, budget 6.0 GB, mode fp64, batch 512
+# date 2026-12-12 17:01:07; git 972e841 (branch thesis, src/hpcqc/ dirty)
+# python 3.11.18; numpy 2.3.1; scipy 1.16.0; cupy 14.2.0
+# Linux-6.6.87.2-microsoft-standard-WSL2-x86_64-with-glibc2.35; cores 22; RAM 15.3 GB; GPU NVIDIA GeForce RTX 4070 Laptop GPU, 597.01; load avg (11.5205078125, 9.7626953125, 7.1728515625)
+# HPCQC_THREADS=1 HPCQC_DEVICE=auto
+# command: scripts/bench/r8_gpu_dla.py maxcut:7:1090 tspcity:6:1090 --device cpu
+case	name	d	prime	draw	involution	bound	dim	status	seconds	stats
+maxcut:7:1090	maxcut7w-er-s1090	128	2097133	0	True	-	8190	exact	470.7	{"device": "cpu", "mode": "fp64", "p": 2097133, "N": 8192, "blocks": [64, 64], "basis_gb": 0.25, "peak_gb": 0.0, "pool_gb": 0.0, "gemm_gflop": 2176.8, "t_bracket": 10.15, "t_reduce": 460.46, "t_panel_loop": 230.35, "seconds": 470.679, "involution": true}
+tspcity:6:1090	tsp6f-s1090	120	2097133	0	True	-	7199	exact	308.4	{"device": "cpu", "mode": "fp64", "p": 2097133, "N": 7200, "blocks": [60, 60], "basis_gb": 0.193, "peak_gb": 0.0, "pool_gb": 0.0, "gemm_gflop": 7924.8, "t_bracket": 35.34, "t_reduce": 272.97, "t_panel_loop": 39.29, "seconds": 308.373, "involution": true}
+## G: weighted MaxCut-8 (3-regular), bound, batch 256, 6 GB budget, 30 min cap
+# R8 exact GPU DLA: maxcut:8:1090; cap 1800.0 s, budget 6.0 GB, mode fp64, batch 256
+# date 2026-12-12 17:14:09; git 972e841 (branch thesis, src/hpcqc/ dirty)
+# python 3.11.18; numpy 2.3.1; scipy 1.16.0; cupy 14.2.0
+# Linux-6.6.87.2-microsoft-standard-WSL2-x86_64-with-glibc2.35; cores 22; RAM 15.3 GB; GPU NVIDIA GeForce RTX 4070 Laptop GPU, 597.01; load avg (11.34521484375, 10.6455078125, 9.1767578125)
+# HPCQC_THREADS=1 HPCQC_DEVICE=auto
+# command: scripts/bench/r8_gpu_dla.py maxcut:8:1090 --bound --batch 256 --cap 1800
+case	name	d	prime	draw	involution	bound	dim	status	seconds	stats
+maxcut:8:1090	maxcut8w-3regular-s1090	256	2097133	0	True	32766	29622	cap	279.5	{"device": "gpu", "mode": "fp64", "p": 2097133, "N": 32768, "blocks": [128, 128], "basis_gb": 3.625, "peak_gb": 5.798, "pool_gb": 5.813, "gemm_gflop": 58008.1, "t_bracket": 0.31, "t_reduce": 278.42, "t_panel_loop": 20.31, "seconds": 279.078, "involution": true}
+done
+## G2: weighted MaxCut-8, bound, batch 128, 6.6 GB budget (G hit the basis cap at 6 GB)
+# R8 exact GPU DLA: maxcut:8:1090; cap 1800.0 s, budget 6.6 GB, mode fp64, batch 128
+# date 2026-12-12 17:19:02; git 972e841 (branch thesis, src/hpcqc/ dirty)
+# python 3.11.18; numpy 2.3.1; scipy 1.16.0; cupy 14.2.0
+# Linux-6.6.87.2-microsoft-standard-WSL2-x86_64-with-glibc2.35; cores 22; RAM 15.3 GB; GPU NVIDIA GeForce RTX 4070 Laptop GPU, 597.01; load avg (5.388671875, 7.7783203125, 8.35888671875)
+# HPCQC_THREADS=1 HPCQC_DEVICE=auto
+# command: scripts/bench/r8_gpu_dla.py maxcut:8:1090 --bound --batch 128 --budget 6.6 --cap 1800
+case	name	d	prime	draw	involution	bound	dim	status	seconds	stats
+maxcut:8:1090	maxcut8w-3regular-s1090	256	2097133	0	True	32766	32766	saturated	349.1	{"device": "gpu", "mode": "fp64", "p": 2097133, "N": 32768, "blocks": [128, 128], "basis_gb": 4.0, "peak_gb": 6.102, "pool_gb": 6.329, "gemm_gflop": 70390.3, "t_bracket": 0.59, "t_reduce": 347.81, "t_panel_loop": 23.3, "seconds": 348.732, "involution": true}

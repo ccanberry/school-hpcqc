@@ -41,7 +41,7 @@ def run_one(run, cfg, verbosity=None, out_dir=None, problem=None):
     ctx = Ctx(
         pr,
         engine=engine,
-        budget=BudgetCounter(cfg["budget"].get("B")),
+        budget=BudgetCounter(run.get("B", cfg["budget"].get("B"))),
         trace=trace,
         opt_spec=None if run["optimizer"]["name"] == "none" else run["optimizer"],
         rng=np.random.default_rng(m["params"].get("seed", 0)),
@@ -77,7 +77,7 @@ def run_one(run, cfg, verbosity=None, out_dir=None, problem=None):
         "method": {**pol.describe(), "reference": pol.spec.reference, "code_source": pol.spec.code_source},
         "optimizer": run["optimizer"],
         "backend": {**cfg["backend"], **_device_used(cfg["backend"], pr)},
-        "budget_B": cfg["budget"].get("B"),
+        "budget_B": run.get("B", cfg["budget"].get("B")),
         "config_name": cfg["name"],
         "trace_file": tfile,
     }
@@ -106,6 +106,10 @@ def run_one(run, cfg, verbosity=None, out_dir=None, problem=None):
         raise
     res = ctx.logger.as_dict()
     res["final"]["total_wall_s"] = round(time.time() - t0, 3)
+    from hpcqc.sim import device
+
+    if device.FALLBACKS:  # auto mode hit a full GPU and continued on the CPU (sim/device.py)
+        res["final"]["device_fallback"] = list(device.FALLBACKS)
     return res
 
 
@@ -158,7 +162,7 @@ def _parallel(runs, cfg, out_dir, jobs):
     import multiprocessing as mp
     import queue as _q
 
-    ctx = mp.get_context("fork")
+    ctx = mp.get_context("fork" if hasattr(os, "fork") else "spawn")  # Windows: spawn (no fork)
     q = ctx.Queue()
     pending = list(runs)
     active = {}
@@ -272,7 +276,7 @@ def run_config(
                 errors.append((r["run_id"], traceback.format_exc()))
                 print("FAIL", r["run_id"], errors[-1][1][-1500:], flush=True)
     if errors:  # keep every traceback next to the results
-        with open(os.path.join(out_dir, "errors.log"), "a") as f:
+        with open(os.path.join(out_dir, "errors.log"), "a", encoding="utf-8") as f:
             for rid, err in errors:
                 f.write(f"=== {rid} ({time.strftime('%Y-%m-%d %H:%M:%S')})\n{err}\n")
     if plots and cfg["output"].get("plots", True):

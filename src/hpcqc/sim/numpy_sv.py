@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import numpy as np
 
+from hpcqc.core import progress
 from hpcqc.core.ir import FixedGate, Op
 from hpcqc.sim import device as D
 
@@ -85,7 +86,12 @@ def cand_grads(psi, H, gens, Hpsi=None):
     psi = D.put(psi)
     xp = D.xp_of(psi)
     phi = H.matvec(psi) if Hpsi is None else D.put(Hpsi)
-    return _stack_host(xp, [2 * xp.vdot(phi, g.matvec(psi)).imag for g in gens])
+    out, n = [], len(gens)
+    for j, g in enumerate(gens):
+        out.append(2 * xp.vdot(phi, g.matvec(psi)).imag)
+        if j % 32 == 31:
+            progress.tick(done=j + 1, total=n)  # live GUI progress (no-op without a live run)
+    return _stack_host(xp, out)
 
 
 def feedback_step(Hp, drivers, betas, dt, psi, H):

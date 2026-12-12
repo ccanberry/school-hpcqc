@@ -41,7 +41,7 @@ def load_runs(d):
     out = []
     for f in sorted(glob.glob(os.path.join(d, "*.json"))):
         try:
-            with open(f) as fh:
+            with open(f, encoding="utf-8") as fh:
                 r = json.load(fh)
         except Exception:
             continue
@@ -162,7 +162,7 @@ def _run_cfg(name, a):
 def _save(obj, out, name):
     os.makedirs(out, exist_ok=True)
     p = os.path.join(out, f"probe_{name}.json")
-    with open(p, "w") as f:
+    with open(p, "w", encoding="utf-8") as f:
         json.dump(obj, f, indent=1, default=_np)
     print("wrote", p)
     return p
@@ -314,11 +314,11 @@ def p2(a, out):
             path = os.path.join(rdir, f"dla_scaling_{fam}.csv")
             done = set()
             if os.path.exists(path):
-                with open(path) as f:
+                with open(path, encoding="utf-8") as f:
                     for row in csv.DictReader(f):
                         done.add((int(row["size"]), row["set"], row["rung"]))
             new = not os.path.exists(path)
-            with open(path, "a", newline="") as f:
+            with open(path, "a", newline="", encoding="utf-8") as f:
                 w = csv.writer(f)
                 if new:
                     w.writerow(
@@ -381,7 +381,7 @@ def p2(a, out):
                             )
     rows = []
     for path in sorted(glob.glob(os.path.join(rdir, "dla_scaling_*.csv"))):
-        with open(path) as f:
+        with open(path, encoding="utf-8") as f:
             rows += list(csv.DictReader(f))
     largest = {}
     for row in rows:
@@ -450,7 +450,7 @@ def p3(a, out):
     gv = {}
     gv_path = paths.results("probe", "p3", "gradvar.json")
     if os.path.exists(gv_path):
-        with open(gv_path) as f:
+        with open(gv_path, encoding="utf-8") as f:
             gv = json.load(f)
     specs = []
     for n in (4, 5, 6):
@@ -483,7 +483,7 @@ def p3(a, out):
                 gv[key][str(d)] = r
                 print(f"[p3] gradvar {key} d={d}: var_norm={r['var_norm']:.3e} ({r['seconds']}s)", flush=True)
             os.makedirs(os.path.dirname(gv_path), exist_ok=True)
-            with open(gv_path, "w") as f:
+            with open(gv_path, "w", encoding="utf-8") as f:
                 json.dump(gv, f, indent=1)
     # per run: attach the variance of its pool at d = 16
     for x in runs:
@@ -614,7 +614,7 @@ def _load(out, name):
     p = os.path.join(out, name)
     if not os.path.exists(p):
         return None
-    with open(p) as f:
+    with open(p, encoding="utf-8") as f:
         return json.load(f)
 
 
@@ -635,7 +635,7 @@ def feasibility_markdown(out=None):
     verdicts = None
     vp = str(paths.REPORTS / "feasibility_verdicts.md")  # hand-written
     if os.path.exists(vp):
-        with open(vp) as f:
+        with open(vp, encoding="utf-8") as f:
             verdicts = f.read()
     L = [
         "# Feasibility report (plan Section 6)",
@@ -801,7 +801,7 @@ def feasibility_markdown(out=None):
     L += ["## 6b. Method walls (wall study, `reports/generated/walls.md`)", ""]
     wp = os.path.join(out, "walls.json")
     if os.path.exists(wp):
-        with open(wp) as f:
+        with open(wp, encoding="utf-8") as f:
             W = json.load(f)
         L += [
             "Laptop (RTX 4070 Laptop 8 GB); caps 15 min CPU / 10 min GPU per run; one instance per size (seed "

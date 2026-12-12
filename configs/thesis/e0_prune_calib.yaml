@@ -1,0 +1,34 @@
+# E0 (d) supplement: pruning parameters (m, kappa) with the runs continued past the target.
+# Why: in e0_calibration every arm stopped at the target after 3-8 layers, before any operator was older than m layers,
+# so the rule never removed anything and all nine (m, kappa) pairs tied (reports/thesis/e0_calibration.md). In E1 the
+# ADAPT arms run to the budget B, so the rule is calibrated the same way: no target stop, no eps stop, budget B from
+# e0_calibration (MaxCut-8: 10714; feasible TSP-5: 4074). Criterion (fixed before this run): the pair with the best
+# median final quality at B (MaxCut r; TSP P_1%), ties broken by the lower median cost to target, then the spec
+# default (4, 0.1). The unpruned ADAPT-QAOA is run alongside as the reference.
+name: e0_prune_calib
+seeds_policy: calib
+blocks:
+  - problems:
+      - {type: maxcut, n: 8, weighted: true, seeds: [1090, 1091, 1092, 1093, 1094, 1095, 1096, 1097, 1098, 1099]}
+    methods:
+      - {name: adapt_qaoa, params: {pool: multi_qubit, p_max: 40, stop_at_target: false, stop_rule: relative,
+                                    stop_delta: 0.0, stop_tau: 0.0}}
+      - {name: pruned_adapt_spec, label: prune_grid, params: {pool: multi_qubit, p_max: 40, stop_at_target: false,
+         stop_rule: relative, stop_delta: 0.0, stop_tau: 0.0, prune_m: [2, 4, 6], prune_kappa: [0.05, 0.1, 0.2]}}
+    budget: {B: 10714}
+  - problems:
+      - {type: tsp, encoding: feasible, cities: 5, seeds: [1090, 1091, 1092, 1093, 1094, 1095, 1096, 1097, 1098, 1099]}
+    methods:
+      - {name: adapt_qaoa, params: {pool: [city, pos], p_max: 60, stop_at_target: false, stop_rule: relative,
+                                    stop_delta: 0.0, stop_tau: 0.0}}
+      - {name: pruned_adapt_spec, label: prune_grid, params: {pool: [city, pos], p_max: 60, stop_at_target: false,
+         stop_rule: relative, stop_delta: 0.0, stop_tau: 0.0, prune_m: [2, 4, 6], prune_kappa: [0.05, 0.1, 0.2]}}
+    budget: {B: 4074}
+optimizers:
+  - {name: bfgs, gtol: 1.0e-5, maxiter: 500}
+budget: {B: null, max_wall_s: 3600}
+diagnostics:
+  dla: {enabled: false}
+  metric_rank: false
+trace: {verbosity: 0, file: true}
+output: {dir: "results/thesis/e0_prune_calib", plots: false}

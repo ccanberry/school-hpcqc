@@ -21,6 +21,12 @@ PRESETS = {
     "h2": {"type": "molecule", "name": "H2", "bond": 0.74},
     "h4": {"type": "molecule", "name": "H4", "bond": 1.5},
     "lih": {"type": "molecule", "name": "LiH", "bond": 1.57},
+    # larger molecules (STO-3G, all orbitals active): 12, 14, 16 qubits; H8 uses the GPU under device auto.
+    # H8 at 1.0 A because at 1.5 A the PennyLane SCF does not reach the HF state (see problems/molecules.py)
+    "lih_full": {"type": "molecule", "name": "LiH_full", "bond": 1.57},
+    "h6": {"type": "molecule", "name": "H6", "bond": 1.5},
+    "beh2": {"type": "molecule", "name": "BeH2", "bond": 1.33},
+    "h8": {"type": "molecule", "name": "H8", "bond": 1.0},
     "hubbard2x2": {"type": "hubbard", "nx": 2, "ny": 2},
     # FQA starts (Larsen 2023): ground state of the driver (H1 for molecules, hopping T for Hubbard) in the sector
     "h2d": {"type": "molecule", "name": "H2", "bond": 0.74, "start": "driver", "name_override": "h2d"},

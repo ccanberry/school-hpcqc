@@ -37,6 +37,12 @@ def x_plus(n):
     return x_single(n) + [sum_x(n)]
 
 
+def zhu_single(n):
+    """Zhu et al. 2022 Sec. II B single-qubit pool P_single = U_i {X_i, Y_i} U {sum Y} U {sum X}. Y_i and sum Y
+    anticommute with F = X^(x)n and have zero gradient on Z2-symmetric states (App. A); kept as in the paper."""
+    return [single(n, f"X{q}") for q in range(n)] + [single(n, f"Y{q}") for q in range(n)] + [sum_y(n), sum_x(n)]
+
+
 def multi_qubit(n):
     """Zhu et al. 2022 ADAPT-QAOA pool: {X_i, Y_i} U {sumX, sumY} U {B_i C_j : B,C in XYZ, i<j}.
     Size 2n + 2 + 9 n(n-1)/2 (spec 6.1)."""
@@ -109,6 +115,7 @@ def qubit_pools(n):
         "multi_qubit_z2": partial(multi_qubit_z2, n),
         "qubit_minimal": partial(qubit_minimal, n),
         "x_single": partial(x_single, n),
+        "zhu_single": partial(zhu_single, n),
         "x_plus": partial(x_plus, n),
         "x_mixer": lambda: [sum_x(n)],
         "hea_pauli": partial(hea_pauli, n),
@@ -120,6 +127,7 @@ POOL_DOC = {
     "multi_qubit": "Zhu 2022 ADAPT-QAOA pool before the F-symmetry filter (spec 6.1)",
     "multi_qubit_z2": "Zhu 2022 pool as used in the paper: strings commuting with prod X (even #Y+Z)",
     "x_single": "{X_i} (spec 6.4)",
+    "zhu_single": "Zhu 2022 single-qubit pool {X_i, Y_i} U {sumX, sumY}",
     "x_plus": "{X_i} U {sumX} (spec 6.4)",
     "x_mixer": "standard mixer sumX only (fixed control)",
     "hea_pauli": "Pauli pool (Y_i, ZY, YZ, XY, YX)",
@@ -137,6 +145,7 @@ POOL_DOC = {
     "adj": "TSP feasible adjacent position swaps T_i,i+1",
     "G_all": "TSP feasible elementary swaps G_uv,ij",
     "swap_mixer": "TSP feasible fixed swap mixer H_M",
+    "two_opt": "TSP feasible 2-opt moves V_ij: reverse the tour between positions i and j (not the full reversal)",
     "hamming_weight": "rectangle exchanges, real and imaginary parts (our ahwo_adapt_qaoa variant)",
     "hw_rect": "Hao 2026 Hamming Weight Operators (Eq. 9) for the one-hot TSP: all rectangle exchanges, real part",
     "hw_chain": "hw_rect restricted to adjacent positions (sparse connected set, our analogue of Hao App. A)",

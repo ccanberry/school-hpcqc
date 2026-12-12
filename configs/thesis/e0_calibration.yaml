@@ -1,0 +1,61 @@
+# E0 (d) calibration (spec 10 E0 (d), 5.3, 7): calibration seeds 1090-1099 only.
+# Fixes, before any test seed is touched:
+#   B       per problem and size: 2 x the larger median cost to target of layerwise QAOA and ADAPT-QAOA (spec 5.3);
+#   dt      FALQON: the largest of {0.01, 0.02, 0.05, 0.1} with <H_p> decreasing monotonically on all instances;
+#   lambda  penalty TSP: the value in {n/2, n, 2n} with the lowest median cost to target for layerwise QAOA;
+#   m, kappa  pruning rule: the pair with the lowest median cost to target (ties: the spec default m = 4, kappa = 0.1).
+# Every arm stops at the target (cost to target is what is calibrated); ADAPT's eps stop is disabled (relative rule with
+# thresholds 0, so max|g| and dH are logged but never stop a run), because eps = 1e-3 stops the TSP at step 0
+# (FINDINGS 3.8). Analysis: scripts/thesis/e0_calibrate.py.
+name: e0_calibration
+seeds_policy: calib
+blocks:
+  - problems:   # MaxCut, weighted 3-regular
+      - {type: maxcut, n: [6, 8, 10, 12], weighted: true,
+         seeds: [1090, 1091, 1092, 1093, 1094, 1095, 1096, 1097, 1098, 1099]}
+    methods:
+      - {name: qaoa_layerwise, params: {p_max: 40, init_seed: 0}}
+      - {name: adapt_qaoa, params: {pool: multi_qubit, p_max: 40, stop_at_target: true, stop_rule: relative,
+                                    stop_delta: 0.0, stop_tau: 0.0}}
+      - {name: falqon, label: falqon_dt, params: {dt: [0.01, 0.02, 0.05, 0.1], layers: 300}}
+  - problems:   # MaxCut-8: pruning parameters
+      - {type: maxcut, n: 8, weighted: true, seeds: [1090, 1091, 1092, 1093, 1094, 1095, 1096, 1097, 1098, 1099]}
+    methods:
+      - {name: pruned_adapt_spec, label: prune_grid, params: {pool: multi_qubit, p_max: 40, stop_at_target: true,
+         stop_rule: relative, stop_delta: 0.0, stop_tau: 0.0, prune_m: [2, 4, 6], prune_kappa: [0.05, 0.1, 0.2]}}
+  - problems:   # TSP, constraint-preserving
+      - {type: tsp, encoding: feasible, cities: [4, 5, 6],
+         seeds: [1090, 1091, 1092, 1093, 1094, 1095, 1096, 1097, 1098, 1099]}
+    methods:
+      - {name: qaoa_layerwise, params: {p_max: 60, init_seed: 0}}
+      - {name: adapt_qaoa, params: {pool: [city, pos], p_max: 60, stop_at_target: true, stop_rule: relative,
+                                    stop_delta: 0.0, stop_tau: 0.0}}
+      - {name: falqon, label: falqon_dt, params: {dt: [0.01, 0.02, 0.05, 0.1], layers: 300}}
+  - problems:   # TSP-5 preserving: pruning parameters
+      - {type: tsp, encoding: feasible, cities: 5, seeds: [1090, 1091, 1092, 1093, 1094, 1095, 1096, 1097, 1098, 1099]}
+    methods:
+      - {name: pruned_adapt_spec, label: prune_grid, params: {pool: [city, pos], p_max: 60, stop_at_target: true,
+         stop_rule: relative, stop_delta: 0.0, stop_tau: 0.0, prune_m: [2, 4, 6], prune_kappa: [0.05, 0.1, 0.2]}}
+  - problems:   # TSP, penalty (lambda grid) and leaking ring XY
+      - {type: tsp, encoding: onehot_penalty, cities: 3, penalty: [1.5, 3.0, 6.0],
+         seeds: [1090, 1091, 1092, 1093, 1094, 1095, 1096, 1097, 1098, 1099]}
+      - {type: tsp, encoding: onehot_penalty, cities: 4, penalty: [2.0, 4.0, 8.0],
+         seeds: [1090, 1091, 1092, 1093, 1094, 1095, 1096, 1097, 1098, 1099]}
+      - {type: tsp, encoding: onehot_penalty, cities: 5, penalty: [2.5, 5.0, 10.0],
+         seeds: [1090, 1091, 1092, 1093, 1094, 1095, 1096, 1097, 1098, 1099]}
+    methods:
+      - {name: qaoa_layerwise, params: {p_max: 60, init_seed: 0}}
+      - {name: falqon, label: falqon_dt, params: {dt: [0.01, 0.02, 0.05, 0.1], layers: 300}}
+  - problems:
+      - {type: tsp, encoding: onehot_ring_xy, cities: [3, 4, 5],
+         seeds: [1090, 1091, 1092, 1093, 1094, 1095, 1096, 1097, 1098, 1099]}
+    methods:
+      - {name: qaoa_layerwise, params: {p_max: 60, init_seed: 0}}
+optimizers:
+  - {name: bfgs, gtol: 1.0e-5, maxiter: 500}
+budget: {B: null, max_wall_s: 3600}
+diagnostics:
+  dla: {enabled: false}
+  metric_rank: false
+trace: {verbosity: 0, file: true}
+output: {dir: "results/thesis/e0_calibration", plots: false}

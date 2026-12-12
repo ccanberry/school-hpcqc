@@ -86,6 +86,8 @@ Imports point downward only (`core` ← `problems` ← `methods` ← `experiment
 ## Where to pick up
 
 `reports/STATUS.md` (the latest section) lists what is running and what is next. In short:
-1. finish the stall classification (FINDINGS 3.10) and write up the variance prediction (3.11);
-2. test the relative stop rule under shot noise and on a size ladder;
-3. get the advisor's decisions, then pre-register and start E0.
+1. test the relative stop rule under shot noise (the size ladder is done, FINDINGS 3.13);
+2. get the advisor's decisions, then pre-register and start E0.
+
+Done on 2026-12-09: the stall classification (3.10: 0 algebra walls, 2 pool walls in 518 runs), the variance
+prediction and TSP-7 (3.11: the random-growth pool effect holds at 5–6 cities only), the size ladder (3.13).

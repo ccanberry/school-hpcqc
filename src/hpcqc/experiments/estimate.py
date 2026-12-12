@@ -43,7 +43,7 @@ A100_SPEEDUP = 6.0  # ASSUMED, not measured (see module docstring)
 RTX = {"name": "RTX 4070 Laptop", "gpu_gb": 8.0, "ram_gb": 15.0}
 A100 = {"name": "A100 80 GB", "gpu_gb": 80.0}
 GPU_FROM_QUBITS = 15  # device auto: the engine moves to the GPU from 2^15 amplitudes
-MOLECULE_QUBITS = {"H2": 4, "H4": 8, "LiH": 10, "LiH_full": 12, "H6": 12, "BeH2": 14, "H8": 16}
+MOLECULE_QUBITS = {"H2": 4, "H4": 8, "LiH": 10, "LiH_full": 12, "H6": 12, "BeH2": 14, "H8": 16, "H10": 20, "N2": 20}
 
 # Measured inputs (probe P1 / P2): reports/generated/estimate_calibration.json. Keys are converted back to ints.
 CALIBRATION = paths.generated("estimate_calibration.json")
@@ -53,7 +53,7 @@ _CAL = None
 def calibration() -> dict:
     global _CAL
     if _CAL is None:
-        with open(CALIBRATION) as f:
+        with open(CALIBRATION, encoding="utf-8") as f:
             c = json.load(f)
         _CAL = {
             "onehot": {int(k): v for k, v in c["onehot"].items()},
@@ -139,7 +139,7 @@ _WALLS = None
 def walls():
     global _WALLS
     if _WALLS is None:
-        _WALLS = json.load(open(WALLS)) if os.path.exists(WALLS) else {}
+        _WALLS = json.load(open(WALLS, encoding="utf-8")) if os.path.exists(WALLS) else {}
     return _WALLS
 
 
@@ -164,7 +164,7 @@ def refresh_measured():
         if not os.path.exists(path):
             continue
         last = {}
-        for line in open(path):
+        for line in open(path, encoding="utf-8"):
             r = json.loads(line)
             size = r["problem"].get("cities") if lane == "tsp" else r["qubits"]
             last[(_label(r), size)] = r
@@ -185,14 +185,14 @@ def refresh_measured():
                 "peak_rss_mb": r.get("peak_rss_mb"),
                 "budget_evals": r["params"].get("budget_evals"),
             }
-    json.dump(out, open(MEASURED, "w"), indent=0)
+    json.dump(out, open(MEASURED, "w", encoding="utf-8"), indent=0)
     return MEASURED
 
 
 def measured():
     global _MEAS
     if _MEAS is None:
-        _MEAS = json.load(open(MEASURED)) if os.path.exists(MEASURED) else {}
+        _MEAS = json.load(open(MEASURED, encoding="utf-8")) if os.path.exists(MEASURED) else {}
     return _MEAS
 
 
@@ -255,7 +255,7 @@ def problem_shape(spec):
         q = MOLECULE_QUBITS.get(spec.get("name"), spec.get("qubits", 8))
         return "molecule", q, q, 2**q, f"{spec.get('name')} ({q} q)"
     if t == "tsp":
-        c = int(spec.get("cities", 4))
+        c = len(spec["coords"]) if spec.get("coords") else int(spec.get("cities", 4))  # builder: explicit coords
         if spec.get("encoding", "feasible") == "feasible":
             return (
                 "tsp",
@@ -471,6 +471,7 @@ def estimate(method, problem, params=None, dla=False, dla_cap=30.0):
         if out.get("dla_range_s"):
             out["dla_range_s"] = tuple(x + (15.0 if lane == "molecule" else 5.0) for x in out["dla_range_s"])
     out["rtx_s"] = T
+    out["gpu"] = bool(gpu)  # the state-vector engine would use the GPU (device auto: >= GPU_FROM_QUBITS qubits)
     out["a100_s"] = T / A100_SPEEDUP if (T is not None and gpu) else T
     if out.get("dla_range_s") and T is not None:  # the DLA is CPU work (GF(p)): no A100 speed-up on it
         out["a100_dla_s"] = out["a100_s"] + (out["dla_range_s"][1] - T)
@@ -680,7 +681,7 @@ def estimate_main(a):
     if a.table:
         md = table_markdown(a.dla)
         out = a.out or paths.generated("estimates" + ("_dla" if a.dla else "") + ".md")
-        open(out, "w").write(md)
+        open(out, "w", encoding="utf-8").write(md)
         print(md)
         print("written:", out)
         return

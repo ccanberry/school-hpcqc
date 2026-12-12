@@ -1,0 +1,136 @@
+# Exploratory (FINDINGS 12): ADAPT-QAOA with and without the energy stall escape, calibration seeds,
+# E1 budgets. Written by hand on 2026-12-10.
+name: x1_stall_escape_calib
+seeds_policy: calib
+optimizers:
+- name: bfgs
+  gtol: 1.0e-05
+  maxiter: 500
+budget:
+  B: null
+  max_wall_s: 7200
+diagnostics:
+  dla:
+    enabled: false
+  metric_rank: false
+trace:
+  verbosity: 0
+  file: true
+output:
+  dir: results/thesis/x1_stall_escape_calib
+  plots: false
+blocks:
+- problems:
+  - type: maxcut
+    n: 8
+    graph: 3regular
+    weighted: true
+    seeds:
+    - 1090
+    - 1091
+    - 1092
+    - 1093
+    - 1094
+    - 1095
+    - 1096
+    - 1097
+    - 1098
+    - 1099
+  budget:
+    B: 10714
+  methods:
+  - name: adapt_qaoa
+    params:
+      pool: multi_qubit
+      p_max: 100
+      stop_at_target: false
+      stop_rule: relative
+      stop_delta: 0.0
+      stop_tau: 0.0
+  - name: adapt_qaoa
+    params:
+      pool: multi_qubit
+      p_max: 100
+      stop_at_target: false
+      stop_rule: relative
+      stop_delta: 0.0
+      stop_tau: 0.0
+      stall_escape: energy
+      stall_tau: 0.0001
+      stall_delta: 0.01
+- problems:
+  - type: maxcut
+    n: 10
+    graph: 3regular
+    weighted: true
+    seeds:
+    - 1090
+    - 1091
+    - 1092
+    - 1093
+    - 1094
+    - 1095
+    - 1096
+    - 1097
+    - 1098
+    - 1099
+  budget:
+    B: 19551
+  methods:
+  - name: adapt_qaoa
+    params:
+      pool: multi_qubit
+      p_max: 100
+      stop_at_target: false
+      stop_rule: relative
+      stop_delta: 0.0
+      stop_tau: 0.0
+  - name: adapt_qaoa
+    params:
+      pool: multi_qubit
+      p_max: 100
+      stop_at_target: false
+      stop_rule: relative
+      stop_delta: 0.0
+      stop_tau: 0.0
+      stall_escape: energy
+      stall_tau: 0.0001
+      stall_delta: 0.01
+- problems:
+  - type: maxcut
+    n: 12
+    graph: 3regular
+    weighted: true
+    seeds:
+    - 1090
+    - 1091
+    - 1092
+    - 1093
+    - 1094
+    - 1095
+    - 1096
+    - 1097
+    - 1098
+    - 1099
+  budget:
+    B: 36635
+  methods:
+  - name: adapt_qaoa
+    params:
+      pool: multi_qubit
+      p_max: 100
+      stop_at_target: false
+      stop_rule: relative
+      stop_delta: 0.0
+      stop_tau: 0.0
+  - name: adapt_qaoa
+    params:
+      pool: multi_qubit
+      p_max: 100
+      stop_at_target: false
+      stop_rule: relative
+      stop_delta: 0.0
+      stop_tau: 0.0
+      stall_escape: energy
+      stall_tau: 0.0001
+      stall_delta: 0.01

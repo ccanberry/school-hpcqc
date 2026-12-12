@@ -9,7 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 FAMILY_NAMES = {
-    0: "static ansaetze and controls",
+    0: "static ansätze and controls",
     1: "grow from a pool",
     2: "grow and prune",
     3: "feedback (no optimiser)",

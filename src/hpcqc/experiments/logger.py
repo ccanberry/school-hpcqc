@@ -71,12 +71,13 @@ class RunLogger:
         }
         self.t0 = time.time()
 
-    def step(self, rec: dict):
+    def step(self, rec: dict, psi=None):
+        """psi (optional): the current state, used only for the live problem view (never stored in the JSON)."""
         self.rec["steps"].append(rec)
         if self.partial and self.path:
             self.write(self.path + ".partial")
         if self.events is not None:
-            self.events.step(rec)
+            self.events.step(rec, psi=psi)
 
     def finish(self, s, ctx, reason):
         from hpcqc.core.ir import circuit_json
@@ -98,6 +99,15 @@ class RunLogger:
             "first_hit": None if hit is None else {"step": hit["step"], "budget": hit["budget"]},
             "dla_final": steps[-1].get("dla") if steps else None,
         }
+        gv = (getattr(ctx, "diag", None) or {}).get("gradvar_final") or {}
+        if gv.get("enabled") and s.n_params:  # opt-in: barren-plateau check of the circuit the method grew
+            from hpcqc.core import progress
+            from hpcqc.diagnostics.gradvar import during_growth
+
+            progress.phase("gradient variance of the final circuit", S=gv.get("S", 200))
+            t = time.time()
+            self.rec["final"]["gradvar"] = {**during_growth(pr, s, S=int(gv.get("S", 200)), seed=0),
+                                            "n_params": s.n_params, "seconds": round(time.time() - t, 2)}
         self.rec["circuit"] = circuit_json(s.ops(), s.params)
         self.rec["layers"] = [{"name": L.name, "kind": L.kind, "n_params": len(L.params)} for L in s.layers]
         self.rec["dla_generator_rule"] = getattr(ctx.tracker, "rule", None) if ctx.tracker else None
@@ -115,7 +125,7 @@ class RunLogger:
             return
         os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
         tmp = path + ".tmp"
-        with open(tmp, "w") as f:
+        with open(tmp, "w", encoding="utf-8") as f:
             json.dump(_clean(self.rec), f, indent=1)
         os.replace(tmp, path)
 

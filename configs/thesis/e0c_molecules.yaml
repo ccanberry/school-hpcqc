@@ -1,0 +1,50 @@
+# E0 (c) reproductions on the methods' home molecules (spec 10 E0 c). Setups read from the PDFs in ../Papers:
+#  Grimsley 2019 (ADAPT-VQE): LiH, STO-3G, all 6 orbitals (12 qubits), generalized spin-complemented pool;
+#    claims (Sec. III, Fig. 2, Table I): ADAPT(eps2) chemically accurate along the curve, ADAPT(eps1) < 10 parameters,
+#    fewer than half the 92 (64 spin-complemented) UCCSD parameters; eps_m = 10^-m on the gradient-vector norm.
+#  Tang 2021 (qubit-ADAPT): H4 linear 1.5 A, STO-3G, 8 qubits; qubit pool converges with ~30 parameters, random
+#    orderings of the same pool need 46-78 (Fig. 2a); more parameters than fermionic ADAPT (Fig. 1a).
+#  Vaquero-Sabater 2025 (Pruned-ADAPT): STO-3G linear H4 at 3.0 A, fermionic pool (SI S10.1, Fig. S34): chemical
+#    accuracy at 8 operators, error floor ~5e-5 Ha, pruning identical to ADAPT (no removal). The 3-21G main result
+#    (35 -> 26 operators) needs 16 qubits in 3-21G, which our molecule builder does not provide.
+#  Sohail 2026 (Geo-ADAPT): LiH from the PennyLane dataset (full STO-3G) at 0.9, 1.2, 2.1 A, singles + doubles pool,
+#    inner loop kappa = 5; Geo-ADAPT reaches ~1e-5 Ha with up to 1.5x fewer operators than ADAPT-VQE (Fig. 3).
+#    Deviation: our ADAPT-VQE baseline re-optimises with BFGS (the paper's ADAPT uses 5 GD steps per iteration).
+# Every run goes to p_max with the stops disabled (gradient norm and max|g| are logged per step, so every eps
+# threshold is replayed offline). Learning-range problem specs; no seeds involved except Random-ADAPT 0-4.
+name: e0c_molecules
+seeds_policy: learn
+blocks:
+  - problems:   # Grimsley 2019
+      - {type: molecule, name: LiH_full, bond: [1.0, 1.57, 2.39, 3.0]}
+    methods:
+      - {name: adapt_vqe, params: {pool: fermionic_gen, p_max: 60, stop_rule: relative, stop_delta: 0.0,
+                                   stop_tau: 0.0, stop_at_target: false}}
+  - problems:   # Tang 2021
+      - {type: molecule, name: H4, bond: 1.5}
+    methods:
+      - {name: adapt_vqe, params: {pool: [qubit, fermionic], p_max: 80, stop_rule: relative, stop_delta: 0.0,
+                                   stop_tau: 0.0, stop_at_target: false}}
+      - {name: random_adapt, params: {pool: qubit, p_max: 150, stop_at_target: false}, seeds: [0, 1, 2, 3, 4]}
+  - problems:   # Vaquero-Sabater 2025, SI S10.1
+      - {type: molecule, name: H4, bond: 3.0}
+    methods:
+      - {name: adapt_vqe, params: {pool: fermionic, p_max: 30, stop_rule: relative, stop_delta: 0.0,
+                                   stop_tau: 0.0, stop_at_target: false}}
+      - {name: pruned_adapt, params: {pool: fermionic, p_max: 30, stop_rule: relative, stop_delta: 0.0,
+                                      stop_tau: 0.0, stop_at_target: false}}
+  - problems:   # Sohail 2026
+      - {type: molecule, name: LiH_full, bond: [0.9, 1.2, 2.1]}
+    methods:
+      - {name: adapt_vqe, params: {pool: fermionic, p_max: 60, stop_rule: relative, stop_delta: 0.0,
+                                   stop_tau: 0.0, stop_at_target: false}}
+      - {name: geo_adapt, params: {pool: fermionic, p_max: 60, stop_rule: relative, stop_delta: 0.0,
+                                   stop_tau: 0.0, stop_at_target: false}}
+optimizers:
+  - {name: bfgs, gtol: 1.0e-5, maxiter: 500}
+budget: {B: null, max_wall_s: 5400}
+diagnostics:
+  dla: {enabled: false}
+  metric_rank: false
+trace: {verbosity: 0, file: true}
+output: {dir: "results/thesis/e0c_molecules", plots: false}

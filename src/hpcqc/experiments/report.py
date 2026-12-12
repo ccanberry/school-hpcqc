@@ -238,26 +238,26 @@ def d1(quick=False, out=None):
     t0 = time.time()
     path = os.path.join(out, "d1_dla_before_after.json")
     if os.path.exists(path):  # resume: keep finished cases
-        with open(path) as f:
+        with open(path, encoding="utf-8") as f:
             res["cases"] = json.load(f).get("cases", [])
     done = {(c["problem"], c["pool"], c.get("method", "adapt_vqe")) for c in res["cases"]}
     for pre, pool, meth in cases:
         if (pre, pool, meth) in done:
             continue
         res["cases"].append(d1_case(pre, pool, meth))
-        with open(path, "w") as f:
+        with open(path, "w", encoding="utf-8") as f:
             json.dump(res, f, indent=1, default=str)
     res["wall_s"] = round(time.time() - t0, 1)
-    with open(path, "w") as f:
+    with open(path, "w", encoding="utf-8") as f:
         json.dump(res, f, indent=1, default=str)
     md = d1_markdown(path)
-    with open(os.path.join(out, "d1_dla_before_after.md"), "w") as f:
+    with open(os.path.join(out, "d1_dla_before_after.md"), "w", encoding="utf-8") as f:
         f.write(md)
     print("wrote", path, "and", os.path.join(out, "d1_dla_before_after.md"))
 
 
 def d1_markdown(path):
-    with open(path) as f:
+    with open(path, encoding="utf-8") as f:
         res = json.load(f)
     L = [
         "# D1: seminar float DLA closure vs exact tracker",
@@ -323,7 +323,7 @@ def feasibility(out=None):
     from hpcqc.experiments.probes import feasibility_markdown
 
     md = feasibility_markdown(out)
-    with open(os.path.join(out, "feasibility.md"), "w") as f:
+    with open(os.path.join(out, "feasibility.md"), "w", encoding="utf-8") as f:
         f.write(md)
     print("wrote", os.path.join(out, "feasibility.md"))
 

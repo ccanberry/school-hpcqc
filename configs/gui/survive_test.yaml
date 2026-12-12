@@ -1,0 +1,16 @@
+# written by `hpcqc gui` 2026-12-12 17:53:52; rerun: hpcqc run configs/gui/survive_test.yaml
+name: survive_test
+seeds_policy: learn
+problems:
+- {preset: h6}
+methods:
+- name: adapt_qaoa
+  params: {p_max: 12}
+- name: ceo_adapt
+  params: {p_max: 15}
+optimizers:
+- {name: bfgs}
+backend: {engine: numpy, device: auto}
+diagnostics:
+  dla: {enabled: true, time_cap_s: 20}
+output: {plots: false}

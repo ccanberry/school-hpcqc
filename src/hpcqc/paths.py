@@ -1,8 +1,9 @@
 """Every filesystem location the package uses, in one place.
 
 All defaults are anchored at the project root (the folder holding pyproject.toml), so commands behave the same from
-any working directory. Override the root with $HPCQC_ROOT, the molecule cache with $HPCQC_CACHE, and the pilot
-oracle folder (tests only) with $HPCQC_PILOT.
+any working directory. An installed copy (no pyproject.toml next to the package, e.g. the Windows installer) uses the
+data folder ~/hpcqc-lab instead. Override the root with $HPCQC_ROOT, the molecule cache with $HPCQC_CACHE, and the
+pilot oracle folder (tests only) with $HPCQC_PILOT.
 
     configs/              experiment configs (YAML)
     results/              run outputs, one JSON per run (gitignored)
@@ -16,7 +17,13 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-ROOT = Path(os.environ.get("HPCQC_ROOT") or Path(__file__).resolve().parents[2])
+
+def _default_root() -> Path:
+    src = Path(__file__).resolve().parents[2]
+    return src if (src / "pyproject.toml").exists() else Path.home() / "hpcqc-lab"
+
+
+ROOT = Path(os.environ.get("HPCQC_ROOT") or _default_root())
 CONFIGS = ROOT / "configs"
 RESULTS = ROOT / "results"
 REPORTS = ROOT / "reports"

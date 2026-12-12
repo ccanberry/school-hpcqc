@@ -1,0 +1,19 @@
+# written by `hpcqc gui` 2026-12-10 01:40:09; rerun: hpcqc run configs/gui/gui_smoke.yaml
+name: gui_smoke
+seeds_policy: learn
+problems:
+- {preset: maxcut6}
+methods:
+- name: adapt_qaoa
+  seeds: [0, 1, 2]
+- name: random_adapt
+  seeds: [0, 1, 2]
+optimizers:
+- {name: bfgs, gtol: 1.0e-05, maxiter: 500}
+backend: {engine: numpy, device: auto}
+budget: {B: null, max_wall_s: null}
+diagnostics:
+  dla: {enabled: true, worker: false, time_cap_s: 30}
+  metric_rank: true
+  monitor: {enabled: false, interval_s: 0.5}
+output: {plots: true}

@@ -32,7 +32,7 @@ dimension is exact: nothing is computed in floating point.
 | R5 | Pauli fast paths: string sets, Pauli sentences | `pauli.py`, `sparse_span.py` |
 | R6 | known bounds stop the closure early (`saturated`); see below | `bounds.py` |
 | R7 | worker process with a time cap; a timeout logs a lower bound and the run continues; late answers are patched into the JSON | `tracker.py` |
-| R8 | GPU modular GEMM | not implemented (needs the author's approval) |
+| R8 | dense closure over GF(p2), p2 < 2^21, with float64 GEMMs on the GPU (CuPy) and a joint two-block closure under the spin flip / tour reversal; opt-in (`backend="gpu"`, `--rungs R8`), FINDINGS 2.6 | `gpu.py` |
 
 **Bounds for R6.**
 - The closed forms are u and su, so, the spin-flip bound, and the ring/path formulas.
@@ -61,6 +61,23 @@ hpcqc dla-scaling --family ring --sizes 4,6,8 --time-cap 600     # probe P2 case
 
 ```python
 from hpcqc.dla.tracker import AlgebraTracker
+```
+
+**R8 on the GPU (opt-in).** The same dimensions over a smaller prime p2 < 2^21, so that float64 GEMMs with
+K-blocks of at most 2^11 terms stay exact (products < 2^42, sums < 2^53). The basis is a fully reduced echelon
+matrix on the device (float32 storage, exact below 2^24), and a batch of brackets is reduced with one modular GEMM.
+It pays off where the bases fill in (weighted MaxCut, the TSP-6 matrix closures); the sparse CPU path stays the
+default. Device memory is capped by `HPCQC_R8_BUDGET_GB` (default 6); a basis that does not fit gives status `cap`.
+
+```bash
+hpcqc dla --preset maxcut6 --generators qaoa --backend gpu
+hpcqc dla-scaling --family tsp --sizes 6 --sets HC+city --rungs RS,R8
+python scripts/bench/r8_gpu_dla.py maxcut:7:1090 tspcity:6:1090 --draws 0,1   # FINDINGS 2.6
+```
+
+```python
+from hpcqc.dla.gpu import closure_dim_gpu, P2_DEFAULT
+dim, status, stats = closure_dim_gpu([g.gfp(P2_DEFAULT, 0) for g in gens], involution="auto")
 ```
 
 `AlgebraTracker` has `add`, `remove` and `delta`. Each returns a result with `dim`, `status`, `lower_bound`,

@@ -76,7 +76,7 @@ def find_runs(paths):
 
 def _load(f):
     try:
-        js = json.load(open(f))
+        js = json.load(open(f, encoding="utf-8"))
     except Exception:  # noqa: BLE001 - skip half-written or foreign JSON
         return None
     return js if isinstance(js, dict) and "steps" in js and "method" in js else None
@@ -186,7 +186,7 @@ def write_csv(rows, out):
     keys = [k for k in first if any(k in r for r in rows)]
     keys += sorted({k for r in rows for k in r} - set(keys))
     os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
-    with open(out, "w", newline="") as fh:
+    with open(out, "w", newline="", encoding="utf-8") as fh:
         w = csv.DictWriter(fh, fieldnames=keys)
         w.writeheader()
         w.writerows(rows)

@@ -1,0 +1,27 @@
+# Hard algebra cap: size ladder (FINDINGS 15 follow-up; method adapt_dla_capped).
+# Question: if ADAPT-QAOA may only grow an algebra of dim g <= c * n^2, does it still reach the target, at what
+# cost, and does the circuit it grows keep a larger gradient variance (no barren plateau)?
+# Arms: plain ADAPT-QAOA vs capped with c = 1, 4, 16 (power 2). Weighted 3-regular MaxCut, n = 6..12,
+# 10 learning seeds per size. Per run: steps, budget to target, r, dim g per step (exact; capped arms stay below
+# their cap), metric rank, and the gradient variance of the final circuit over random angles (S = 200).
+name: cap_ladder
+# n = 14 was dropped after the pilot (2026-12-12): exact closures reached dim 2000-4200 at 40-245 s per step and
+# more than 4 GB per run (two runs were killed by the OOM killer). dim_cap 4000 bounds the plain arm's logging
+# (status "cap" = lower bound); the capped arms stay below 16 * 12^2 = 2304 and finish every closure (dla_cap_finish_s).
+description: hard algebra cap (c * n^2) vs plain ADAPT-QAOA on weighted 3-regular MaxCut, n = 6..12
+seeds_policy: learn
+problems:
+  - {type: maxcut, n: [6, 8, 10, 12], graph: 3regular, weighted: true,
+     seeds: [9300, 9301, 9302, 9303, 9304, 9305, 9306, 9307, 9308, 9309]}
+methods:
+  - {name: adapt_qaoa, params: {p_max: 40}}
+  - {name: adapt_dla_capped, params: {p_max: 40, dla_cap_c: [1, 4, 16]}}
+optimizers:
+  - {name: bfgs, gtol: 1.0e-5, maxiter: 500}
+backend: {engine: numpy, device: auto}
+budget: {B: null}
+diagnostics:
+  dla: {enabled: true, time_cap_s: 10, dim_cap: 4000}
+  metric_rank: true
+  gradvar_final: {enabled: true, S: 200}
+output: {plots: true}

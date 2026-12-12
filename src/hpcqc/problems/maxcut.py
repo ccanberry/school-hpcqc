@@ -26,9 +26,27 @@ def make_graph(n: int, graph: str = "3regular", seed: int = 0, p_edge: float = 0
         G = nx.path_graph(n)
     elif graph == "complete":
         G = nx.complete_graph(n)
+    elif graph == "connected":  # connectivity p_edge: a random spanning tree + every other pair with probability p
+        return connected_graph(n, p_edge, seed)
     else:
         raise ValueError(graph)
     return sorted(tuple(sorted(e)) for e in G.edges())
+
+
+def connected_graph(n: int, p: float, seed: int):
+    """A connected random graph with connectivity p in [0, 1]: a uniformly shuffled random tree (node k joins a
+    random earlier node), then every remaining pair gets an edge with probability p. p = 0 gives a tree, p = 1 the
+    complete graph; in between the expected density is about p."""
+    if not 0.0 <= p <= 1.0:
+        raise ValueError("connectivity p must be in [0, 1]")
+    rng = np.random.default_rng(seed)
+    order = rng.permutation(n)
+    E = {tuple(sorted((int(order[k]), int(order[rng.integers(k)])))) for k in range(1, n)}
+    for a in range(n):
+        for b in range(a + 1, n):
+            if (a, b) not in E and rng.random() < p:
+                E.add((a, b))
+    return sorted(E)
 
 
 def edge_weights(edges, weighted: bool, seed: int, low: float = 0.0):
@@ -123,7 +141,41 @@ def build(n, edges, weights, name, seed=None, graph="custom", target_r=0.95):
 
 
 @register("maxcut")
-def maxcut(n=6, graph="3regular", weighted=True, seed=9000, target_r=0.95, name=None):
-    edges = make_graph(n, graph, seed)
-    w = edge_weights(edges, weighted, seed)
-    return build(n, edges, w, name or f"maxcut{n}{'w' if weighted else ''}-{graph}-s{seed}", seed, graph, target_r)
+def maxcut(n=6, graph="3regular", weighted=True, seed=9000, target_r=0.95, name=None, edges=None, pos=None, p=None):
+    """graph: 3regular | connected (connectivity `p` in [0, 1], 1 = complete) | er (Erdős–Rényi G(n, p)) | ring |
+    path | complete.
+    `edges` gives the graph explicitly (graph label 'custom'): [a, b] pairs, whose weights are then drawn from
+    `seed` (or 1 if not weighted), or [a, b, w] triples with your own weights (every edge needs one; w > 0).
+    `pos` (optional [[x, y], ...], from the GUI problem builder) is only used to draw the graph."""
+    w_given = None
+    if edges is not None:
+        trip = [(int(e[0]), int(e[1]), (float(e[2]) if len(e) > 2 and e[2] is not None else None)) for e in edges]
+        has_w = [t[2] is not None for t in trip]
+        if any(has_w) and not all(has_w):
+            raise ValueError("give a weight for every edge, or for none")
+        trip = sorted((min(a, b), max(a, b), x) for a, b, x in trip)
+        edges = [(a, b) for a, b, _ in trip]
+        if all(has_w) and trip:
+            w_given = np.array([x for _, _, x in trip])
+            if (w_given <= 0).any():
+                raise ValueError("edge weights must be > 0")
+            weighted = bool(len(set(w_given.tolist())) > 1) or weighted
+        graph = "custom" if graph == "3regular" else graph
+        if name is None:
+            import hashlib
+
+            key = str(trip if w_given is not None else edges).encode()
+            tag = "s" + str(seed) if w_given is None else "own"
+            name = f"maxcut{n}{'w' if weighted else ''}-g{hashlib.sha1(key).hexdigest()[:8]}-{tag}"
+    else:
+        edges = make_graph(n, graph, seed, 0.5 if p is None else float(p))
+    if edges and max(max(e) for e in edges) >= n:
+        raise ValueError(f"edge node index >= n = {n}")
+    w = w_given if w_given is not None else edge_weights(edges, weighted, seed)
+    gtag = f"{graph}{p:g}" if p is not None and graph in ("connected", "er") else graph
+    prob = build(n, edges, w, name or f"maxcut{n}{'w' if weighted else ''}-{gtag}-s{seed}", seed, graph, target_r)
+    if p is not None:
+        prob.meta["p"] = float(p)
+    if pos is not None:
+        prob.meta["pos"] = [[float(x), float(y)] for x, y in pos][:n]
+    return prob

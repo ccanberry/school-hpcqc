@@ -10,6 +10,7 @@
   function fmt(v) {
     if (v === null || v === undefined || !isFinite(v)) return "–";
     const a = Math.abs(v);
+    if (a < 1e-12) return "0";  // floating-point noise (e.g. the energy of the start state), not a value
     if (a !== 0 && (a >= 1e5 || a < 1e-3)) return v.toExponential(2).replace("e+", "e").replace(/\.?0+e/, "e");
     if (a >= 1000) return Math.round(v).toLocaleString("en-US");
     return (+v.toPrecision(4)).toString();
@@ -102,6 +103,8 @@
       let x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
       const L = this.o.logX, LY = this.o.logY;
       if (x0 === x1) { if (L) { x0 /= 2; x1 *= 2; } else { x1 = x0 + 1; } }
+      else if (L) { const f = Math.pow(x1 / x0, 0.04); x0 /= f; x1 *= f; }  // markers at the ends stay whole
+      else { const pad = (x1 - x0) * 0.02; x0 -= pad; x1 += pad; }
       if (LY) {
         if (y0 === y1) { y0 /= 3; y1 *= 3; } else { const f = Math.pow(y1 / y0, 0.06); y0 /= f; y1 *= f; }
       } else {

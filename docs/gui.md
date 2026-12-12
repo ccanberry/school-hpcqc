@@ -9,17 +9,28 @@ hpcqc gui --port 9000
 The page is a front end to the same code the command line uses: no second implementation. It listens on
 127.0.0.1 only. Runs started from the page keep running if the server is stopped.
 
-## Configure
+## New experiment (a five-step wizard)
 
-| panel | what you do | what it uses |
+The page walks through one decision per step, in the order you think about an experiment: what to run, on what,
+on which resources, what to look at, then a review. The panel on the right ("Your experiment") summarises the
+choices so far, with the run count and the time estimate once a method and a problem are chosen. Any step can be
+reopened from the stepper at the top; Next is enabled once the step has what it needs.
+
+![Step 1: method](img/gui_wizard_method.png)
+
+| step | what you do | what it uses |
 |---|---|---|
-| 1 Problems | click presets, or add a custom problem of any type. "fields" edits a preset's fields; a list such as `[9000, 9001]` expands into several problems | the presets and the problem builders' signatures. Each problem is built once to show its size and E₀ and to filter the methods |
-| 2 Methods | search by name, paper or rule; filter by family; "fits" hides methods that do not run on the chosen problems. Each selected method gets a card | the catalogue (`methods/catalog.py`) |
-| method card | edit any parameter. Changed values are highlighted, and only they enter the config. A list sweeps a parameter (`[city, pos]`). "explain" opens the method's rule and paper (`hpcqc explain`) | the class defaults and the method's own settings (● marks parameters the method sets itself) |
-| 3 Run settings | name, seed policy, optimizer, device (auto / cpu / gpu), parallel runs, budget, time limit, DLA and metric rank on or off | the config schema (`docs/configs.md`) |
-| Validate | same checks and messages as `hpcqc validate`, plus the run list with the time estimate per run | `experiments/config.py`, `experiments/estimate.py` |
-| Run | writes `configs/gui/<name>.yaml` and starts `hpcqc run` on it in its own process group. The same file reruns from a terminal | `experiments/runner.py` |
-| Config | the YAML the form produces, live. "edit YAML" switches to the text; "load a config…" opens any file in `configs/` (blocks and everything else included) | |
+| 1 Method | tiles grouped by family; filter by family or search by name, paper or rule; "variants" also shows our variants of paper methods. Pick one method, or several to compare them on the same problems. Each picked method gets a card below with its parameters: changed values are highlighted and only they enter the config; a list sweeps (`[city, pos]`); "explain" opens the rule and the paper | the catalogue (`methods/catalog.py`) |
+| 2 Problem | problem kinds (MaxCut, TSP, chains, spin, molecules); presets the picked methods can run on come first, the others are greyed out with the reason; "show all" lifts the filter. A custom problem of any type is under "custom". A list in a field (`seed: [1090, 1091]`) makes one problem per value | the presets, the problem builders' signatures, `/api/presets` (which methods fit which preset) |
+| 3 Resources | device (auto / cpu / gpu), parallel runs (slider, with this machine's cores, memory and GPU shown), budget B and time limit per run, optimiser, method seeds, seed policy, resume / force. A live estimate (runs, single-core time, wall time with the chosen parallelism) updates as you change them | `experiments/estimate.py` through `/api/validate` |
+| 4 Plots & scope | which live charts to show (quality, budget, energy, DLA, metric rank, CNOTs), the headline metric, DLA and metric rank on or off (a chart that needs one switches it on), resource monitor, run name and output folder, plots at the end | the config schema (`docs/configs.md`) |
+| 5 Review & run | the validation result (same checks and messages as `hpcqc validate`) and the run list. "Run experiment" writes `configs/gui/<name>.yaml` and starts `hpcqc run` on it in its own process group; the same file reruns from a terminal. "YAML" shows the config the wizard produces; "edit YAML" switches to the text and "load a config…" opens any file in `configs/` (blocks and everything else included) | `experiments/config.py`, `experiments/runner.py` |
+
+![Step 3: resources](img/gui_wizard_resources.png)
+
+The chart choice of step 4 carries over to the Live view (chips above the charts switch them on and off there).
+
+![Step 4: plots and scope](img/gui_wizard_scope.png)
 
 ## Live
 

@@ -1,0 +1,17 @@
+# TSP tour encoding, 6 cities (learning seeds): pools city / pos / two_opt (2-opt segment reversals) under ADAPT-QAOA,
+# and the visibility and Geo-ADAPT selection rules on city and two_opt (FINDINGS 19).
+name: tsp_pools_2opt
+seeds_policy: learn
+problems:
+  - {type: tsp, cities: 6, encoding: feasible, seeds: [9100, 9101, 9102, 9103, 9104]}
+methods:
+  - {name: adapt_qaoa, params: {pool: [city, pos, two_opt], p_max: 20}}
+  - {name: adapt_visibility, params: {pool: [city, two_opt], p_max: 20}}
+  - {name: geo_adapt_bfgs, params: {pool: [city, two_opt], p_max: 20}}
+optimizers:
+  - {name: bfgs}
+backend: {engine: numpy, device: cpu}
+diagnostics:
+  dla: {enabled: false}
+  metric_rank: false
+output: {dir: "results/{name}"}

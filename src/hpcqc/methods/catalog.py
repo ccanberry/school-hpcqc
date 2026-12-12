@@ -195,6 +195,18 @@ _m(
     params={"select": "geometric_full"},
 )
 _m(
+    "adapt_visibility",
+    AdaptPolicy,
+    1,
+    applies=ALL,
+    ref="this repo (Robertson bound, FINDINGS 3.12 / 19)",
+    code="variant",
+    doc="ADAPT with selection by visibility |g_j| / dG_j (energy slope per unit of state motion); BFGS, max|g| stop",
+    demo=("maxcut6", {}, "picks argmax |g_j| / dG_j instead of argmax |g_j|; everything else as ADAPT-QAOA"),
+    proxy={"maxcut": "geo_adapt_diag[multi_qubit]", "molecule": "qubit_adapt", "tsp": "geo_adapt[city]"},
+    params={"select": "visibility"},
+)
+_m(
     "geo_adapt_bfgs",
     AdaptPolicy,
     1,
@@ -290,6 +302,18 @@ _m(
     demo=("tsp5f", {"pool": "city"}, "P4b: |g| / (1 + lambda Delta dim / d0)"),
     proxy={"maxcut": "adapt_qaoa[multi_qubit]", "molecule": "adapt_vqe[fermionic]", "tsp": "adapt_qaoa[{pool}]"},
     params={"select": "algebra_aware"},
+)
+_m(
+    "adapt_dla_capped",
+    AdaptPolicy,
+    1,
+    applies=ALL,
+    ref="this thesis (hard algebra cap)",
+    code="this repo",
+    doc="ADAPT that never lets dim g exceed c * n^k: best-|g| candidate that keeps the algebra under the cap",
+    demo=("maxcut6", {"dla_cap_c": 1.0}, "the cap rejects high-|g| operators once dim g nears c*n^2"),
+    proxy={"maxcut": "adapt_qaoa[multi_qubit]", "molecule": "adapt_vqe[fermionic]", "tsp": "adapt_qaoa[{pool}]"},
+    params={"select": "dla_cap"},
 )
 _m(
     "adapt_sat_reuse",

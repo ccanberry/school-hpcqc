@@ -1,0 +1,104 @@
+"""Write the E0 (c) reproduction configs for the QAOA-side methods (learning seeds 9300+ only).
+
+Zhu et al. 2022 (ADAPT-QAOA), read from the PDF, Sec. II B-C, Fig. 1-2, App. A-B:
+  n = 6 regular graphs of degree D = 3 and D = 5, 20 weight draws U(0, 1) each; |+>^n start; gamma0 = 0.01;
+  pools P_QAOA = {sum X}, P_single = {X_i, Y_i, sum X, sum Y}, P_multi (F-symmetric strings); Nelder-Mead; up to
+  15 layers; resources counted at energy error dE = 1e-3 (their H_C = -1/2 sum w (1 - ZZ), so 2e-3 in our units).
+  Claims: multi-qubit pool converges to the exact solution after ~3 layers; single-qubit pool a modest improvement
+  over QAOA; about half the CNOTs of standard QAOA at the threshold and fewer parameters; non-standard mixers chosen
+  ~75 % (D = 3) / 80 % (D = 5) of the time with the multi-qubit pool.
+  The paper shows one D = 3 graph without naming it: both 3-regular 6-vertex graphs (prism, K_3,3) are run with 10
+  weight draws each. D = 5 on 6 vertices is K_6. We keep BFGS (the inner optimiser of every E1 arm) and add
+  Nelder-Mead on the multi-qubit arm as the paper's optimiser.
+
+Magann et al. 2022 (FALQON), read from the PDF, main text + Fig. 3:
+  unweighted connected 3-regular graphs, all non-isomorphic ones for n = 8 and 10, 50 random ones for n >= 12;
+  start in the ground state of H_d; dt as large as possible with <H_p> monotone on all graphs (dt_c);
+  Fig. 3(e): dt_c ~ 0.042 (n = 8), 0.033 (n = 10), 0.028 (n = 12); Fig. 3(d): layers to r_A = 0.932 ~ 90 / 150 /
+  210, to phi = 0.25 ~ 25 / 70 / 135. Their H_p = -1/2 sum (1 - ZZ) is half of our H_C, so dt_ours = dt_theirs / 2
+  gives the identical circuit (beta doubles, beta dt unchanged). Our start |+>^n instead of |->^n is the image under
+  Z^(x)n, which flips H_d and the sign of every A_k: the <H_p> trajectory is identical.
+"""
+
+import os
+
+import _env
+import networkx as nx
+import yaml
+
+ROOT = _env.ROOT
+
+
+def cubic_classes(n, want, max_seeds=200000):
+    found = []
+    for s in range(max_seeds):
+        G = nx.random_regular_graph(3, n, seed=s)
+        if not nx.is_connected(G):
+            continue
+        if any(nx.is_isomorphic(G, H) for H in found):
+            continue
+        found.append(G)
+        if len(found) == want:
+            break
+    return [sorted([sorted(e) for e in G.edges()]) for G in found]
+
+
+def edges(G):
+    return sorted([sorted(e) for e in G.edges()])
+
+
+NOSTOP = {"stop_at_target": False, "stop_rule": "relative", "stop_delta": 0.0, "stop_tau": 0.0}
+
+
+def zhu():
+    prism, k33, k6 = nx.circular_ladder_graph(3), nx.complete_bipartite_graph(3, 3), nx.complete_graph(6)
+    w = list(range(9300, 9310))
+    probs = [
+        {"type": "maxcut", "n": 6, "weighted": True, "edges": [edges(prism), edges(k33)], "seeds": w},
+        {"type": "maxcut", "n": 6, "weighted": True, "edges": edges(k6), "seeds": w + list(range(9310, 9320))},
+    ]
+    meth = [
+        {"name": "qaoa_layerwise", "params": {"p_max": 15, "init_seed": 0, "stop_at_target": False}},
+        {"name": "adapt_qaoa", "params": {"pool": ["zhu_single", "multi_qubit_z2"], "p_max": 15, **NOSTOP}},
+    ]
+    nm = {"name": "zhu_nm", "blocks": [{"problems": probs, "methods": [
+        {"name": "adapt_qaoa", "label": "adapt_qaoa_nm",
+         "params": {"pool": "multi_qubit_z2", "p_max": 15, **NOSTOP}}]}]}
+    base = {"seeds_policy": "learn", "budget": {"B": None, "max_wall_s": 3600},
+            "diagnostics": {"dla": {"enabled": False}, "metric_rank": False}, "trace": {"verbosity": 0, "file": False}}
+    return [
+        {"name": "e0c_zhu", **base, "blocks": [{"problems": probs, "methods": meth}],
+         "optimizers": [{"name": "bfgs", "gtol": 1.0e-5, "maxiter": 500}],
+         "output": {"dir": "results/thesis/e0c_zhu", "plots": False}},
+        {**nm, "name": "e0c_zhu_nm", **base, "optimizers": [{"name": "nelder-mead", "maxiter": 20000}],
+         "output": {"dir": "results/thesis/e0c_zhu_nm", "plots": False}},
+    ]
+
+
+def magann():
+    g8, g10 = cubic_classes(8, 5), cubic_classes(10, 19)
+    assert len(g8) == 5 and len(g10) == 19, (len(g8), len(g10))
+    g12 = cubic_classes(12, 20)
+    dts = [0.01, 0.0125, 0.015, 0.0175, 0.02, 0.0225, 0.025]
+    probs = [{"type": "maxcut", "n": n, "weighted": False, "edges": g, "seed": 9400}
+             for n, g in ((8, g8), (10, g10), (12, g12))]
+    return [{"name": "e0c_magann", "seeds_policy": "learn",
+             "blocks": [{"problems": probs, "methods": [
+                 {"name": "falqon", "params": {"dt": dts, "layers": 600, "stop_at_target": False}}]}],
+             "budget": {"B": None, "max_wall_s": 3600},
+             "diagnostics": {"dla": {"enabled": False}, "metric_rank": False},
+             "trace": {"verbosity": 0, "file": False},
+             "output": {"dir": "results/thesis/e0c_magann", "plots": False}}]
+
+
+def main():
+    for cfg in zhu() + magann():
+        path = os.path.join(ROOT, "configs", "thesis", f"{cfg['name']}.yaml")
+        with open(path, "w") as f:
+            f.write("# Generated by scripts/thesis/make_e0c_configs.py (sources and claims in its docstring).\n")
+            yaml.safe_dump(cfg, f, sort_keys=False, width=120, default_flow_style=None)
+        print("wrote", path)
+
+
+if __name__ == "__main__":
+    main()

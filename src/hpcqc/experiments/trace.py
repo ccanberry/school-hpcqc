@@ -42,7 +42,7 @@ class Trace:
     def __init__(self, verbosity=1, tag="", file=None, stream=None):
         self.v = verbosity
         self.tag = tag
-        self.f = open(file, "w") if file else None
+        self.f = open(file, "w", encoding="utf-8") if file else None
         self.stream = stream or sys.stdout
         self.E = []
         self.policy = None  # set by the runner; enables the teaching narration at -vv

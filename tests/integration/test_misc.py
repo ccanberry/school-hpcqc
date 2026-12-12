@@ -1,4 +1,4 @@
-"""T16 (skip until instances are frozen), N10 adapters (skip if not set up)."""
+"""T16 (frozen instance hashes), N10 adapters (skip if not set up)."""
 
 import os
 
@@ -9,11 +9,31 @@ from hpcqc.paths import ROOT  # noqa: E402
 ROOT = str(ROOT)
 
 
-@pytest.mark.skip(
-    reason="T16: instance hashes are checked once scripts/generate_instances.py freezes the instances (E0)"
-)
 def test_T16_instance_hashes():
-    pass
+    """T16: every frozen instance rebuilds to its hash; test seeds (>= 2000) are disjoint from 1000-1099."""
+    import importlib.util
+    import json
+
+    path = os.path.join(ROOT, "scripts", "thesis", "generate_instances.py")
+    spec = importlib.util.spec_from_file_location("gi", path)
+    import sys
+
+    sys.path.insert(0, os.path.join(ROOT, "scripts", "thesis"))
+    gi = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(gi)
+    for fam in gi.FAMILIES:
+        path = os.path.join(ROOT, "data", "instances", f"{fam}.json")
+        assert os.path.exists(path), f"{path} missing: run scripts/thesis/generate_instances.py"
+        frozen = json.load(open(path))["instances"]
+        for rec in frozen:
+            if rec["spec"]["type"] == "molecule":
+                continue  # qchem build is cached; molecules are checked through their FCI energies (T18)
+            assert gi.record(rec["spec"])["sha256"] == rec["sha256"], rec["name"]
+            seed = rec["spec"].get("seed")
+            if fam != "calibration" and seed is not None:
+                assert seed >= 2000, rec["name"]
+            if fam == "calibration":
+                assert 1090 <= seed <= 1099
 
 
 @pytest.mark.slow  # runs every official code end to end (minutes each)

@@ -2,7 +2,7 @@
 
 One policy class, many methods (registry entries in methods/grow/__init__.py):
     cost_layer  True: layer = exp(-i b A) exp(-i g H_C) (ADAPT-QAOA type); False: layer = exp(-i t A) (ADAPT-VQE)
-    select      gradient | random | geometric_full | geometric_diag | dla_weight | algebra_aware
+    select      gradient | random | geometric_full | geometric_diag | visibility | dla_weight | algebra_aware
     step_rule   single | tetris | dynamic   (dynamic = Dynamic-ADAPT-QAOA, Yanakiev 2024 Alg. 1; see _dynamic_scores)
     reopt       all (re-optimise every angle, spec 5.2) | none (NoVa-ADAPT: non-variational angle)
     prune       None | pruned_adapt | pruned_adapt_spec | ha_adapt_placeholder | algebraic   (post_accept hook)
@@ -13,10 +13,17 @@ One policy class, many methods (registry entries in methods/grow/__init__.py):
                   feedback: switch for good to FALQON-type layers exp(-i dt H) prod_j exp(-i beta_j dt G_j) over
                             the distinct operators selected so far, beta_j <- -A_j, A_j = 2 Im<psi|H G_j psi>
                             (1 unit per driver, no optimiser; up to sat_fb_max layers beyond p_max).
+    stall_escape None | energy   (FINDINGS 12; needs stop_rule: relative): when the selection is stalled, i.e.
+                max_j s_j < stall_tau while dH / dH0 > stall_delta (all gradients vanish far from an eigenstate),
+                score the involutory candidates G = c P by their exact 1-D energy drop at the trial state instead
+                of |g|: E(phi) = E0 - A + A cos 2phi + B sin 2phi (phi = c theta), A = (E0 - <P psi'|H|P psi'>) / 2,
+                B = g / (2c); drop = A + sqrt(A^2 + B^2), new angle at the exact minimiser (1 unit per candidate;
+                non-involutory candidates score 0). Off by default.
 Scores are computed on the trial state psi' = exp(-i gamma0 H_C) psi (cost layer) or psi (VQE):
     g_j = 2 Im <psi'| H G_j |psi'>                                       (2 units per candidate)
     Geo-ADAPT full: nu = (F + eps I)^-1 g, F_jk = Re<G_j G_k> - <G_j><G_k>  (4 units per independent element)
     Geo-ADAPT diag: nu_j = g_j / (F_jj + eps)                              (1 unit per candidate)
+    visibility:     |g_j| / dG_j, dG_j = sqrt(F_jj) (our rule, rules/select.visibility_scores) (1 unit per candidate)
 """
 
 from __future__ import annotations
@@ -68,6 +75,7 @@ class AdaptPolicy(Policy):
         stop_at_target=False,
         geo_eps=0.0,
         geo_rcond=1e-6,
+        vis_tol=1e-8,  # select visibility: candidates with Var(G_j) <= vis_tol ||G_j||^2 score 0
         geo_skip_repeat=True,
         geo_inner="qngd",
         geo_stop="nu",
@@ -81,6 +89,10 @@ class AdaptPolicy(Policy):
         dla_d0=None,
         dla_delta="full",
         dla_delta_cap_s=2.0,
+        dla_cap_c=1.0,
+        dla_cap_power=2.0,
+        dla_cap_abs=None,
+        dla_cap_finish_s=600.0,
         prune=None,
         prune_m=4,
         prune_kappa=0.1,
@@ -102,6 +114,9 @@ class AdaptPolicy(Policy):
         dyn_delta1=1e-10,
         dyn_delta2=0.0,
         dyn_eps_E=0.0,
+        stall_escape=None,
+        stall_tau=1e-4,
+        stall_delta=0.01,
     )
 
     # ------------------------------------------------------------ setup
@@ -275,13 +290,54 @@ class AdaptPolicy(Policy):
         ctx.budget.charge("pool_candidate", 2 * len(cands))
         self._g = g
         self._relative(psi_t, np.abs(g), cands, s, ctx)
+        self._esc = None
+        if self.p["stall_escape"] == "energy" and self._stalled():
+            return self._energy_scores(psi_t, gens, g, cands, s, ctx)
         if sel == "gradient":
             return np.abs(g)
         if sel.startswith("geometric"):
             return RS.geometric_scores(self, psi_t, gens, g, ctx, full=(sel == "geometric_full"))
+        if sel == "visibility":
+            return RS.visibility_scores(self, psi_t, gens, g, ctx)
         if sel in ("dla_weight", "algebra_aware"):
             return RS.dla_scores(self, s, cands, g, ctx, mode=sel)
+        if sel == "dla_cap":
+            return np.abs(g)  # ranked by |g|; the cap is applied in select() (dla_cap_pick)
         raise ValueError(f"unknown select rule {sel}")
+
+    def _stalled(self):
+        if self._rel is None or not self._dH0:
+            if self.p["stall_escape"] and self.p["stop_rule"] != "relative":
+                raise ValueError("stall_escape needs stop_rule: relative (it reads the shares s_j and dH / dH0)")
+            return False
+        return float(np.max(self._rel)) < self.p["stall_tau"] and self._dH > self.p["stall_delta"] * self._dH0
+
+    def _energy_scores(self, psi_t, gens, g, cands, s, ctx):
+        """Exact 1-D energy drop per involutory candidate at the trial state (see stall_escape in the docstring)."""
+        H = ctx.problem.H
+        E0 = float(np.vdot(psi_t, H.matvec(psi_t)).real)
+        drop = np.zeros(len(gens))
+        theta = np.zeros(len(gens))
+        n_eval = 0
+        for j, G in enumerate(gens):
+            if not getattr(G, "involutory", False) and not (getattr(G, "kind", "") == "pauli" and len(G.terms) == 1):
+                continue
+            c = float(G.terms[0][0])
+            v = G.matvec(psi_t) / c  # P psi'
+            EP = float(np.vdot(v, H.matvec(v)).real)
+            n_eval += 1
+            A = 0.5 * (E0 - EP)
+            B = float(g[j]) / (2.0 * c)
+            R = float(np.hypot(A, B))
+            drop[j] = A + R
+            theta[j] = (0.5 * (np.arctan2(B, A) + np.pi)) / c
+        ctx.budget.charge("expectation", n_eval)
+        self._esc = {"theta": theta, "drop": drop}
+        j = int(np.argmax(drop))
+        s.info["extra"] = {"stall_escape": f"stalled (max s = {float(np.max(self._rel)):.2e}, dH/dH0 = "
+                           f"{self._dH / self._dH0:.3g}): energy scores on {n_eval} candidates, best "
+                           f"{cands[j].name} drop {drop[j]:.4g} at theta = {theta[j]:.4g}"}
+        return drop
 
     def _dynamic_scores(self, s, cands, gens, ctx):
         """Dynamic-ADAPT-QAOA (Yanakiev, Mertig, Long, Arvidsson-Shukur 2024, arXiv:2309.00047, Alg. 1, Eq. 16-18):
@@ -407,9 +463,13 @@ class AdaptPolicy(Policy):
         order = np.argsort(-key, kind="stable")
         self._last_order = order
         top = [[cands[i].name, float(scores[i]), float(g[i])] for i in order[:10]]
-        s.info["selection"] = {"top": top, "rule": sel, "max_grad": float(np.max(np.abs(g)))}
+        s.info["selection"] = {"top": top, "rule": sel, "max_grad": float(np.max(np.abs(g))),
+                               "grad_norm": float(np.linalg.norm(g))}
         if self._rel is not None:
             s.info["selection"].update(max_rel=float(np.max(self._rel)), dH=self._dH, dH0=self._dH0)
+        if sel == "visibility" and getattr(self, "_geo_info", None):
+            gi = self._geo_info
+            s.info["selection"].update(c_max=gi["c_max"], argmax_g=gi["argmax_g"], agree=gi["agree_with_gradient"])
         if ctx.trace and ctx.trace.v >= 3:
             s.info["selection"]["all"] = [(c.name, float(v)) for c, v in zip(cands, scores)]
         if converged:
@@ -447,6 +507,15 @@ class AdaptPolicy(Policy):
             s.info["extra"] = {"tetris": ", ".join(f"{c.name}{list(c.gens[0].support)}" for c in chosen)}
             return chosen, None
         best = cands[int(order[0])]
+        if sel == "dla_cap":
+            from hpcqc.methods.grow.rules.select import dla_cap_pick
+
+            best, why = dla_cap_pick(self, s, cands, g, order, ctx)
+            if best is None:
+                return [], why
+        if getattr(self, "_esc", None) is not None:
+            best = Candidate(best.name, best.gens, meta={"beta_init": float(self._esc["theta"][int(order[0])])})
+            s.info["selection"]["rule"] = "energy (stall escape)"
         if self.p["ceo_variant"] == "mixed":
             best = self._ceo_mvp(s, best, ctx)
         return [best], None
@@ -486,9 +555,10 @@ class AdaptPolicy(Policy):
             g0 = chosen[0].meta.get("gamma_init") if chosen[0].meta else None
             params.append((self.p["init_gamma"] * self._gunit if g0 is None else g0) / self._cscale)
         for c in chosen:
+            b0 = c.meta.get("beta_init") if c.meta else None
             for g in c.gens:
                 ops.append((g, len(params), 1.0, 0.0))
-                params.append(self.p["init_beta"] if self.cost_layer else 0.0)
+                params.append(b0 if b0 is not None else (self.p["init_beta"] if self.cost_layer else 0.0))
             self.used_names.add(c.name)
         kind = "qaoa" if with_cost else ("mixer" if self.cost_layer else "vqe")
         L = Layer(ops, params, name="+".join(c.name for c in chosen), kind=kind, meta={"cost": with_cost})

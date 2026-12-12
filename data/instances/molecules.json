@@ -1,0 +1,168 @@
+{
+ "family": "molecules",
+ "note": "frozen by scripts/thesis/generate_instances.py; never regenerate",
+ "instances": [
+  {
+   "spec": {
+    "type": "molecule",
+    "name": "H2",
+    "bond": 0.74
+   },
+   "name": "h2",
+   "data": {
+    "molecule": "H2",
+    "bond": 0.74,
+    "qubits": 4,
+    "electrons": 2,
+    "E_HF": -1.11675930755,
+    "E_FCI": -1.13728383471
+   },
+   "optimum": -1.13728383471,
+   "sha256": "9b7dede404a30691e813b7a7e3ee2e6d1114664e5c4dec4d0961cc0558588b23"
+  },
+  {
+   "spec": {
+    "type": "molecule",
+    "name": "H4",
+    "bond": 0.75
+   },
+   "name": "h4-0.75",
+   "data": {
+    "molecule": "H4",
+    "bond": 0.75,
+    "qubits": 8,
+    "electrons": 4,
+    "E_HF": -2.10329082516,
+    "E_FCI": -2.14511064937
+   },
+   "optimum": -2.14511064937,
+   "sha256": "48e1bd7c7c72b27bb7384577aa7d596dafacb0da05beeb80712b1470bb1d0a7b"
+  },
+  {
+   "spec": {
+    "type": "molecule",
+    "name": "H4",
+    "bond": 1.0
+   },
+   "name": "h4-1",
+   "data": {
+    "molecule": "H4",
+    "bond": 1.0,
+    "qubits": 8,
+    "electrons": 4,
+    "E_HF": -2.09854593925,
+    "E_FCI": -2.16638745097
+   },
+   "optimum": -2.16638745097,
+   "sha256": "a790765204616dadcaf2d7331eb70846b9b91f68d0f9a7bae7ccabf4cf9b05db"
+  },
+  {
+   "spec": {
+    "type": "molecule",
+    "name": "H4",
+    "bond": 1.5
+   },
+   "name": "h4",
+   "data": {
+    "molecule": "H4",
+    "bond": 1.5,
+    "qubits": 8,
+    "electrons": 4,
+    "E_HF": -1.82913741443,
+    "E_FCI": -1.99615032811
+   },
+   "optimum": -1.99615032811,
+   "sha256": "1d45694c43e83e0ed97db39127f209c84383a5804d19185946ced582b60f5151"
+  },
+  {
+   "spec": {
+    "type": "molecule",
+    "name": "H4",
+    "bond": 2.0
+   },
+   "name": "h4-2",
+   "data": {
+    "molecule": "H4",
+    "bond": 2.0,
+    "qubits": 8,
+    "electrons": 4,
+    "E_HF": -1.57561647766,
+    "E_FCI": -1.89778064893
+   },
+   "optimum": -1.89778064893,
+   "sha256": "5a2bd04af4b3aa411e899d6eb3b3f51c0b8890158535dcc39a5e7243c3f180b0"
+  },
+  {
+   "spec": {
+    "type": "molecule",
+    "name": "LiH",
+    "bond": 1.2
+   },
+   "name": "lih-1.2",
+   "data": {
+    "molecule": "LiH",
+    "bond": 1.2,
+    "qubits": 10,
+    "electrons": 2,
+    "E_HF": -7.83561583005,
+    "E_FCI": -7.85216126651
+   },
+   "optimum": -7.85216126651,
+   "sha256": "93f49206edfc880a65ae89bf5ee1bf8dbba225414ed3670a70699bb43befaaec"
+  },
+  {
+   "spec": {
+    "type": "molecule",
+    "name": "LiH",
+    "bond": 1.57
+   },
+   "name": "lih",
+   "data": {
+    "molecule": "LiH",
+    "bond": 1.57,
+    "qubits": 10,
+    "electrons": 2,
+    "E_HF": -7.86269496095,
+    "E_FCI": -7.88245354896
+   },
+   "optimum": -7.88245354896,
+   "sha256": "cc71273487e9b353f13802296a57d5b45f77da5c13efb3450eaec505137664d4"
+  },
+  {
+   "spec": {
+    "type": "molecule",
+    "name": "LiH",
+    "bond": 2.4
+   },
+   "name": "lih-2.4",
+   "data": {
+    "molecule": "LiH",
+    "bond": 2.4,
+    "qubits": 10,
+    "electrons": 2,
+    "E_HF": -7.78338166401,
+    "E_FCI": -7.83034298223
+   },
+   "optimum": -7.83034298223,
+   "sha256": "d148b7f3ac985faa0c48e5cfb32da9da00dadc38575d82c8ce61f7ed6fb4cc4b"
+  },
+  {
+   "spec": {
+    "type": "molecule",
+    "name": "LiH",
+    "bond": 3.2
+   },
+   "name": "lih-3.2",
+   "data": {
+    "molecule": "LiH",
+    "bond": 3.2,
+    "qubits": 10,
+    "electrons": 2,
+    "E_HF": -7.68941641356,
+    "E_FCI": -7.79292532933
+   },
+   "optimum": -7.79292532933,
+   "sha256": "5480bd07b3837df38a7a8849f521c745356cae80d42a41fcddc666ec8d1cb4d7"
+  }
+ ]
+}

@@ -1,0 +1,18 @@
+# written by `hpcqc gui` 2026-12-12 17:25:04; rerun: hpcqc run configs/gui/live_demo2.yaml
+name: live_demo2
+seeds_policy: learn
+problems:
+- {preset: maxcut10}
+- {preset: tsp5f}
+- {preset: h6}
+methods:
+- name: adapt_qaoa
+  params: {p_max: 12}
+- name: ceo_adapt
+  params: {p_max: 15}
+optimizers:
+- {name: bfgs}
+backend: {engine: numpy, device: auto}
+diagnostics:
+  dla: {enabled: true, time_cap_s: 20}
+output: {plots: false}

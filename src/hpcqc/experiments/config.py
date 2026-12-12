@@ -80,6 +80,7 @@ SCHEMA = {
             "wait_at_end_s": (int, float),
         },
         "metric_rank": bool,
+        "gradvar_final": {"enabled": bool, "S": int},
         "monitor": {"enabled": bool, "interval_s": (int, float)},
     },
     "trace": {"verbosity": int, "file": bool},
@@ -131,7 +132,7 @@ def load_config(path_or_dict, overrides: dict | None = None, validate_cfg: bool 
     """Read a YAML config (or take a dict), apply dotted overrides, fill defaults, validate."""
     cfg = path_or_dict
     if isinstance(path_or_dict, str):
-        with open(paths.resolve(path_or_dict)) as f:
+        with open(paths.resolve(path_or_dict), encoding="utf-8") as f:
             cfg = yaml.safe_load(f) or {}
     cfg = copy.deepcopy(cfg)
     for k, v in (overrides or {}).items():
@@ -174,7 +175,8 @@ def _check(d, schema, where, errs):
 def problem_errors(spec: dict, where: str) -> list[str]:
     from hpcqc.problems.base import resolve_spec
 
-    spec = {k: (v[0] if isinstance(v, list) and v else v) for k, v in spec.items() if k != "seeds"}
+    spec = {k: (v[0] if isinstance(v, list) and v and (k not in NESTED or _is_sweep(v)) else v)
+            for k, v in spec.items() if k != "seeds"}
     try:
         resolve_spec(spec)
     except (KeyError, TypeError) as e:
@@ -214,8 +216,11 @@ def validate(cfg: dict) -> list[str]:
         errs.append("use either top-level problems/methods or blocks, not both")
     for b, blk in enumerate(blocks):
         w = f"blocks[{b}]" if cfg.get("blocks") else ""
-        extra = set(blk) - {"problems", "methods"}
+        extra = set(blk) - {"problems", "methods", "budget"}
         errs += [f"{w}.{k}: unknown key in a block" for k in extra]
+        bb = blk.get("budget", {})
+        if not isinstance(bb, dict) or set(bb) - {"B"} or not isinstance(bb.get("B"), (int, float, type(None))):
+            errs.append(f"{w}.budget: a block budget is {{B: number}} (overrides the top-level B for this block)")
         if not blk.get("problems"):
             errs.append(f"{w + '.' if w else ''}problems: empty")
         if not blk.get("methods"):
@@ -232,6 +237,15 @@ def validate(cfg: dict) -> list[str]:
 
 
 # ------------------------------------------------------------------ expansion
+
+
+# list-valued problem fields that are ONE value (a graph, city positions, a cost matrix)
+NESTED = ("edges", "coords", "pos", "dist", "roads")
+
+
+def _is_sweep(v):
+    """A list of graphs / position lists (a sweep), not a single one: [[[a, b], ...], ...]."""
+    return bool(v) and isinstance(v[0], list) and bool(v[0]) and isinstance(v[0][0], list)
 
 
 def _expand(d: dict, keys_skip=()):
@@ -251,6 +265,10 @@ def expand_problems(entries):
         seeds = e.pop("seeds", None)
         if seeds is not None:
             e["seed"] = seeds
+        for k in NESTED:  # one explicit graph / set of positions; a list of them is a sweep like any other list
+            g = e.get(k)
+            if g is not None and not _is_sweep(g):
+                e[k] = [g]
         out.extend(_expand(e, keys_skip=("preset",)))
     return out
 
@@ -277,6 +295,12 @@ def problem_id(spec):
         parts.append(str(spec.get("name", "H2")))  # the molecule is the problem's identity
     for k in sorted(spec):
         if k in ("type", "preset", "name"):
+            continue
+        if k in NESTED:  # explicit graph / positions: a short content hash keeps the run id readable
+            if k == "pos":
+                continue  # drawing positions do not change the problem
+            h = hashlib.sha1(str([list(e) for e in spec[k]]).encode()).hexdigest()[:8]
+            parts.append({"edges": "g", "coords": "c", "dist": "d", "roads": "r"}[k] + h)
             continue
         parts.append(f"{k}{spec[k]}")
     return "_".join(parts).replace(" ", "")
@@ -335,7 +359,10 @@ def expand(cfg):
                 for opt in cfg["optimizers"] if needs_opt else [{"name": "none"}]:
                     sd = m["params"].get("seed", 0)
                     rid = f"{cfg['name']}-{pid}-{method_id(m)}-{opt['name']}-s{sd}"
-                    runs.append({"run_id": safe_id(rid), "problem": ps, "method": m, "optimizer": opt})
+                    run = {"run_id": safe_id(rid), "problem": ps, "method": m, "optimizer": opt}
+                    if "budget" in blk:
+                        run["B"] = blk["budget"].get("B")
+                    runs.append(run)
     seen = set()
     for r in runs:
         if r["run_id"] in seen:

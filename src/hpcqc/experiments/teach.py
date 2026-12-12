@@ -21,6 +21,8 @@ SCORE = {  # selection rule -> how the candidates were scored
     "so operators that move the state in new directions count more",
     "geometric_diag": "by g_j / F_jj (diagonal natural gradient): gradient divided by how much the operator moves the "
     "state",
+    "visibility": "by |g_j| / dG_j: the energy slope per unit of state motion (the gradient divided by the operator's "
+    "spread in the current state); always <= 2 dH, the energy spread",
     "dla_weight": "by the gradient mixed with the growth of the Lie algebra (DLA in the loop)",
     "algebra_aware": "by |g| / (1 + lambda * algebra growth): gradient, penalised for enlarging the algebra",
     "random": "not at all: a random pool operator was taken (the control for gradient selection)",

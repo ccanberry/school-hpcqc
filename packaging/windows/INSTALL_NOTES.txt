@@ -1,0 +1,23 @@
+hpcqc lab @VERSION@
+===================
+
+An experiment suite for static and adaptive variational quantum algorithms (QAOA, VQE, the ADAPT families,
+feedback and search methods) on MaxCut, the travelling-salesman problem, spin chains and small molecules,
+simulated exactly on your computer, with live views and exact Lie-algebra logging.
+
+Installing
+- Per user, no administrator rights. At the end the installer creates a private Python 3.11 environment and
+  downloads the packages (about 1 GB, a few minutes): an internet connection is needed.
+- Optional: the GPU engine (CuPy, CUDA 12) for NVIDIA GPUs with a current driver. It is used from 15 qubits up.
+
+Using
+- Start menu -> "hpcqc lab": opens the suite in your browser (http://127.0.0.1:8765). The small window that
+  opens is the server; close it to stop the server. Experiments keep running and are picked up again at the
+  next start.
+- Start menu -> "hpcqc terminal": the command line (hpcqc try / run / results / compare / figures).
+- Your experiments, configs and results: %USERPROFILE%\hpcqc-lab (kept when you uninstall).
+
+Notes
+- Family 4 methods that wrap other projects' official codes (RL-QAS, GQE, QuantumNAS, ...) need their adapters,
+  which are set up on Linux/WSL only; the rest of the suite runs natively on Windows.
+- Problems above ~26 qubits do not fit a laptop; the estimate in the wizard says so before you start.

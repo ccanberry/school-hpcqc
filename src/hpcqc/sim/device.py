@@ -75,18 +75,50 @@ def xp_of(a):
 _LAST = [None, None]  # one-entry cache: (host array, device copy) for the constant start state
 
 
+_SIMULATE_FULL = os.environ.get("HPCQC_SIMULATE_GPU_FULL") == "1"  # test hook: behave as if the GPU were full
+
+
 def put(psi):
     """Host -> device if the GPU is selected for this size; returns complex128."""
     if on_gpu(psi):
         return psi
+    if _SIMULATE_FULL and not FALLBACKS:
+        _gpu_full(RuntimeError("simulated by HPCQC_SIMULATE_GPU_FULL"))
     psi = np.asarray(psi, dtype=complex)
     if not use_gpu(psi.shape[-1]):
         return psi
     if _LAST[0] is psi:
         return _LAST[1]
-    dev = _CP.asarray(psi)
+    try:
+        dev = _CP.asarray(psi)
+    except Exception as e:  # cupy OutOfMemoryError / CUDA context errors
+        if _MODE != "auto":
+            raise
+        _gpu_full(e)
+        return psi
     _LAST[0], _LAST[1] = psi, dev
     return dev
+
+
+FALLBACKS = []  # (reason) per process; the runner copies it into the run JSON
+
+
+def _gpu_full(e):
+    """auto mode: the GPU cannot take this state (another process holds the memory). Run on the CPU from here on
+    in this process (same float64 arithmetic) instead of failing the run; recorded once in FALLBACKS."""
+    global _MODE
+    import sys
+
+    _MODE = "cpu"
+    _LAST[0] = _LAST[1] = None
+    msg = f"GPU unusable ({type(e).__name__}: {str(e)[:100]}); device auto fell back to the CPU"
+    FALLBACKS.append(msg)
+    print(f"[hpcqc.device] {msg}", file=sys.stderr, flush=True)
+    try:
+        if _CP:
+            _CP.get_default_memory_pool().free_all_blocks()
+    except Exception:
+        pass
 
 
 def host(a):

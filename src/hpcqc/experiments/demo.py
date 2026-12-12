@@ -173,12 +173,12 @@ def _finish(d, st):
             st["figure_error"] = f"{type(e).__name__}: {e}"
     elif st.get("status") is None:
         st.update(status="FAIL", error="no result JSON written")
-    json.dump(st, open(os.path.join(d, "status.json"), "w"), indent=1)
+    json.dump(st, open(os.path.join(d, "status.json"), "w", encoding="utf-8"), indent=1)
 
 
 def _load_all(d):
     fs = sorted(f for f in glob.glob(os.path.join(d, "*.json")) if not f.endswith("status.json"))
-    return [json.load(open(f)) for f in fs]
+    return [json.load(open(f, encoding="utf-8")) for f in fs]
 
 
 def _load(d):
@@ -200,7 +200,7 @@ def run_subprocess(method, a):
         + ["-v"] * (a.v - 1)
     )  # the parent already checked the estimate
     t0 = time.time()
-    with open(os.path.join(d, "stdout.log"), "w") as log:
+    with open(os.path.join(d, "stdout.log"), "w", encoding="utf-8") as log:
         # own process group: on timeout the whole tree goes (the Family 4 adapters run as grandchildren and were
         # left orphaned by a plain kill, 2026-12-08)
         proc = subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
@@ -210,10 +210,10 @@ def run_subprocess(method, a):
             import signal
 
             try:
-                os.killpg(proc.pid, signal.SIGTERM)
+                os.killpg(proc.pid, signal.SIGTERM) if hasattr(os, "killpg") else proc.terminate()
                 proc.wait(timeout=10)
             except Exception:  # noqa: BLE001
-                os.killpg(proc.pid, signal.SIGKILL)
+                os.killpg(proc.pid, signal.SIGKILL) if hasattr(os, "killpg") else proc.kill()
             rc = None
     wall = round(time.time() - t0, 1)
     sp = os.path.join(d, "status.json")
@@ -232,9 +232,9 @@ def run_subprocess(method, a):
                 st["figure"] = _figure(d, st)
             except Exception:  # noqa: BLE001
                 pass
-        json.dump(st, open(sp, "w"), indent=1)
+        json.dump(st, open(sp, "w", encoding="utf-8"), indent=1)
     elif not os.path.exists(sp) or os.path.getmtime(sp) < t0:
-        tail = open(os.path.join(d, "stdout.log")).read()[-2000:]
+        tail = open(os.path.join(d, "stdout.log"), encoding="utf-8").read()[-2000:]
         st = {
             "method": method,
             "problem": a.problem or demos().get(method, ("?",))[0],
@@ -244,9 +244,9 @@ def run_subprocess(method, a):
             "traceback": tail,
             "wall_s": wall,
         }
-        json.dump(st, open(sp, "w"), indent=1)
+        json.dump(st, open(sp, "w", encoding="utf-8"), indent=1)
     else:
-        st = json.load(open(sp))
+        st = json.load(open(sp, encoding="utf-8"))
     print(
         f"  {st['status']:12s} {method:22s} {st.get('problem', ''):8s} {wall:7.1f} s   {st.get('why') or st.get('error', '')}"[  # noqa: E501
             :160
@@ -306,7 +306,7 @@ def overview(root=ROOT):
 
     sts = []
     for sp in sorted(glob.glob(os.path.join(root, "*", "status.json"))):
-        st = json.load(open(sp))
+        st = json.load(open(sp, encoding="utf-8"))
         st["_dir"] = os.path.dirname(sp)
         sts.append(st)
     if not sts:
@@ -341,7 +341,7 @@ def overview(root=ROOT):
             f"{st.get('wall_s', '')} | {link} |"
         )
     lines += ["", "Totals: " + ", ".join(f"{k} {v}" for k, v in sorted(counts.items())), ""]
-    open(os.path.join(root, "SUMMARY.md"), "w").write("\n".join(lines))
+    open(os.path.join(root, "SUMMARY.md"), "w", encoding="utf-8").write("\n".join(lines))
 
     n = len(sts)
     cols = 6
@@ -416,12 +416,12 @@ def demo_main(a):
     if a.plot_only:
         for sp in sorted(glob.glob(os.path.join(ROOT, "*", "status.json"))):
             d = os.path.dirname(sp)
-            st = json.load(open(sp))
+            st = json.load(open(sp, encoding="utf-8"))
             js = _load(d)
             if js is not None and (not names or st["method"] in names):
                 st.pop("figure_error", None)
                 st["figure"] = _figure(d, st)
-                json.dump(st, open(sp, "w"), indent=1)
+                json.dump(st, open(sp, "w", encoding="utf-8"), indent=1)
         print("overview:", overview(), "\nsummary:", os.path.join(ROOT, "SUMMARY.md"))
         return
     if not names:
@@ -480,7 +480,7 @@ def demo_main(a):
                 "why": f"estimate {fmt_t(w)} > --max-time {a.max_time:.0f} s (use --force)",
                 "wall_s": 0,
             }
-            json.dump(st, open(os.path.join(d, "status.json"), "w"), indent=1)
+            json.dump(st, open(os.path.join(d, "status.json"), "w", encoding="utf-8"), indent=1)
             print(f"  SKIP         {m:22s} {st['problem']:8s}            {st['why']}", flush=True)
             sts.append(st)
         else:

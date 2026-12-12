@@ -119,3 +119,27 @@ def test_T8_ring_mixer_leaks():
     )
     out = G.expm(0.5, psi)
     assert abs(np.sum(np.abs(out[pr.valid]) ** 2) - 1) < 1e-12
+
+
+def test_vectorised_tour_tables_equal_the_definitions():
+    """FeasibleSpace builds its permutation tables by lexicographic ranking; they must equal the tables built
+    from the definitions (swap the cities / positions in every tour and look the result up)."""
+    for n in (3, 4, 5, 6):
+        S = T.FeasibleSpace(n)
+        idx = {t: k for k, t in enumerate(S.tours)}
+        assert list(S.R) == [idx[tuple(reversed(t))] for t in S.tours]
+        for u, v in itertools.combinations(S.cities, 2):
+            sw = {u: v, v: u}
+            assert list(S.city_swap(u, v)) == [idx[tuple(sw.get(c, c) for c in t)] for t in S.tours]
+        for i, j in itertools.combinations(range(1, n), 2):
+            want = []
+            for t in S.tours:
+                s = list(t)
+                s[i - 1], s[j - 1] = s[j - 1], s[i - 1]
+                want.append(idx[tuple(s)])
+            assert list(S.pos_swap(i, j)) == want
+            for u, v in itertools.combinations(S.cities, 2):
+                perm, mask = S.elem_swap(u, v, i, j)
+                for k, t in enumerate(S.tours):
+                    hit = {t[i - 1], t[j - 1]} == {u, v}
+                    assert mask[k] == hit and perm[k] == (want[k] if hit else k)

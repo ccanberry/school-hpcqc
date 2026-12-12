@@ -24,6 +24,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+from hpcqc.core import progress
 from hpcqc.core.ir import FixedGate, Op
 from hpcqc.sim import numpy_sv as sv
 
@@ -275,8 +276,13 @@ class Ctx:
         ops = s.ops()
         pr = self.problem
 
+        progress.phase("optimising", step=s.step + 1, params=len(s.params), evals=0)
+        nev = [0]
+
         def fg(x):
             E, g = self.engine.energy_grad(ops, x, pr.psi0, pr.H)
+            nev[0] += 1
+            progress.tick(evals=nev[0], E=float(E))
             return (E, g) if obj_scale == 1.0 else (obj_scale * E, obj_scale * np.asarray(g))
 
         res = minimize(fg, s.params, spec or self.opt_spec, self.budget, mask=s.trainable, rng=self.rng)
@@ -351,6 +357,7 @@ def _jsonable(d):
 
 def grow(policy: Policy, ctx: Ctx, max_steps: int = 10_000):
     """Run a policy to completion. Returns the final State (logger holds the record)."""
+    progress.phase("preparing the start state", step=0)
     s = policy.init_state(ctx)
     gens_prev = Counter()
     _after_step(policy, s, ctx, gens_prev, initial=True)
@@ -369,15 +376,20 @@ def grow(policy: Policy, ctx: Ctx, max_steps: int = 10_000):
             break
         ctx.budget.step = s.step + 1
         b0 = ctx.budget.snapshot()
+        progress.phase("proposing candidates", step=s.step + 1)
         cands = policy.propose(s, ctx)
         s.info["n_candidates"] = len(cands)
+        progress.phase("scoring candidates", step=s.step + 1, total=len(cands))
         scores = policy.score(s, cands, ctx)
+        progress.phase("selecting", step=s.step + 1, total=len(cands))
         chosen, why = policy.select(s, cands, scores, ctx)
         if not chosen:
             reason = why or "converged"
             break
         sel_units = ctx.budget.used - b0["used"]
+        progress.phase("adding to the circuit", step=s.step + 1, chosen=", ".join(c.name for c in chosen)[:120])
         s = policy.accept(s, chosen, ctx)
+        progress.phase("pruning check", step=s.step + 1)
         s = policy.post_accept(s, ctx)
         s.step += 1
         s.info["budget_step"] = ctx.budget.used - b0["used"]
@@ -387,6 +399,7 @@ def grow(policy: Policy, ctx: Ctx, max_steps: int = 10_000):
     else:
         reason = "max_steps"
     s.info["stop_reason"] = reason
+    progress.phase("finishing", step=s.step, stop=str(reason))
     if ctx.tracker is not None:
         ctx.tracker.close(wait_s=ctx.diag.get("dla_wait_at_end_s", 0.0))
     if ctx.logger is not None:
@@ -402,6 +415,7 @@ def _after_step(policy, s, ctx, gens_prev, initial=False):
     gens_now = s.gen_counter()
     dla = None
     if ctx.tracker is not None and ctx.tracker.enabled:
+        progress.phase("Lie algebra (dim g)", step=s.step)
         added = [g for g in gens_now if g not in gens_prev]
         removed = [g for g in gens_prev if g not in gens_now]
         for gname in removed:
@@ -412,6 +426,7 @@ def _after_step(policy, s, ctx, gens_prev, initial=False):
             dla = ctx.tracker.current()
         if removed:
             dla["removed"] = removed
+    progress.phase("measuring (metrics, rank)", step=s.step)
     m = pr.metrics(s.psi)
     rank = None
     if ctx.diag.get("metric_rank", True) and s.n_params and s.n_params <= ctx.diag.get("metric_rank_max_params", 400):
@@ -424,10 +439,11 @@ def _after_step(policy, s, ctx, gens_prev, initial=False):
             rank = sv.metric_rank_cached(cache, s.ops(), s.params, pr.psi0, s.n_params)
         except Exception:
             rank = None
-    try:  # circuit cost (Pauli-gadget CNOTs; None off the qubit form)
+    try:  # circuit cost: Pauli-gadget CNOTs on qubit problems; the problem's own hardware circuit where it has one
         from hpcqc.core.circuit_cost import circuit_cnots
 
-        cnots = circuit_cnots(s.ops()) if pr.kind != "feasible" else None
+        hw = getattr(pr, "circuit_cnots", None)  # e.g. TSP tour encoding: the one-hot circuit (tsp_circuits.py)
+        cnots = hw(s.ops())[0] if hw is not None else (circuit_cnots(s.ops()) if pr.kind != "feasible" else None)
     except Exception:
         cnots = None
     rec = {
@@ -456,7 +472,7 @@ def _after_step(policy, s, ctx, gens_prev, initial=False):
     }
     s.history.append(rec)
     if ctx.logger is not None:
-        ctx.logger.step(rec)
+        ctx.logger.step(rec, psi=s.psi)
     if ctx.trace is not None:
         ctx.trace.step(rec, s, ctx, initial=initial)
     return gens_now

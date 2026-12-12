@@ -15,12 +15,19 @@ earlier seminar version stays on `master` and under the tag `v0-seminar`.
 
 ## Install
 
+**Windows, as an application:** run `hpcqc-lab-setup-<version>.exe` (built by
+`packaging/windows/build_installer.sh`, see [packaging/windows/README.md](packaging/windows/README.md)). It needs no
+administrator rights, sets up its own Python, optionally the GPU engine, and adds **hpcqc lab** to the start menu.
+
+**From source (development, WSL/Linux):**
+
 ```bash
 uv python install 3.11
 export UV_PROJECT_ENVIRONMENT=$HOME/.venvs/hpcqc     # a venv outside /mnt/c is much faster on WSL
 make setup                                          # = uv sync --extra dev (optional: pre-commit install)
 uv run --no-sync hpcqc list methods
 make test                                           # unit + integration, about 2 min
+make test-e2e                                       # the GUI in a real browser, screenshots per step
 ```
 
 Optional extras:
@@ -37,11 +44,18 @@ They are never installed into the main environment.
 hpcqc gui          # http://127.0.0.1:8765
 ```
 
-Pick problems and methods, edit any parameter, validate and run. Then watch every run live:
-- quality, energy, the Lie algebra, metric rank and CNOTs, step by step;
-- the candidates each step scored;
-- the method explaining each step in words;
-- CPU, GPU and memory load.
+Pick a method, then build a problem (VQE: a molecule or spin chain; QAOA: click MaxCut nodes or TSP cities onto a
+canvas); the qubits, the recommended device and the worst-case time with and without dim(DLA) follow. Defaults are
+the best settings; "Advanced settings" holds every knob. Then watch every run live:
+- what is running and in which phase (scoring candidates 1830/4928, optimising, Lie algebra, ...), with a
+  progress / stall indicator;
+- the problem and the current solution (cut, tour, orbital occupation and leading configurations);
+- quality, energy, the Lie algebra, metric rank and CNOTs, step by step, and other experiments overlaid
+  ("Compare with...");
+- the candidates each step scored, the method explaining each step in words, CPU, GPU and memory load.
+
+Hover anything for an explanation; right-click a method for its paper, summary, rules and parameters. Runs started
+here are detached: restarting the server does not stop them.
 
 Compare finished experiments in tables and figures. [docs/gui.md](docs/gui.md) covers the page. Everything it
 does goes through the same code as the commands below.

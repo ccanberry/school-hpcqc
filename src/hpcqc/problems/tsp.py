@@ -54,42 +54,66 @@ def int_distances(n, draw, p, squared=False):
 
 
 class FeasibleSpace:
-    """Tours of cities 1..n-1 with index maps and all swap permutations (no dense F x F matrices)."""
+    """Tours of cities 1..n-1 with index maps and all swap permutations (no dense F x F matrices).
+
+    Tours are listed in lexicographic order (itertools.permutations of sorted cities), so the index of a tour is
+    its lexicographic rank: every permutation table is computed with array operations (10 cities, 362 880 tours:
+    well under a second per table, instead of minutes of Python loops)."""
 
     def __init__(self, n):
         self.n = n
         self.m = n - 1
         self.cities = list(range(1, n))
         self.tours = list(itertools.permutations(self.cities))
-        self.idx = {t: k for k, t in enumerate(self.tours)}
         self.F = len(self.tours)
         T = np.array(self.tours, dtype=np.int64).reshape(self.F, self.m)
         self.T = T
-        self.R = np.array([self.idx[tuple(reversed(t))] for t in self.tours])
+        f = [1] * (self.m + 1)
+        for k in range(1, self.m + 1):
+            f[k] = f[k - 1] * k
+        self._fact = np.array([f[self.m - 1 - k] for k in range(self.m)], dtype=np.int64)
+        self.R = self.rank(T[:, ::-1])
+        self._idx = None
+
+    @property
+    def idx(self):
+        """tour tuple -> index (built on first use; the tables below do not need it)."""
+        if self._idx is None:
+            self._idx = {t: k for k, t in enumerate(self.tours)}
+        return self._idx
+
+    def rank(self, A):
+        """Lexicographic rank of each row of A (rows: permutations of the cities 1..n-1) = its tour index."""
+        A = np.asarray(A, dtype=np.int64)
+        r = np.zeros(len(A), dtype=np.int64)
+        for k in range(self.m - 1):
+            smaller = (A[:, k + 1 :] < A[:, k : k + 1]).sum(axis=1)
+            r += smaller * self._fact[k]
+        return r
 
     def city_swap(self, u, v):
-        sw = {u: v, v: u}
-        return np.array([self.idx[tuple(sw.get(c, c) for c in t)] for t in self.tours])
+        T = self.T
+        A = np.where(T == u, v, np.where(T == v, u, T))
+        return self.rank(A)
 
     def pos_swap(self, i, j):  # 1-based positions
         a, b = i - 1, j - 1
-        out = []
-        for t in self.tours:
-            s = list(t)
-            s[a], s[b] = s[b], s[a]
-            out.append(self.idx[tuple(s)])
-        return np.array(out)
+        A = self.T.copy()
+        A[:, [a, b]] = A[:, [b, a]]
+        return self.rank(A)
+
+    def seg_rev(self, i, j):  # 1-based positions i < j: reverse the cities at positions i..j (a 2-opt move)
+        A = self.T.copy()
+        A[:, i - 1 : j] = A[:, i - 1 : j][:, ::-1]
+        return self.rank(A)
 
     def elem_swap(self, u, v, i, j):
         a, b = i - 1, j - 1
-        perm = np.arange(self.F)
-        mask = np.zeros(self.F, dtype=bool)
-        for k, t in enumerate(self.tours):
-            if {t[a], t[b]} == {u, v}:
-                s = list(t)
-                s[a], s[b] = s[b], s[a]
-                perm[k] = self.idx[tuple(s)]
-                mask[k] = True
+        T = self.T
+        mask = ((T[:, a] == u) & (T[:, b] == v)) | ((T[:, a] == v) & (T[:, b] == u))
+        A = T.copy()
+        A[:, [a, b]] = A[:, [b, a]]
+        perm = np.where(mask, self.rank(A), np.arange(self.F))
         return perm, mask
 
     def int_lengths(self, draw, p, squared=False):
@@ -146,7 +170,19 @@ def feasible_pools(S: FeasibleSpace):
     def swap_mixer():
         return [hm_generator(S)]
 
-    return {"city": city, "pos": pos, "adj": adj, "G_all": G_all, "swap_mixer": swap_mixer}
+    def two_opt():
+        """2-opt moves: V(i,j) reverses the cities at positions i..j (1 <= i < j <= n-1; city 0 stays at position
+        0). Each removes two edges of the cycle and reconnects it reversed in between; V(i,i+1) is the adjacent
+        swap T(i,i+1). The full reversal V(1,n-1) is left out: it is the tour-reversal symmetry R (same length for
+        symmetric costs), commutes with the cost and the start state, and so never has a gradient. On hardware V(i,j)
+        is the product of the disjoint position swaps T(i+k, j-k): 16 (n-1) floor((j-i+1)/2) CNOTs."""
+        return [
+            PermInvolution(f"V({i},{j})", S.seg_rev(i, j), meta={"type": "2opt", "ij": (i, j)})
+            for i, j in pairs_p
+            if (i, j) != (1, S.n - 1)
+        ]
+
+    return {"city": city, "pos": pos, "adj": adj, "G_all": G_all, "swap_mixer": swap_mixer, "two_opt": two_opt}
 
 
 def hm_generator(S: FeasibleSpace):
@@ -186,22 +222,52 @@ def _tsp_metrics(L, opt_mask, p1_mask, feas_idx=None, Lopt=None):
 
 @register("tsp")
 def tsp(
-    cities=4, encoding="feasible", seed=9100, penalty=None, target_p1=0.5, name=None, squared=False, cost_scale=1.0
+    cities=4, encoding="feasible", seed=9100, penalty=None, target_p1=0.5, name=None, squared=False, cost_scale=1.0,
+    coords=None,
+    dist=None,
+    roads=None,
 ):
     """cost_scale multiplies every distance (scale-invariance tests of stop rules); the default 1 keeps the
-    distances normalised to max 1. The exact algebra is unaffected (generic integer weights)."""
-    n = cities
-    xy, D = coords_distances(n, seed)
+    distances normalised to max 1. The exact algebra is unaffected (generic integer weights).
+    coords: explicit city positions [[x, y], ...] (the GUI problem builder); `cities` is then len(coords) and the
+    seed is not used for the positions. City 0 (the first) is the fixed start.
+    dist: your own symmetric cost matrix (n x n, zero diagonal, >= 0) instead of the straight-line distances;
+    rescaled so the largest cost of a usable connection is 1, like the default distances.
+    roads: only these pairs [a, b] are connected (default: every pair, the usual complete-graph TSP). Any other
+    pair costs n + 1 after the rescaling, more than any tour that uses roads only, so the optimal tour uses
+    roads only; a set of roads with no closed tour through every city is refused."""
+    custom = {}
+    if dist is not None or roads is not None:
+        n, xy, D, name, custom = _custom_matrix(cities, encoding, seed, name, coords, dist, roads)
+    elif coords is not None:
+        xy = np.asarray(coords, dtype=float).reshape(-1, 2)
+        if len(xy) < 3:
+            raise ValueError("a TSP needs at least 3 cities")
+        n = len(xy)
+        D = np.linalg.norm(xy[:, None] - xy[None], axis=-1)
+        if D.max() <= 0:
+            raise ValueError("the cities must not all sit at the same point")
+        D = D / D.max()
+        if name is None:
+            import hashlib
+
+            h = hashlib.sha1(np.round(xy, 4).tobytes()).hexdigest()[:6]
+            name = f"tsp{n}{'f' if encoding == 'feasible' else ('p' if encoding == 'onehot_penalty' else 'xy')}-c{h}"
+    else:
+        n = cities
+        xy, D = coords_distances(n, seed)
     D = D * float(cost_scale)
     S = FeasibleSpace(n)
     L = tour_lengths(D, S.tours)
     if squared:
         L = L**2
     Lopt = float(L.min())
+    if custom.get("roads") is not None and Lopt / float(cost_scale) > n:  # the best tour needs a missing road
+        raise ValueError("no closed tour visits every city using only the roads given; add roads")
     opt = np.isclose(L, Lopt)
     p1 = L <= 1.01 * Lopt + 1e-12
     meta = {"cities": n, "seed": seed, "encoding": encoding, "L_opt": Lopt, "F": S.F, "coords": xy.tolist(),
-            "cost_scale": float(cost_scale)}  # fmt: skip
+            "cost_scale": float(cost_scale), **custom}  # fmt: skip
     labels = lambda k: "0-" + "-".join(map(str, S.tours[k])) if k < S.F else str(k)  # noqa: E731
     if encoding == "feasible":
         HC = Diagonal("HC", L, generic=True)
@@ -218,7 +284,7 @@ def tsp(
             default_pool="city",
             E0=Lopt,
             metrics_fn=_tsp_metrics(L, opt, p1, None, Lopt),
-            target_fn=lambda m: m.get("p1", 0) >= target_p1,
+            target_fn=lambda m: m.get("p1", 0) >= target_p1 - 1e-6,  # P_1% = 0.5 is computed as 0.4999999999
             labels_fn=labels,
             dla={"space": "feasible", "structure": f"tsp-feasible-{n}{'-sq' if squared else ''}", "R": S.R},
             tags={"tsp"},
@@ -226,6 +292,15 @@ def tsp(
         )
         prob.space = S
         prob.L = L
+        prob.D = D  # the cost matrix (for the hardware circuit of the cost layer, problems/tsp_circuits.py)
+        prob.meta["qubits_hw"] = S.m * S.m + 1  # the circuit a quantum computer runs: one-hot wires + 1 ancilla
+
+        def _hw_cnots(ops, _p=prob):
+            from hpcqc.problems.tsp_circuits import circuit_cnots
+
+            return circuit_cnots(_p, ops)
+
+        prob.circuit_cnots = _hw_cnots
         return prob
     if encoding in ("onehot_penalty", "onehot_ring_xy"):
         lam = float(n if penalty is None else penalty)
@@ -262,7 +337,7 @@ def tsp(
             default_pool="multi_qubit",
             E0=prob_E0 - offset,
             metrics_fn=_tsp_metrics(L, opt, p1, emb, Lopt),
-            target_fn=lambda m: m.get("p1", 0) >= target_p1,
+            target_fn=lambda m: m.get("p1", 0) >= target_p1 - 1e-6,  # P_1% = 0.5 is computed as 0.4999999999
             labels_fn=lambda bb: format(bb, f"0{N}b"),
             dla={"space": "full", "structure": f"tsp-onehot-{n}"},
             # feasible_start: psi0 lies in the feasible subspace (needed by Hamming-weight-preserving pools)
@@ -278,6 +353,7 @@ def tsp(
         prob.parts = {"cost": Hcost, "penalty": Hpen, "penalty_weight": lam, "offsets": (off_c, off_p)}
         prob.space = S
         prob.embed = emb
+        prob.L = L  # tour lengths over the feasible tours (live GUI view)
         prob.offset = offset
         prob.L = L
         return prob
@@ -288,6 +364,54 @@ def tsp(
 
 # ---------------------------------------------------------------- one-hot qubit encoding (fixed city 0)
 
+
+
+def _custom_matrix(cities, encoding, seed, name, coords, dist, roads):
+    """Cost matrix of a TSP with your own costs and/or only some connections (the GUI builder):
+    (n, xy, D, name, extra meta). Same normalisation as the default: the largest road cost is 1."""
+    import hashlib
+
+    if coords is not None:
+        xy = np.asarray(coords, dtype=float).reshape(-1, 2)
+        n = len(xy)
+    elif dist is not None:
+        n = len(dist)
+        ang = 2 * np.pi * np.arange(n) / n
+        xy = np.stack([0.5 + 0.42 * np.cos(ang), 0.5 + 0.42 * np.sin(ang)], 1)  # only for drawing
+    else:
+        n = cities
+        xy, _ = coords_distances(n, seed)
+    if n < 3:
+        raise ValueError("a TSP needs at least 3 cities")
+    if dist is not None:
+        D = np.asarray(dist, dtype=float)
+        if D.shape != (n, n):
+            raise ValueError(f"dist must be {n} x {n} (one row and column per city), not {D.shape}")
+        if not np.allclose(D, D.T) or (D < 0).any() or np.abs(np.diag(D)).max() > 0:
+            raise ValueError("dist must be symmetric, >= 0, with zeros on the diagonal")
+    else:
+        D = np.linalg.norm(xy[:, None] - xy[None], axis=-1)
+    use = np.ones((n, n), bool)
+    if roads is not None:
+        use = np.zeros((n, n), bool)
+        for a, b in roads:
+            a, b = int(a), int(b)
+            if not (0 <= a < n and 0 <= b < n) or a == b:
+                raise ValueError(f"road {a}-{b} does not join two of the {n} cities")
+            use[a, b] = use[b, a] = True
+    off = use & ~np.eye(n, dtype=bool)
+    if not off.any() or D[off].max() <= 0:
+        raise ValueError("the connections must have positive costs")
+    D = D / D[off].max()
+    D[~use] = n + 1.0
+    np.fill_diagonal(D, 0.0)
+    key = np.round(D, 6).tobytes() + np.round(xy, 4).tobytes()
+    if name is None:
+        enc = "f" if encoding == "feasible" else ("p" if encoding == "onehot_penalty" else "xy")
+        name = f"tsp{n}{enc}-{'r' if roads is not None else 'd'}{hashlib.sha1(key).hexdigest()[:6]}"
+    extra = {"roads": [[int(a), int(b)] for a, b in roads] if roads is not None else None,
+             "custom_costs": dist is not None, "D": np.round(D, 4).tolist()}  # fmt: skip
+    return n, xy, D, name, extra
 
 def onehot_qubo(S: FeasibleSpace, D, lam):
     """QUBO over x_(u,i) (wires S.wire(u,i)); returns (Q dict {(a,b): c} with a<=b, constant)."""

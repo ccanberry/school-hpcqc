@@ -25,7 +25,18 @@ def torch_device(task):
     import torch
     if task.get("device") == "gpu" and not torch.cuda.is_available():
         raise RuntimeError("device: gpu requested but torch sees no CUDA device")
-    return torch.device("cuda" if wants_gpu(task) and torch.cuda.is_available() else "cpu")
+    if not (wants_gpu(task) and torch.cuda.is_available()):
+        return torch.device("cpu")
+    if task.get("device") == "gpu":
+        return torch.device("cuda")
+    # auto: fall back to the CPU when the GPU is visible but cannot open a context (seen under WSL with ~10 other
+    # CUDA processes: CUDA_ERROR_OUT_OF_MEMORY from cuDevicePrimaryCtxRetain)
+    try:
+        torch.zeros(1, device="cuda")
+        return torch.device("cuda")
+    except RuntimeError as e:
+        print(f"[taskio] device auto: CUDA unusable ({type(e).__name__}); using the CPU", flush=True)
+        return torch.device("cpu")
 
 
 def start_bits(task):

@@ -62,6 +62,10 @@ def rule_text(spec) -> list[tuple[str, str]]:
         sel = p.get("select", "gradient")
         if sel in SELECT_TEXT:
             out.append(("selection", SELECT_TEXT[sel]))
+        elif sel == "dla_cap":
+            from hpcqc.methods.grow.rules.select import dla_cap_pick
+
+            out.append(("selection (hard algebra cap)", _doc(dla_cap_pick)))
         elif sel.startswith("geometric"):
             from hpcqc.methods.grow.rules.select import geometric_scores
 

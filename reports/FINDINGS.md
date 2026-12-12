@@ -1383,6 +1383,8 @@ choice made without a run of its own, which still needs one.
 | D16 | matrix closures use the sparse path only for d ≥ 64; the dense path below | A/B with `HPCQC_DLA_SPARSE=0/1`: TSP-5 (d = 24) dense 3.3 s vs sparse 5.4 s; test N3 6.0 s vs 9.2 s; TSP-6 (d = 120) sparse better (D9). The threshold 64 lies between the two measured sizes and is not tuned | sparse everywhere | `gfp.SPARSE_MIN_D` (`HPCQC_DLA_SPARSE_MIN_D`) |
 | D17 | switch `HPCQC_DLA_SPARSE=0` forces the dense path everywhere | needed for A/B measurements and reproducibility of the pre-change numbers | — | `gfp.SPARSE_DEFAULT` |
 | D13 | when counting DLA seconds in P1, a step whose DLA record is unchanged is not counted again | first P1 summary over-counted repeated records | summing every step's seconds | `probe.reduce_run` |
+| D18 | **simulation model (author's decision, 2026-12-12):** exact, noiseless statevector simulation with exact operators; no noise model, no shot sampling, no Trotterised mixers in the simulation. Every simulated operator must have a real circuit; hardware qubit counts and compiled CNOT counts are reported analytically. | the results are the exact results of the ideal circuit at no extra cost; noise/shot simulation would multiply the run time without changing the algorithmic questions (RQ2/RQ3). Section 17 verifies the TSP tour encoding against its circuits | noise/shot simulation; Trotterised mixers | `docs/SIMULATION_MODEL.md` |
+| D19 | the tour encoding runs on the GPU from 2^15 tour amplitudes (same rule as qubit problems) | measured, adapt_qaoa p_max 6, RTX 4070: 8 cities CPU 0.7 s / GPU 1.8 s; 9 cities 1.7 / 1.0 s; 10 cities 22.9 / 10.6 s | "always CPU" (wrong from 9 cities) | `gui/server._estimate_detail`, builder |
 
 ### 7.2 Statevector engine and devices
 
@@ -1514,3 +1516,643 @@ Caveats:
   scripts. The scripts above reproduce them; where a rerun differs, the `reports/generated/bench` value is the one to cite.
 - The "dense, batch 8" run reproduces the old reduction size, but not the old per-row `Span.add_many` (which
   changed in D7), so it approximates the pre-change cost.
+
+## 9. Thesis experiments on the frozen instances: E0 (2026-12-10)
+
+Plan: `../experiments/EXPERIMENTS_SPEC.md` §10 E0. Pre-registration of what the spec leaves open:
+`reports/thesis/PREREGISTRATION.md` (written before any test-seed run). Generated reports: `reports/thesis/`.
+Instances: `data/instances/*.json`, frozen with SHA-256 hashes (test T16 rebuilds every non-molecule instance and
+checks the hash; test seeds ≥ 2000, calibration seeds 1090–1099).
+
+### 9.1 E0 (b) algebra census: every pilot value reproduced
+
+Method: exact GF(p) closure (tracker rung RS: sparse elimination + known upper bounds + early stop), one forked
+process per generator set, 1 h cap. Generic weights, so the TSP calibration instance (seed 1090) stands for every
+instance of its size.
+
+Evidence (`reports/thesis/e0_census.md`, `tables/res-e0-census.tex`):
+- TSP 3–5 cities: all 19 pilot values of spec §8.1 reproduced (e.g. 5 cities: H_C+H_M = H_C+P_city = 145 with
+  R-sectors 79 / 67; H_C + P_pos/P_adj/P_G = 576 = F²; P_G alone 276, P_pos alone 12). 6 cities: see 9.1b.
+- Ring/path n = 4..12, unweighted and weighted, QAOA / P_X / P_X+: all 60 values equal the closed forms
+  3n − 1 (unweighted ring QAOA), n² (unweighted path QAOA), 2n(2n − 1) (ring, every other set), n(2n − 1) (path).
+- MaxCut n = 6, the two 3-regular graphs: QAOA {H_C, ΣX} = 2046 on the prism (= dim of the F-even part, saturated)
+  but **1056 on K_3,3**; H_C + the first 8 ADAPT-QAOA operators: 510 (prism), 496 (K_3,3); H_C + the whole
+  multi-qubit pool: 4095 = su(64) on both. The QAOA algebra depends on the graph, not only on n.
+- Molecules, all nine geometries: the pool algebras do not depend on the geometry (no H in the set). H₄: fermionic
+  pool 630 = so(36) on the 36-dim sector (saturated); qubit pool 8064 on 2⁸, 2016 = so(64) on its 64-state block.
+  LiH (2e, 5o): fermionic 300 = so(25); qubit 130 560, block 256 states with 32 640 = so(256).
+
+Reproduce: `python scripts/thesis/e0_census.py --cap 3600`.
+
+### 9.2 E0 (d) calibration and what it changed
+
+Method: `configs/thesis/e0_calibration.yaml` (1200 runs, seeds 1090–1099, every arm stops at the target, DLA off)
+and `configs/thesis/e0_prune_calib.yaml` (300 runs, the pruning grid continued past the target to B). Rules in
+`scripts/thesis/e0_calibrate.py`; result `reports/thesis/e0_calibration.md`.
+
+Evidence and decisions:
+- **B** (2 × the larger median cost to target): MaxCut n = 6/8/10/12: 4451 / 10714 / 19551 / 36635. Feasible TSP
+  4/5/6: 222 / 4074 / 228321. ADAPT-QAOA is the binding arm on MaxCut (its 620-operator scan costs more than
+  layerwise QAOA: median 9776 vs 3016 units at n = 10) and at 5–6 cities.
+- **B per E1 row, not per TSP size.** Penalty QAOA at 4 cities needs a median of ≈ 59 000 units, ≈ 500 × the
+  feasible-subspace arms (≈ 110). A shared B would censor the penalty arms by construction. Decision recorded in the
+  pre-registration.
+- **FALQON Δt:** MaxCut 0.02, feasible TSP 0.05. Penalty TSP: **no Δt of the grid is monotone on all instances**
+  under the strict rule (each step E_{k+1} ≤ E_k + 1e-9). The violations at Δt = 0.01 are late wiggles of size
+  < 5e-5 near the fixed point (O(Δt²) Trotter error); with a tolerance of 1e-3 of the achieved drop Δt = 0.01 passes
+  (0/28 violations at the calibrated λ). Revised rule, recorded as revised.
+- **Penalty λ:** 3 cities 6.0, 4 cities 2.0 (λ = 4, 8: fewer than half the instances reach the target in 60
+  layers).
+- **5-city qubit TSP (16 qubits), completed later the same day (Amendment A3):**
+  - λ = 2.5 reaches the target on 3/10 instances; λ = 5 and λ = 10 reach it on 0/10.
+  - All three medians are censored, so the λ tie was broken by the number of instances reached. This is a revision,
+    made after seeing the data.
+  - Ring-XY reaches the target on 0/10, so B = 2 × the largest finite penalty cost = 1 219 578.
+  - In the first pass, 74 of the 76 failed runs failed on CuPy out-of-memory errors (20 GPU workers on 8 GB). The
+    failed runs were rerun with 6 workers, and one CUDA illegal-address crash was rerun alone. B did not change between 9/10 and 10/10
+    instances.
+- **Pruning (m, κ): the rule is inert.** With target stops the runs end after 3–8 layers, before any operator is
+  old enough. Continued to B, the spec rule removes 0.1–0.3 operators per run on MaxCut-8 and none on TSP-5, with
+  identical quality and cost for all nine (m, κ) pairs: κ has no effect at all in this range. The tie rule gives the
+  spec default (4, 0.1). Consequence for E1: the ADAPT + prune arm is expected to equal ADAPT-QAOA.
+- The 4-city TSP target is nearly trivial: the H_M-QAOA median cost is 95 units (one or two layers).
+
+Reproduce: `hpcqc run configs/thesis/e0_calibration.yaml --jobs 20 --force`; `hpcqc run
+configs/thesis/e0_prune_calib.yaml --jobs 4 --force`; `python scripts/thesis/e0_calibrate.py`.
+
+### 9.3 E0 (c) reproductions
+
+Method: setups and reference values read from the PDFs (Zhu 2022 Sec. II B–C, Fig. 1–2, App. A–B; Magann 2022 main
+text and Fig. 3; Grimsley 2019 Sec. III; Tang 2021 Sec. III A, Fig. 1–2; Vaquero-Sabater 2025 Sec. 4 and SI S10;
+Sohail 2026 Sec. IV B, Fig. 2–3). Configs from `scripts/thesis/make_e0c_configs.py` and
+`configs/thesis/e0c_molecules.yaml`, learning-range seeds. Verdicts with the tolerances written in
+`scripts/thesis/e0_reproduce.py` before the analysis (two revisions are marked there and below).
+
+Evidence (`reports/thesis/e0_reproductions.md`):
+- **FALQON (Magann 2022): reproduced on every check.** All 5 / 19 connected cubic graphs at n = 8 / 10, 20 at
+  n = 12. Δt_c (paper units) 0.040 / 0.030 / 0.030 vs 0.042 / 0.033 / 0.028; layers to r_A = 0.932 at Δt_c
+  89 / 164 / 197 vs ≈ 90 / 150 / 210; to φ = 0.25: 29 / 78 / 124 vs ≈ 25 / 70 / 135. Our H_C is twice theirs, so
+  our Δt is half of theirs for the same circuit.
+- **ADAPT-QAOA (Zhu 2022): resource claims reproduced, depth and mixer statistics not.** Median layers to
+  δE = 1e-3: 5 (paper ≈ 3), on the prism, K_3,3 and K_6 (20 weight draws each). CNOTs at the threshold 100 vs
+  198–207 for QAOA (D = 3) and 160 vs 450 (D = 5): about half, as claimed. Parameters 10 vs 22–30. Not reproduced:
+  the paper's ADAPT chooses ΣX in ≈ 25 % of the layers; ours never does (0 % with BFGS, 20 % with Nelder-Mead).
+  The single-qubit pool is not a "modest improvement" over QAOA on K_3,3 and K_6 (worse after 15 layers).
+  Nelder-Mead (the paper's optimiser) needs one more layer than BFGS.
+- **ADAPT-VQE (Grimsley 2019, LiH full STO-3G, 12 qubits):** ADAPT(ε₂) chemically accurate at all four bond
+  lengths; ADAPT(ε₁) has 2–5 parameters (< 10); ADAPT(ε₃) 21–23 parameters at 1.0 / 1.57 Å (< 46 = half of
+  UCCSD). At 2.39 / 3.0 Å ‖g‖ never fell below 1e-3 within 60 operators.
+- **qubit-ADAPT (Tang 2021, H₄ 1.5 Å): reproduced at 1e-6 Ha.** 30 parameters (paper ≈ 30); random orderings 47,
+  59, 60, 71, 88 (paper 46–78); fermionic pool 19 (fewer, as in the paper). Revision: the first convergence level
+  written, 1e-8, is below the BFGS floor (gtol 1e-5) of every run.
+- **Pruned-ADAPT (Vaquero-Sabater 2025): not testable with our molecule builder.** The 3-21G main result needs a
+  basis we do not build; the STO-3G check (SI Fig. S34, linear H₄ at 3.0 Å) hits a failed SCF (next item).
+- **Geo-ADAPT (Sohail 2026, LiH 0.9 / 1.2 / 2.1 Å): not reproduced.** Operators to 1e-5 Ha: 33 / 30 / > 60 (Geo)
+  vs 27 / 28 / 39 (ADAPT-VQE). The paper's ADAPT baseline uses 5 gradient-descent steps per iteration; ours
+  re-optimises with BFGS, so the comparison is against a stronger baseline (documented deviation).
+
+### 9.4 Finding: PennyLane's built-in SCF does not converge for stretched H₄; guard added
+
+Method: Brillouin's theorem: at a converged RHF every single-excitation gradient at |HF⟩ vanishes. Computed
+max |g_single| = max_j |2 Im⟨HF|H G_j|HF⟩| over the single excitations of the fermionic pool.
+Evidence: H₄ at 2.5 / 3.0 Å: 0.23 / 0.07 Ha (E_HF − E_FCI = 1.14 / 1.25 Ha, vs 0.32 at 2.0 Å; the paper's PySCF
+reference at 3.0 Å starts near 0.5 Ha). ADAPT then "reaches chemical accuracy" in 2 operators through
+orbital-rotation singles. Every other geometry used: ≈ 1e-9 (H₂ 0.74; H₄ 0.75–1.5; LiH (2e, 5o) 1.2–3.2; LiH full
+0.9–3.0; H₆, BeH₂, H₈), except **H₄ at 2.0 Å: 1.3e-5 Ha** (a frozen E2 (f) geometry; small against chemical
+accuracy, recorded with every run as `brillouin_max_single_grad`). A first guard ("no determinant below the HF
+one") was wrong and replaced: at stretched geometries broken-symmetry open-shell determinants legitimately lie below
+RHF.
+Decision: `problems/molecules.py` refuses a geometry with max |g_single| > 1e-3 Ha (`allow_bad_scf: true`
+overrides).
+
+### 9.5 E2 (d) fixed-depth gradient variance: city ≈ 2 × pos on TSP; fermionic > qubit on the block, mostly
+
+Method: `scripts/thesis/e2_gradvar.py` (spec §8.3). S = 400 random-parameter circuits per (instance, pool, depth),
+d ∈ {4, 16, 64} layers, derivative with respect to the middle mixer angle. Normalised by the squared
+Hilbert–Schmidt norm of the differentiated generator on the space the state lives in (TSP: the feasible subspace;
+molecules: the reachable block from |HF⟩, found by BFS; the full-space normalisation is reported too). TSP: the
+frozen test instances at 4–6 cities, pools city, pos, H_M, adj, G_all; ratio city/pos per instance, then the
+median with a bootstrap 95 % CI. Molecules: H₄ and LiH (2e, 5o) at the four frozen E2 (f) geometries.
+
+Evidence (`reports/thesis/e2_gradvar.md`):
+- **TSP, city/pos ratio at d = 64: 1.65 [1.58, 1.71] (4 cities), 1.96 [1.86, 2.25] (5), 1.97 [1.85, 2.09] (6).**
+  The pilot expectation "≈ 2 ×" holds at 5–6 cities; at 4 cities it is smaller. At shallow depth the ratio is
+  larger and grows with size: 1.87 / 2.34 / 3.22 at d = 4. Every CI excludes 1.
+- The normalised variance falls by ≈ 1 order of magnitude per added city for every pool (4 → 6 cities:
+  ≈ 4e-3 → ≈ 5e-5 for city at d = 64), so the pool effect is a factor 2 on top of an exponential decay in F.
+- H_M (the sum of all swaps) has the largest variance at 5–6 cities; G_all and pos the smallest.
+- **Molecules, block-normalised: fermionic > qubit in 23 of 24 (molecule, bond, depth) cells.** The exception is
+  H₄ at 2.0 Å, d = 4 (1.07e-3 vs 1.68e-3). Examples at d = 64: H₄ 1.5 Å 5.8e-4 vs 3.1e-4; LiH 1.57 Å 9.3e-4 vs
+  1.3e-4. The raw (unnormalised) variance is larger for the qubit pool everywhere, and with full-space
+  normalisation the LiH order reverses (qubit > fermionic): the conclusion depends on the normaliser, so the
+  block-normalised number is the one that matches spec §8.3, and the others are reported beside it.
+
+Reproduce: `python scripts/thesis/e2_gradvar.py` (≈ 40 min on 20 cores).
+
+## 10. E1 cross-family benchmark on the frozen test instances (2026-12-10)
+
+Method: configs from `scripts/thesis/make_e1_configs.py` (pre-registered arms and B, `PREREGISTRATION.md`), test
+seeds ≥ 2000, 10 instances per size. MaxCut n = 6, 8, 10, 12 (480 runs); feasible-subspace TSP 4, 5, 6 cities (600
+runs); TSP-3 validation (200 runs). Every ADAPT-type arm runs without a stop rule to its budget B (stop rules are
+replayed offline); layerwise QAOA with 3 init seeds, Random-ADAPT with 5 seeds (median over seeds per instance
+first). Analysis `scripts/thesis/e1_analyze.py`: budget view (steps with cumulative budget ≤ B, best state so
+far), anytime AUC of best-so-far quality (MaxCut r, TSP P_1%), cost to target (r ≥ 0.95 / P_1% ≥ 0.5) censored
+at B; paired Wilcoxon over instances, Holm within each table, bootstrap CI of the median paired difference.
+
+Evidence (`reports/thesis/e1_results.md`, per-run table `e1_runs.csv`):
+- **Validation: all 200 TSP-3 runs end with feasibility 1 and r = 1** (every arm, both pools).
+- **H1 holds: no arm is best on every metric.** FALQON has the best AUC in every MaxCut and TSP row, the best final
+  quality at MaxCut n = 10, 12 and TSP 4–5, and the lowest cost to target everywhere (200–600 feedback units), but
+  it uses all 2000 layers: 36 000–72 000 CNOTs on MaxCut (n = 6–12) vs 90–530 for ADAPT and QAOA. ADAPT-QAOA has the best
+  quality at MaxCut n = 6, 8 (median r = 1.000 / 0.999); layerwise QAOA at TSP-6 (P_1% 0.99).
+- **MaxCut, QAOA vs ADAPT-QAOA: no significant difference up to n = 10, QAOA ahead at n = 12.** AUC difference QAOA − ADAPT: −0.009 (n = 6, n.s.),
+  +0.029 (n = 8, n.s.), +0.058 (n = 10, n.s.), **+0.082 [0.074, 0.116] at n = 12 (Holm p = 0.010)**; quality +0.034
+  (p_Holm = 0.027); cost to target −2.0e4 units (p_Holm = 0.010). The cause is the selection charge: ADAPT scans
+  its full multi-qubit pool (2n + 2 + 9n(n−1)/2 operators, 2 units each) every layer.
+- **Feasible TSP, adaptive vs fixed swap mixer (H2 b): the fixed H_M mixer wins at 6 cities.** AUC ADAPT − QAOA H_M:
+  city −0.21 [−0.39, −0.04], pos −0.36 [−0.47, −0.16] (Holm p = 0.049 each); cost to target +2.5e4 (city) and
+  +7.0e4 (pos) units (Holm p = 0.018). At 5 cities no ADAPT − H_M difference survives Holm.
+- **H3 (gradient vs random selection, equal B and pool): gradient wins on MaxCut by 0.14–0.17 AUC at every n**
+  (Holm p = 0.008), at 5 cities with both pools (+0.09 city, +0.14 pos) and at 6 cities with pos (+0.07); city at 6
+  cities +0.09, n.s.
+- **Pruning is inert in E1:** ADAPT + prune equals ADAPT in every row (identical medians; at MaxCut-12 three
+  instances differ by < 1e-9). Confirms the calibration (9.2).
+- **Geo-ADAPT is worse than ADAPT on MaxCut** (diagonal metric: AUC −0.09 at every n, Holm p ≤ 0.01) **and not better
+  on TSP** (full metric: AUC −0.20 / −0.36 vs H_M at 6 cities, same as ADAPT; 5 cities n.s.).
+- **4-city row is degenerate by design of B.** B = 222 (2 × the median cost to target) leaves room for one ADAPT
+  layer (≈ 110 units each); quality there is the one-layer value. Recorded as is, not changed after seeing data.
+- **Spec stop rule (ε = 1e-3 on max|g|), replayed:** on MaxCut it stops 30–100 % of ADAPT runs and loses no
+  quality; on 5-city TSP it stops 30 % and loses quality (median P_1% 0.46 vs 0.52 with city, 0.42 vs 0.64 with
+  pos); at 6 cities it never fires within B. On Geo the score |ν| is not on the gradient scale and the rule never
+  fires. Supports the scale-free stop-rule direction (FINDINGS 3.12–3.13).
+
+Interpretation (to be weighed with the advisor): measured in the spec's cost units (one unit per expectation), the
+feedback method FALQON is the cheapest to a target on every problem, at the price of circuits 100× deeper; the
+gradient-selected ADAPT beats random growth but not a fixed mixer at the largest sizes, because the pool scan
+dominates its cost.
+
+Reproduce: `python scripts/thesis/make_e1_configs.py`; `hpcqc run configs/thesis/e1_{tsp3_validation,maxcut,
+tsp_feasible}.yaml --jobs 8 --force`; `python scripts/thesis/e1_analyze.py`.
+
+### 10.1 Qubit (one-hot) TSP row and H2 (a), completed later the same day
+
+**Method.**
+- `configs/thesis/e1_tsp_qubit.yaml`: penalty QAOA (3 init seeds), FALQON with penalty, and ring-XY QAOA (3 init
+  seeds); 3, 4 and 5 cities = 4, 9 and 16 qubits; 10 instances each, the same instances as the feasible row; 210 runs.
+  B and λ come from 9.2 and Amendment A3.
+- The 5-city runs used the GPU with 2 workers and a 3 GB CuPy pool cap per worker. A first attempt with 6 workers
+  crashed the WSL GPU driver and wrote no results.
+- Analysis: `scripts/thesis/e1_analyze.py`, then `scripts/thesis/e1_h2a.py` (pre-registered H2 (a): instance = unit,
+  paired Wilcoxon, Holm over four comparisons; a run that misses the target is censored at the qubit row's B, the
+  worst case for the preserving arms).
+
+**Evidence** (`reports/thesis/e1_results.md`, `e1_h2a.md`, figure `res-e1-tsp`):
+- **H2 (a): mostly confirmed.** Constraint-preserving arms vs penalty QAOA, cost to target on the same instances:
+
+  | Cities | Arm | Cost | Penalty QAOA cost | Instances cheaper | Holm p |
+  |---|---|---|---|---|---|
+  | 4 | ADAPT city | 116 | 74 872 | 10/10 | 0.008 |
+  | 4 | H_M-QAOA | 95 | 74 872 | 10/10 | 0.008 |
+  | 5 | H_M-QAOA | 1442 | 988 190 | 9/10 | 0.008 |
+  | 5 | ADAPT city | 3068 | 988 190 | 6/10 | 0.11 (n.s.) |
+
+  - ADAPT city at 5 cities is not significant because it reaches the target in only 60 % of its runs within its own
+    small B (4074). Censoring those runs at 1.2 M makes them ties.
+  - Feasibility: exactly 1 for the preserving arms; 0.998–0.999 for penalty QAOA at the end of its budget.
+- **Inside the qubit row:**
+  - Penalty QAOA is best on quality and AUC at 4 and 5 cities.
+  - FALQON with penalty is close on AUC at 4 cities (−0.009, n.s.). It is worse at 5 cities (AUC −0.062, Holm 0.006;
+    reached 10 % vs 50 %) and needs 120 000–336 000 CNOTs against 1920–10 416.
+  - H1 holds again: no arm is best on every metric (the best cost at 4 cities is FALQON).
+- **Ring-XY QAOA never leaves its feasible start** (60/60 runs at 4–5 cities keep the start energy to 1e-6).
+  - At 3 cities this looks like a win: the 2 tours are mirror images, so the uniform start is already optimal.
+  - At 4 and 5 cities, quality stays at 1/F (0.333 and 0.083).
+  - Cause, checked directly: the mixer works, but every move leaks into penalised one-hot states. At β = 0.1,
+    feasibility falls to 0.78 and E rises by 1.8 (λ = n). So β = 0 is a local minimum along every new layer, and
+    BFGS returns to it even from random first angles (init seeds 1 and 2).
+  - This is the spec T8 leak seen from the optimiser's side. It is a property of the arm, not a harness bug.
+
+**Interpretation.** Encoding matters more than method on the TSP. On the same instances, the preserving
+constructions reach the target 2–3 orders of magnitude cheaper than any penalty arm. Within each encoding, the
+method ranking changes with size (H1).
+
+**Reproduction.** `python scripts/thesis/make_e1_configs.py`; `CUPY_GPU_MEMORY_LIMIT=3221225472 hpcqc run
+configs/thesis/e1_tsp_qubit.yaml --jobs 2 --set backend.device=gpu`; `python scripts/thesis/e1_analyze.py`;
+`python scripts/thesis/e1_h2a.py`; `python scripts/thesis/figures.py res-e1-tsp tab-e1`.
+
+## 11. E2 on the frozen instances (2026-12-10)
+
+Analysis `scripts/thesis/e2_analyze.py` → `reports/thesis/e2_results.md`. Target tolerance: amendment A1 of the
+pre-registration (P_1% = 0.5 by symmetry was computed as 0.4999999999; no effect on E1 or on B).
+
+### 11.1 E2 (e) pool study (H6): scan cost decides, not algebra size; city ≈ pos
+
+Method: gradient ADAPT-QAOA, no stop rule, the E1 budgets B; pools P_city, P_pos (from E1) and P_adj, P_G
+(`configs/thesis/e2e_pools.yaml`, 60 runs), 10 test instances per size. Censored cost (cost to P_1% ≥ 0.5, set to
+B if not reached), paired Wilcoxon over instances, Holm over the six pool pairs per size.
+
+Evidence:
+- Pool sizes (4 / 5 / 6 cities): city 3 / 6 / 10, pos 3 / 6 / 10, adj 2 / 3 / 4, G 9 / 36 / 100; the scan costs 2
+  units per operator per layer.
+- **P_G never reaches the target at 5 or 6 cities (0/10 each)**; city − G at 6 cities: −1.8e5 units
+  [−2.0e5, −1.2e5] (Holm p = 0.023).
+- **City vs pos: no significant difference at any size** (Holm p ≥ 0.125). At 6 cities city solves 9/10 vs pos
+  6/10, median censored-cost difference −2.7e4 [−1.2e5, +4.2e3].
+- **The algebra does not order the pools.** At 5 cities pos, adj and G generate the same algebra (576 = F²) and
+  city a smaller one (145). Yet adj (3 operators) solves 7/10, pos and city 6/10, and G 0/10. What separates G
+  is its 6–25× larger scan. Consistent with 3.8–3.9: the algebra predicts random growth, not gradient-selected
+  growth.
+
+### 11.2 E2 (f) VQE twin (H7): fermionic pool ahead in steps, not significant at n = 8; Geo fails with the qubit pool
+
+Method: `configs/thesis/e2f_vqe.yaml` (96 runs). H₄ (0.75 / 1.0 / 1.5 / 2.0 Å) and LiH (2e, 5o; 1.2 / 1.57 / 2.4 /
+3.2 Å); pools fermionic and qubit; ADAPT-VQE, Geo-ADAPT (full metric), ADAPT-VQE + prune, Random (3 seeds); 80
+operators, no stop rule. Exact sector and reachable-block algebra per step. Paired fermionic − qubit comparison
+of the steps to chemical accuracy (1.6 mHa; not reached = 81) over the 8 (molecule, bond) instances, Holm over
+the 4 arms.
+
+Evidence:
+- **ADAPT-VQE steps to chemical accuracy, fermionic vs qubit:** H₄ 9 / 9 / 10 / 11 vs 9 / 10 / 14 / 19; LiH
+  4 / 4 / 5 / 6 vs 4 / 4 / 8 / 8. Never more for fermionic, and the gap grows with the bond length. But only 5 of the
+  8 pairs differ: median −1.5 [−4, 0], p = 0.063, Holm 0.19. **Not significant at this sample size.**
+- **Leak of the qubit pool** (probability outside the (N, S_z) sector): ≤ 1e-3 near equilibrium, 0.021 at H₄
+  1.5 Å, **0.22 at H₄ 2.0 Å**, 0.007 at LiH 3.2 Å. Chemical accuracy is still reached.
+- **Geo-ADAPT with the qubit pool misses chemical accuracy at 3 of 8 geometries** (H₄ 1.5 and 2.0 Å, LiH 3.2 Å;
+  final error up to 0.16 Ha). There it stalls in a small algebra (H₄ 2.0 Å: 32-state block, block algebra 15 vs
+  496 for ADAPT). With the fermionic pool Geo equals ADAPT within 0–2 steps. Fermionic − qubit for Geo: Holm
+  p = 0.031.
+- **Algebras of the selected sets (exact):** fermionic ADAPT stays in a 20-state block with so(20) = 190 (H₄) and
+  an 11-state block with so(11) = 55 (LiH), at every geometry. Qubit ADAPT reaches a 32-state block with 496
+  (H₄) and 64 states with 2016 (LiH). Random growth saturates the whole pool algebra (630 / 300 fermionic; full
+  8064 / 130 560 qubit) and needs 2–10× more operators.
+- **Pruning** changes one run (H₄ 2.0 Å qubit: 2 removals, 18 parameters instead of 19); elsewhere identical.
+- Block-normalised fixed-depth variance ratio fermionic / qubit at d = 64 (E2 d): 1.8–3.3 (H₄), 3.7–8.5 (LiH),
+  largest at equilibrium.
+- Check rank ≤ min(p, dim g_k): 0 violations in 96 runs.
+
+Reproduce: `python scripts/thesis/make_e2_configs.py`; `hpcqc run configs/thesis/e2e_pools.yaml --jobs 8
+--force`; `hpcqc run configs/thesis/e2f_vqe.yaml --jobs 8 --force`; `python scripts/thesis/e2_analyze.py`.
+
+### 11.3 E2 (c) ring and path chains: the pilot expectations hold, and the larger algebra trains worse
+
+Method: `configs/thesis/e2c_chains.yaml` (540 runs; ring and path n = 4…12; unweighted (1 graph each) and weighted
+(5 weight draws each); layerwise QAOA, ADAPT-QAOA with P_X and P_X+, Geo-ADAPT (full metric) with P_X,
+Random-ADAPT with P_X (5 seeds); p_max = 3n; exact dim g_k at every step; metric rank at every step).
+Analysis: `scripts/thesis/e2_analyze.py` section (c).
+
+Evidence (`reports/thesis/e2_results.md`):
+- **Pilot expectations confirmed.**
+  - On the unweighted ring, ADAPT with P_X+ reproduces QAOA exactly: algebra 3n − 1 (11, 17, 23, 29, 35) and the
+    same layers to r ≥ 0.95 (2, 3, 4, 5, 6).
+  - ADAPT with P_X grows to 2n(2n − 1) and saturates at exactly k* = n (4, 6, 8, 10, 12).
+  - Unweighted path QAOA: n² (16 … 144).
+- **The larger algebra trains worse.** The unweighted ring with P_X (algebra 2n(2n − 1), up to 552) never reaches
+  r ≥ 0.95 within 3n layers at n ≥ 8; P_X+ and QAOA (algebra 3n − 1) reach it in n/2 layers. Same on the
+  unweighted path at n ≥ 6 (P_X: full n(2n − 1), 0 % solved; QAOA: n², 100 % in ≤ 6 layers).
+- **Weighted chains: QAOA's algebra is already the full bound at step 1, and QAOA is the best arm.** It solves 100 %
+  of the weighted graphs at r ≥ 0.95 in 2–7 layers at every n. ADAPT P_X+ also solves 100 % but needs 4–15 layers.
+  ADAPT P_X solves 0–100 % (0 % on the weighted 12-ring), Geo-full P_X 40–100 %, Random 12–80 %.
+- **H5 on the chains (Geo-full P_X vs ADAPT P_X, paired over 60 graphs):**
+  - k* does not differ (median 8 vs 9, Holm p = 0.23);
+  - Geo ends in a smaller algebra (median final dim 84.5 vs 120; Holm p = 0.016);
+  - layers to r ≥ 0.95 do not differ (14 vs 13.5, not reached = 3n + 1; p = 0.42).
+- **Check rank ≤ min(p, dim g_k): 0 violations in 540 runs.**
+
+Reproduce: `python scripts/thesis/make_e2_configs.py`; `hpcqc run configs/thesis/e2c_chains.yaml --jobs 8 --force`;
+`python scripts/thesis/e2_analyze.py`.
+
+## 12. Held-out test of the relative stop rule on the E1/E2 test runs (2026-12-10)
+
+Pre-registered as amendment A2 (before the replay): replay of `scripts/bench/p8_stoprule_replay.py`, unchanged
+except that the family regex now also matches `maxcut_graph3regular_n…` ids, on the 116 gradient-ADAPT runs of
+E1 (MaxCut 6–12, TSP 4–6 with the city and pos pools) and E2 (f) (ADAPT-VQE, H₄ and LiH). The steps are cut at B.
+Prediction: δ = 0.01 (τ off) works on every family and no single ε does.
+
+Evidence (`reports/thesis/e1_stoprule_replay.md`; fire rates and the diagnosis below computed with the same
+module):
+- **The prediction is not confirmed as stated.**
+  - At ρ = 1e-2, δ = 0.01 works on 8 of 9 families. It fails on H₄ by overshoot (7.6 ×): it fires in 1 of 8 runs
+    within 80 operators.
+  - ε = 1e-5 also works on 8 of 9 (H₄ overshoot 6.0) and ε = 3e-4 on 8 of 9.
+  - At ρ = 1e-3, both δ ∈ {0.001, 0.003, 0.01} and ε ∈ {1e-6, 1e-5, 3e-5} work on all 9.
+  - Unlike P8/P9, the E1 families have an ε window. P8's non-overlap came from the cost-scale ×0.1 / ×10 variants,
+    which E1 does not contain.
+- **The test is weak because B is tight.** Within B, δ = 0.01 fires in 0/20 TSP-4, 0/20 TSP-5, 0/20 TSP-6 runs and
+  0–7 of 10 MaxCut runs. A rule that never fires "works" by ending at B.
+- **New, and the main result: the factorisation tells stalls from convergence on held-out instances.**
+  - ε = 1e-5 stops 17 MaxCut runs (n = 8, 10, 12).
+  - 5 of them are converged: ΔH/ΔH0 = 0.000, max s = 0.2–0.5, r = 1.
+  - 12 are stalls: ΔH/ΔH0 = 0.07–0.70, max s = 4e-7 – 1e-5, r = 0.87–0.99. **None of the 12 improves afterwards
+    within B** (r at the end = r at the stop).
+  - At n = 12, 7 of 10 instances stall. This is the mechanism behind ADAPT-QAOA falling behind layerwise QAOA at
+    n = 12 (10): the gradient-selected circuit reaches a state where every pool gradient vanishes, far from an
+    eigenstate.
+  - The absolute rule stops at the same steps but cannot say which of the two happened; ΔH/ΔH0 and max s separate
+    the two groups by more than four orders of magnitude in s.
+
+Consequence: the method contribution should be framed as **stall detection** (a stop that reports "stalled at
+ΔH/ΔH0 = 0.5" rather than "converged"), with δ as the convergence test. Claims about "no ε works" are restricted to
+settings that vary the cost scale.
+
+Reproduce: link the gradient-ADAPT JSONs of `results/thesis/e1_maxcut`, `e1_tsp_feasible` and `e2f_vqe` into one
+directory; `python scripts/bench/p8_stoprule_replay.py --dir <dir> --out reports/thesis/e1_stoprule_replay.md`.
+
+## 13. Exploratory: ADAPT-QAOA stalls on weighted MaxCut are strict local minima of "circuit + one layer" (2026-12-10)
+
+Question (from 12): can a stall detected by the relative rule be escaped cheaply? Calibration seeds 1090–1099
+only, so this is method development, not a test-set claim.
+
+Method:
+- New option `stall_escape: energy` in `AdaptPolicy` (off by default; `tests/unit/test_stall_escape.py` checks the
+  formula against a brute-force θ scan).
+- At a stall (max s < 1e-4 while ΔH/ΔH0 > 0.01), each involutory pool operator G = cP is scored by its exact 1-D
+  energy drop at the trial state. E(φ) = E0 − A + A cos 2φ + B sin 2φ, with A from one extra expectation
+  ⟨P ψ'|H|P ψ'⟩ and B from the gradient already measured. The drop is A + √(A² + B²). The operator is appended at
+  the exact minimiser.
+- Run: `configs/thesis/x1_stall_escape_calib.yaml`, ADAPT-QAOA with and without the escape on MaxCut n = 8, 10,
+  12, 10 calibration instances each, E1 budgets, no stop rule (60 runs). Analysis: `scripts/thesis/x1_stall_escape.py`.
+- Two stalled states rebuilt in-process:
+  - one-layer scan over γ ∈ [−1.5, 1.5] × the exact best β for all 425 / 618 operators
+    (`scripts/thesis/x1_stall_probe.py`);
+  - Hessian of the stalled circuit, plus 20 BFGS starts with 3 extra random layers and perturbed angles
+    (`scripts/thesis/x1_stall_hessian.py`).
+
+Evidence:
+- Stalls: 1/10 runs at n = 8, 5/10 at n = 10, 4/10 at n = 12 (r 0.88–0.98 at the stall, ΔH/ΔH0 0.03–0.64).
+- **The escape never helps: the largest exact single-operator drop at any stall is 5e-11.** Final r and AUC are
+  identical to the base arm on all 30 instances (differences < 1e-12); the extra expectations only cost budget.
+- **No new layer helps either.** With the cost angle free (γ from −1.5 to 1.5) and the best angle for every pool
+  operator, the best drop is ≤ 6e-12 at both rebuilt states. Since H = H_C commutes with the cost layer, this is a
+  2-parameter test of every possible next ADAPT layer.
+- **The stalled circuits are strict local minima:** ‖∇E‖ ≤ 8e-6, Hessian positive definite (smallest eigenvalue
+  1.0 at n = 10 / seed 1093, 0.10 at n = 12 / seed 1097), 0 negative directions.
+- **Escape needs joint multi-layer moves.** Three extra random layers with perturbed angles and BFGS: n = 10
+  never leaves the stall in 20 starts; n = 12 reaches −6.017 from −5.701 (exact −7.670) in its best start.
+
+Consequence: a stall of gradient ADAPT-QAOA is a genuine trap of the greedy one-operator growth, not a selection or
+step-size problem. The relative rule's "stalled" label is therefore the right signal to stop or to hand over to a
+different method (a multi-layer move, or a restart as layerwise QAOA). A one-operator remedy (energy sorting,
+Dynamic-ADAPT-style cost re-scoring) cannot work at these points. Neither can a hand-over to FALQON on the selected
+operators (`sat_stop: feedback`): its angles are β = −A_k = minus the same gradients, which vanish at the stall.
+Candidate follow-up (not run): a two-operator lookahead.
+
+## 14. E2(b): algebra profiles of the E1 runs saturate long before the target (2026-12-10)
+
+**Method.** The exact dim g_k over GF(p), with generic weights, after every step of each E1 run on the frozen test
+instances (640 runs):
+- feasible TSP at 4–6 cities and weighted MaxCut-6;
+- TSP 4–5 cities in the full feasible space, TSP 6 in the R+ sector (city pool only);
+- k* = the first step at which the run reaches its final dimension;
+- "saturated before target" = k* < the first step that meets the E1 target.
+
+**Evidence** (`reports/thesis/e2_profiles.md`):
+- **The algebra fills early on TSP.** Final dimension, median k* and median target step for the gradient arms:
+
+  | Cities | Space | city pool: final dim | pos pool: final dim | Median k* | Median target step |
+  |---|---|---|---|---|---|
+  | 4 | full feasible | 18 | 36 | 2 | 1 |
+  | 5 | full feasible | 145 | 576 = dim u(24) | 3 | 4–5 |
+  | 6 | R+ sector | 3600 = dim u(60) | (not computed) | 4 | 15–16 |
+
+  - On 5 and 6 cities the algebra is saturated before the target in 5/9 to 10/10 runs per arm. Random growth: 23/35,
+    23/33 and 46/46.
+  - At 6 cities, about 12 of the 16 steps to the target happen with dim g fixed. After step ~4, dim g holds no
+    information about progress.
+- **The city pool reaches the same algebra as fixed QAOA/FALQON** (H_C + H_M): 18, 145 and 3600. The pos pool reaches
+  the full u(F) at 4–5 cities. This matches the pilot (FINDINGS 3.8).
+- **H5 (Geo-ADAPT grows a smaller algebra) does not transfer to TSP.** Geo-ADAPT and ADAPT-QAOA end at the same
+  dimension in every one of the 50 paired TSP runs. They pick identical operator sequences in only 15/50 pairs,
+  and k* is equal in 44/50 (Geo smaller in 2). On rings Geo-ADAPT did end smaller (§11.3: 84.5
+  vs 120). The ring effect is specific to that family.
+- **MaxCut-6 is the opposite case:** the target is reached before saturation in every run (0/8 ADAPT, 0/3 Geo).
+  - ADAPT-QAOA ends at 510–2046 (median 1023).
+  - Geo-diag ends at 2046 in 8/10 runs.
+  - Random growth exceeds 2046 in 13/50 runs (up to 2112), because some of its operators break the X^⊗n parity.
+  - Fixed QAOA and FALQON stay at 2046 = 2·dim su(32), the two parity sectors.
+- Random growth occasionally gets trapped in a subalgebra: 6/50 city-pool runs at 5 cities end at dim 36, and 1/50 at
+  4 cities ends at 5.
+- 0 rank violations (metric rank ≤ dim g) in all runs.
+
+**Interpretation.** This supports the decision to demote per-step dim(DLA) logging (CLAUDE.md "current
+direction"). On TSP the algebra is full after 2–4 steps, while convergence takes up to 16. A final dimension
+separates the pools (city vs pos), but the trajectory says nothing about when a run will converge.
+
+**Reproduction.** `python scripts/thesis/e2_profiles.py`. It reads `results/e1_*`, writes
+`reports/thesis/e2_profiles.{md,json}`, and takes about 4 min with 4 workers.
+
+**Addendum (same day).**
+- **Pruning removed no operator** in any of the 60 `pruned_adapt_spec` runs profiled here (TSP 4–6, MaxCut-6). So the
+  spec question "does pruning shrink the algebra?" has no test case in E1. This matches the "pruning is inert"
+  result of §10.
+- **On MaxCut-6 the metric rank of ADAPT-QAOA plateaus at about 12 from step 6, while p keeps growing** (median p = 22
+  at step 11). Geo-diag stays at rank = p until its runs end at step 6. On TSP-5 with the city pool, rank = p
+  throughout. Figure `res-e2-rank`.
+- **Figures:**
+  - `reports/thesis/figures/res-e2-dla-tsp`: P_1% is drawn in a stacked panel instead of the spec's second axis.
+  - `res-e2-saturation` and `res-e2-rank`, from `python scripts/thesis/figures.py res-e2-dla-tsp res-e2-saturation
+    res-e2-rank`.
+
+## 15. Exploratory: a hard algebra cap on ADAPT-QAOA (method `adapt_dla_capped`, 2026-12-12)
+
+**Question (author):** if the ansatz algebra is kept polynomial (dim g ≤ c·n²), does ADAPT still reach the
+solution? This is the direct form of "keep dim g polynomial to avoid barren plateaus".
+
+**Method.** New selection rule `select: dla_cap` (`methods/grow/rules/select.py: dla_cap_pick`). Candidates are
+taken in order of |g|, and the first whose addition keeps the exact dim g ≤ cap is appended. The cap is
+`dla_cap_abs` or `dla_cap_c · n^dla_cap_power`, with n = qubits (cities for the feasible TSP). Each test is an exact
+GF(p) trial closure that stops just past the cap (`tracker.delta(..., limit=)`). The run stops with reason
+"algebra cap" when no candidate with |g| ≥ eps fits. Defaults of every other method are unchanged.
+
+**Evidence** (one instance: preset maxcut6, weighted 3-regular n = 6, seed 9000; multi_qubit pool; p_max 12;
+target r ≥ 0.95):
+
+| arm | cap | steps | final dim g | r | stop |
+|---|---|---|---|---|---|
+| adapt_qaoa (no cap) | – | 4 | 510 | 0.984 (target at step 4) | max\|g\| < 1e-3 |
+| capped, c = 0.5 | 18 | 1 | 13 | 0.729 | algebra cap |
+| capped, c = 1 | 36 | 2 | 25 | 0.825 | algebra cap |
+| capped, c = 2 | 72 | 2 | 61 | 0.825 | algebra cap |
+| capped, c = 4 | 144 | 2 | 61 | 0.825 | algebra cap |
+| capped, c = 8 | 288 | 3 | 253 | 0.913 | algebra cap |
+
+**Reading.** On this instance every operator that moves the energy further enlarges the algebra beyond the cap,
+so a polynomial cap with c ≤ 8 ends the run below the target. The run that reaches the target needs dim g = 510
+≈ 14·n². One instance at n = 6 cannot distinguish polynomial from exponential growth. The test needs a size ladder
+(n = 6…12) with several seeds, compared with fixed-depth gradient variance, before anything is claimed.
+
+**Reproduce:** `hpcqc try adapt_dla_capped --problem maxcut6 --set dla_cap_c=1 p_max=12 -v` (and c = 0.5, 2, 4, 8;
+baseline `hpcqc try adapt_qaoa --problem maxcut6 --set p_max=12 -v`).
+
+## 16. Rung R8: exact DLA closure on the GPU (2026-12-12, approved by the author)
+
+**Method.** `src/hpcqc/dla/gpu.py`. The R1–R3/R6 closure is unchanged. Only the linear algebra is new: a fully
+reduced echelon basis over GF(p2) is kept on the device, with p2 = 2 097 133 < 2^21. Candidates are reduced
+with one modular GEMM per batch. The GEMMs run in float64 with K-blocks ≤ 2^11, so every partial sum stays
+below 2^53 and is an exact integer; fmod is applied after each block. This is the standard delayed-reduction
+technique of FFLAS-FFPACK (k(p−1)² < 2^53), and Berthomieu et al. 2023 give a GPU/cuBLAS version. Optional
+modes:
+- spin-flip / tour-reversal block structure (N = d²/2);
+- an `fp32x9` limb mode, which refuses to run if its exactness self-test fails.
+
+Use: `diagnostics.dla.backend: gpu` (GUI: Advanced → "on the GPU (R8)"). Validated against R1 with two draws and
+two primes (`tests/unit/test_dla_r8.py`, `tests/integration/test_dla_r8_maxcut.py`). On maxcut6 the
+`adapt_qaoa` per-step dims are identical to the CPU run (13, 61, 253, 510).
+
+**Evidence** (RTX 4070 Laptop, calibration seeds, `reports/generated/bench/r8_gpu_dla.txt`):
+
+| case | dim | R8 GPU | same algorithm, CPU numpy | note |
+|---|---|---|---|---|
+| weighted MaxCut-6 QAOA set | 2 046 | 4.3–4.8 s | – | = 2(32²−1), both seeds |
+| weighted MaxCut-7 (ER) QAOA set | 8 190 | 23–28 s | 471 s | 2 draws × 2 primes agree |
+| MaxCut-7 with Y mixer (no spin-flip block) | 16 383 | 157–209 s | – | = 128² − 1 |
+| TSP-6 feasible, H_C + city pool | 7 199 | 48–55 s | 308 s | pilot needed ≈ 100 min single core |
+| TSP-6 feasible, H_C + H_M | 7 199 | 27 s | – | |
+| **weighted MaxCut-8 (3-regular) QAOA set** | **32 766** | **349 s** (6.3 GB device) | – | = 2(128²−1), saturated; at a 6 GB budget it stops at 29 622 (cap) |
+| `fp32x9` mode, MaxCut-7 / TSP-6 | 8 190 / 7 199 | 107 / 119 s | – | slower than fp64 on this card; not useful here |
+
+**Reading.** R8 is 10–20× faster than the same algorithm on the CPU. It moves the exact frontier for weighted
+MaxCut from n = 7 to n = 8 on the laptop: 32 766 is the full so(256)-type bound of the two spin-flip blocks.
+Section 3's statement that "MaxCut n ≥ 8 weighted is out of exact reach" holds only for the CPU path. n = 9
+would need a 131 070-dim basis of length 2^16 (≈ 34 GB in float32), which is out of reach on 8 GB and possible
+only on an A100-80GB. Decision D12 ("DLA stays on the CPU on the laptop") is superseded for the dense views.
+The sparse/Pauli paths (D5) stay on the CPU.
+
+**Caveat.** R8 needs the GPU memory to itself. A statevector run that has already filled the CuPy pool and an
+R8 closure on the same card make each other fall back. On 2026-12-12 a 22-qubit lab run started while an R8
+benchmark held the card, so it fell back to the CPU for its whole duration.
+
+**Reproduce:** `uv run --no-sync python scripts/bench/r8_gpu_dla.py maxcut:7:1090 tspcity:6:1090` (sections A–G2:
+the command line is in each block header of the output file).
+
+
+## 17. The TSP tour encoding is an exact compression of a real circuit (2026-12-12)
+
+**Question (author):** is simulating only the valid tours a trick, or the same as the quantum computer?
+
+**Claim.** For the constraint-preserving operators of the tour encoding, the circuit on the fixed-start one-hot
+register ((n−1)² qubits + 1 ancilla) never puts amplitude on an invalid bit string. Storing only the (n−1)! tour
+amplitudes is then the same state vector without its zeros, so every reported number (energy, probabilities,
+gradients, the optimiser path) equals that of the full circuit simulation. The claim covers the ideal (noiseless)
+circuit only, like every number in this suite (D18).
+
+**Circuits** (`problems/tsp_circuits.py`; gates h, cx, rz, rx; all-to-all connectivity, no routing):
+
+| operator | circuit on the one-hot register | CNOTs | exact? |
+|---|---|---|---|
+| S(u,v) city swap, T(i,j) position swap | product of n−1 qubit SWAPs P (involution): exp(−iβP) = W·exp(−iβZ_anc)·W, W = H·controlled-P·H, ancilla in \|0⟩; CSWAP = CX·Toffoli(6 CX)·CX | 16(n−1) | yes |
+| G(u,v,i,j) rectangle exchange | \|1100⟩↔\|0011⟩ on 4 wires = 8 commuting weight-4 Pauli strings, CNOT-ladder gadgets | 48 | yes |
+| cost layer H_C (tour length, no penalty) | single-Z rotations + one ZZ rotation per (ordered city pair, neighbouring positions) | 2(n−1)(n−2)² | yes |
+| H_M = Σ S(u,v) | the simulation applies exp(−iβH_M) exactly; the circuit given is one first-order Trotter step | 8(n−1)²(n−2) | **no** (reported as such) |
+
+**Evidence** (`tests/unit/test_tsp_circuits.py`, `tests/unit/test_tsp.py`; all pass): every operator of the city,
+position and rectangle pools and the cost layer, compiled and run gate by gate on the full register (3 and 4
+cities: 5 and 10 qubits; spot check at 5 cities: 17 qubits), gives the compressed simulation's state (overlap
+> 1 − 1e-9), returns the ancilla to |0⟩ and leaves no amplitude on invalid strings. The H_M circuit equals the
+product of the city-swap exponentials. The CNOT counts follow the formulas. Runs now record `qubits_hw` and the
+hardware CNOTs per step (TSP-5: 17 qubits; 136 CNOTs per ADAPT-QAOA layer = 72 cost + 64 swap). `T8`: the ring-XY
+mixer is not constraint-preserving (17 % valid after one step from a valid tour), so it is simulated on all qubits.
+
+**Not modelled** (stated, not hidden): noise and decoherence (on a device amplitude leaks to invalid strings),
+finite shots, qubit connectivity/routing, state preparation of the uniform superposition of tours (not counted).
+
+**Performance fix found on the way:** the tour tables were built with Python loops (10 cities: 63 s for the problem,
+31 s per pool, twice per run). They are now computed by lexicographic ranking (3.8 s and 2.7 s), checked equal to
+the definitions for 3–6 cities (`test_vectorised_tour_tables_equal_the_definitions`). With the setup out of the way
+the GPU threshold was measured (D19).
+
+**Reproduce:** `uv run --no-sync pytest -q tests/unit/test_tsp_circuits.py tests/unit/test_tsp.py`;
+`hpcqc try adapt_qaoa --problem tsp5f --set p_max=3 -v` (JSON: `problem.qubits_hw`, `steps[].cnots`).
+
+**Addendum (2026-12-13): whole runs, end to end.** Geo-ADAPT-QAOA runs in the tour encoding (cost layers + the
+chosen swap operators, the run's own angles) were compiled to h/cx/rz/rx and run gate by gate on the full one-hot
+register + ancilla, starting from the uniform superposition of tours:
+
+| run | qubits | CNOTs | overlap with the tour simulation | probability outside valid tours |
+|---|---|---|---|---|
+| tsp4f, city pool, 3 layers | 10 | 216 | 1.000000000000 | 8.6e-31 |
+| tsp4f, G_all pool, 6 layers | 10 | 432 | 1.000000000000 | 1.6e-30 |
+| tsp5f, city pool, 4 layers | 17 | 544 | 1.000000000000 | 8.3e-31 |
+| tsp5f, pos pool, 5 layers | 17 | 680 | 1.000000000000 | 1.5e-30 |
+| tsp5f, G_all pool, 4 layers | 17 | 480 | 1.000000000000 | 7.9e-31 |
+
+Constraint preservation is a property of the pool, not of the selection rule: every operator is diagonal (cost
+layer) or the exponential of a permutation of valid tours, so any selection rule, order and angles keep the state
+on valid tours (a Trotterised H_M too: each factor does). Not covered by the circuits: the preparation of the
+uniform superposition of tours (`to_qasm` starts after it), routing, noise. Test:
+`tests/unit/test_tsp_circuits.py::test_geo_adapt_qaoa_run_compiles_to_a_constraint_preserving_circuit`.
+
+## 18. Same trajectories on another exact simulator: numpy engine vs PennyLane (2026-12-13)
+
+**Question (author):** would a method run give the same results in Qiskit or PennyLane as in this suite, for
+example Geo-ADAPT with the same seed?
+
+**Method.** The same problem (maxcut6, seed 9000), pool, start, optimiser settings and seed, once on our numpy
+engine and once on PennyLane `default.qubit` (state, energy and parameter gradients computed inside PennyLane,
+autograd). Plus PennyLane's automatic differentiation of the full circuit for the selection scores.
+
+**Evidence** (`tests/integration/test_cross_simulator.py`, 3 tests, pass):
+
+| run | result |
+|---|---|
+| Geo-ADAPT, 8 steps (paper default: QNGD inner loop, 5 steps, η = 0.1) | same operators in the same order (Z2Y3, Z2Y4, Y0Z5, Z0Y1, X0X5, X1, Y0Y5, X1); energy differences 0 to 1e-13 for steps 1–5, 1e-8 for steps 6–8 |
+| ADAPT-QAOA, 5 layers, BFGS | same operators; final energies equal within the tested 1e-6 |
+| pool gradients after 3 layers (every 7th of the 149 operators) | 2 Im⟨ψ|HG|ψ⟩ = PennyLane autodiff within 1e-9 |
+
+**Reading.** The simulator does not enter the result. What can differ between two correct exact simulators is
+(i) the order of choices between candidates whose scores tie to rounding precision (here the closest pair,
+Z2Y3 vs Y2Z3, differs by 2e-4, far above rounding), (ii) rounding amplified by the optimiser (1e-13 → 1e-8 over
+8 QNGD steps here), and (iii) for random methods, the random number stream. The same instance, pool, start,
+optimiser settings and seed reproduce a run; simulator wall time is not a result. Written up with the literature
+on feasible-subspace simulation in `docs/SIMULATION_MODEL.md`.
+
+**Reproduce:** `uv run --no-sync pytest -q tests/integration/test_cross_simulator.py`; or run any config with
+`backend: {engine: pennylane, device: default.qubit}` and compare `steps[].chosen` and `steps[].E` with the numpy
+run.
+
+## 19. Exploratory: selection by visibility |g|/ΔG, and a 2-opt pool for the tour encoding (2026-12-13)
+
+**Questions.** (a) Is a state-dependent visibility a better selection score than the plain gradient? Robertson
+gives |g_j| ≤ 2ΔH·ΔG_j with ΔG_j = √F_jj (the diagonal of the Geo-ADAPT metric), so c_j = |g_j|/(2ΔH·ΔG_j) ∈ [0, 1]
+is the energy slope per unit of state motion: the state-dependent form of the visibility s_j of 3.12 (which uses
+‖G_j‖ ≥ ΔG_j). Method `adapt_visibility` (select `visibility`): argmax |g_j|/ΔG_j, everything else as ADAPT-QAOA
+(BFGS, max|g| stop); 1 extra unit per candidate, as Geo-ADAPT diag. Our rule, not from a paper.
+(b) Do 2-opt moves help as a TSP pool? Pool `two_opt`: V(i,j) reverses the tour between positions i and j
+(1 ≤ i < j ≤ n−1, the full reversal = symmetry R left out); exact tour permutation, compiled as the product of the
+position swaps T(i+q, j−q): 16(n−1)⌊(j−i+1)/2⌋ CNOTs.
+
+**Evidence** (learning seeds; medians over the runs that reached the target; target r ≥ 0.95; `p_max` 20):
+
+| problem | method | reached | steps | budget | CNOTs | final r | final p_opt | choice = argmax\|g\| |
+|---|---|---|---|---|---|---|---|---|
+| MaxCut-8 w (5) | adapt_qaoa | 5/5 | 7 | 6 435 | 182 | 0.997 | 0.900 | – |
+| | adapt_visibility | 5/5 | 12 | 19 942 | 308 | 0.982 | 0.780 | 51 % |
+| | geo_adapt_bfgs | 0/5 | – | – | – | 0.856 | 0.188 | – |
+| MaxCut-10 w (5) | adapt_qaoa | 3/5 | 7 | 8 286 | 224 | 0.963 | 0.600 | – |
+| | adapt_visibility | 4/5 | 16 | 43 192 | 501 | 0.968 | 0.461 | 58 % |
+| | geo_adapt_bfgs | 1/5 | 7 | 2.6 M | 224 | 0.869 | 0.234 | – |
+| TSP-6 tours (5) | adapt_qaoa [city] | 3/5 | 13 | 24 595 | 3 120 | 0.970 | 0.602 | – |
+| | adapt_qaoa [pos] | 3/5 | 17 | 53 825 | 4 080 | 0.957 | 0.479 | – |
+| | adapt_qaoa [two_opt] | 4/5 | 16 | 45 584 | 3 800 | 0.961 | 0.574 | – |
+| | adapt_visibility [city] | 5/5 | 15 | 39 271 | 3 600 | 0.972 | 0.760 | 90 % |
+| | adapt_visibility [two_opt] | 3/5 | 15 | 42 580 | 3 840 | 0.960 | 0.532 | 89 % |
+| | geo_adapt_bfgs [city] | 4/5 | 10 | 18 820 | 2 520 | 0.968 | 0.686 | – |
+| | geo_adapt_bfgs [two_opt] | 4/5 | 16 | 54 352 | 4 240 | 0.958 | 0.535 | – |
+
+**Reading.**
+- Visibility is **worse than the plain gradient on MaxCut**: 1.7–2.3× the steps and CNOTs to the target, 3–5× the
+  budget. Dividing by ΔG rewards operators that barely move the state: at the first step it picks sumX (c ≈ 1.0,
+  ΔG ≈ 0.06; the trial state is close to an eigenstate of every X-type operator) over the operator with the largest
+  gradient. On TSP-6 it agrees with the gradient 90 % of the time and is not worse (5/5 reached with the city pool),
+  but 5 instances cannot separate the rules. Conclusion: the normalisation by the spread belongs in the **stop rule**
+  (3.12), not in the selection; the selection should keep the motion (|g| = 2ΔH·ΔG_j·c_j).
+- **2-opt is not better than city swaps** under ADAPT-QAOA on TSP-6 (16 vs 13 steps, 3 800 vs 3 120 CNOTs to the
+  target, one more instance reached); each 2-opt move costs up to ⌊(n−1)/2⌋ position swaps on hardware.
+- Geo-ADAPT with BFGS: poor on MaxCut (as with QNGD, FINDINGS 11.2/14), best steps and CNOTs on TSP-6 with the city
+  pool. Exploratory, 5 instances: no claim of significance; E1 decides.
+
+**Tests.** `tests/unit/test_visibility.py` (score = |g|/ΔG, Robertson bound c ≤ 1, eigenstate operators score 0);
+`tests/unit/test_tsp_circuits.py::test_two_opt_pool_is_the_2opt_moves_and_compiles_exactly` (definition, count,
+V(i,i+1) = T(i,i+1), gate-by-gate on 17 qubits, CNOT formula).
+
+**Reproduce:** `uv run --no-sync hpcqc run configs/learn/visibility_maxcut.yaml --jobs 8`;
+`uv run --no-sync hpcqc run configs/learn/tsp_pools_2opt.yaml --jobs 8`.

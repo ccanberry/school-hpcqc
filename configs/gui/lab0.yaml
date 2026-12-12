@@ -1,0 +1,15 @@
+# written by `hpcqc gui` 2026-12-09 10:59:18; rerun: hpcqc run configs/gui/lab0.yaml
+name: lab0
+seeds_policy: learn
+problems:
+- {preset: heis8}
+methods:
+- name: vans
+  params: {seed: 13}
+optimizers:
+- {name: bfgs, gtol: 1.0e-05, maxiter: 500}
+backend: {engine: numpy, device: auto}
+budget: {B: null, max_wall_s: null}
+diagnostics:
+  dla: {enabled: true, worker: false, time_cap_s: 30}
+  metric_rank: true

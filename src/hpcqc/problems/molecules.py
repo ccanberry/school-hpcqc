@@ -32,6 +32,10 @@ GEOM = {  # angstrom: symbols, coordinates(bond), active electrons, active orbit
     "BeH2": (["Be", "H", "H"], lambda r: [[0, 0, 0], [0, 0, r], [0, 0, -r]], 1.33, None, None),
     # H8 at 1.0 A: at 1.5 A the PennyLane SCF does not reach the HF state (E_HF -1.19 vs lowest determinant -3.09)
     "H8": (["H"] * 8, lambda r: [[0, 0, r * k] for k in range(8)], 1.0, None, None),
+    # 20 qubits (GUI builder, long runs): H10 chain at the H8 spacing; N2 near its equilibrium bond (1.098 A),
+    # STO-3G, all orbitals active (14 electrons in 10 spatial orbitals)
+    "H10": (["H"] * 10, lambda r: [[0, 0, r * k] for k in range(10)], 1.0, None, None),
+    "N2": (["N", "N"], lambda r: [[0, 0, 0], [0, 0, r]], 1.10, None, None),
 }
 
 
@@ -379,7 +383,7 @@ def driver_ground_state(Hd, sec, d):
 
 
 @register("molecule")
-def molecule(name="H2", geometry=None, bond=None, name_override=None, start="hf", **_):
+def molecule(name="H2", geometry=None, bond=None, name_override=None, start="hf", allow_bad_scf=False, **_):
     bond = GEOM[name][2] if (geometry is None and bond is None) else float(geometry if geometry is not None else bond)
     terms, const, nq, nel, exc = hamiltonian_terms(name, bond)
     H = PauliSum("H", nq, terms, generic=True, by_value=True)  # real integrals: value-keyed generic DLA weights
@@ -441,6 +445,17 @@ def molecule(name="H2", geometry=None, bond=None, name_override=None, start="hf"
             "const": const,
         },
     )
+    # SCF guard (Brillouin's theorem): at a converged RHF every single-excitation gradient at |HF> vanishes. PennyLane's
+    # built-in SCF stalls for stretched H4 (2.5 / 3.0 A: max |g_single| = 0.23 / 0.07 Ha; 1e-9 at the thesis
+    # geometries, 1.3e-5 at H4 2.0 A; FINDINGS 9.4). Then the "HF" start is not RHF and ADAPT "converges" through
+    # orbital-rotation singles. Refuse such geometries unless allowed explicitly.
+    Hpsi = H.matvec(psi0)
+    g_single = max((abs(2 * np.imag(np.vdot(Hpsi, g.matvec(psi0))))
+                    for g in fermionic_pool(nq, exc, nel) if g.name.startswith("s")), default=0.0)
+    prob.meta["brillouin_max_single_grad"] = float(g_single)
+    if g_single > 1e-3 and not allow_bad_scf:
+        raise ValueError(f"{name} at {bond} A: the SCF did not converge to RHF (max single-excitation gradient at HF "
+                         f"{g_single:.2e} Ha violates Brillouin's theorem); pass allow_bad_scf: true to use it anyway")
     prob.offset = const
     prob.sector = sec
     prob.fermionic = lambda: fermionic_terms(name, bond)

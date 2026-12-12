@@ -111,7 +111,7 @@ Standard dashboard panels (only those with data are drawn):
 | (a) | convergence | r per step (MaxCut, TSP) or \|E − E_exact\| (molecules, spins; chemical accuracy dotted) |
 | (b) | convergence cost | the same against the measurement budget (log) |
 | (c) | energy | ⟨H⟩ per step with the exact ground energy |
-| (d), (d′) | circuit cost | CNOTs (naive Pauli-gadget count) and parameters per step |
+| (d), (d′) | circuit cost | CNOTs on hardware (all-to-all, no routing) and parameters per step |
 | (e) | feasibility | P(feasible), constrained problems only |
 | (f) | dim(DLA) | dim g_k per step; ▲ marks a lower bound (capped closure) |
 | (g) | metric rank | rank of the circuit's Fubini–Study metric against the parameter count |

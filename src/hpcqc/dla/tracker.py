@@ -15,6 +15,9 @@ Views (one closure each; the first is the primary `dim`):
     pauli       set closure of single Pauli strings (unit weights); dim = number of strings
     sentence    weighted Pauli sums over GF(p) (dynamic columns)
 Statuses: exact | saturated (hit the R6 bound) | timeout (lower_bound valid) | cap | abandoned | skipped.
+backend="gpu" (rung R8, opt-in): the dense matrix views (full, feasible, sectors) run on dla/gpu.py over a prime
+p2 < 2^21 (primes default to P2_DEFAULT); same dimensions, GEMMs on the device. Use worker=False or a process that
+has not initialised CUDA before the fork (a forked child of a CUDA parent falls back to numpy, still exact).
 Guard (R7): with worker=True the closures live in a forked worker process; the main process never waits
 longer than time_cap_s per request. A request that finishes later is patched into its DlaResult
 (`finished_after_s`, status becomes 'exact_late'/'saturated_late').
@@ -23,6 +26,7 @@ longer than time_cap_s per request. A request that finishes later is patched int
 from __future__ import annotations
 
 import multiprocessing as mp
+import os
 import time
 from dataclasses import dataclass, field
 
@@ -105,15 +109,21 @@ class DlaResult:
 class _ViewState:
     """Closure state of one view (lives in the worker or in-process)."""
 
-    def __init__(self, view, d, p, max_dim, dim_cap, mem_cap_gb, nbits=None):
-        self.view, self.p = view, p
+    def __init__(self, view, d, p, max_dim, dim_cap, mem_cap_gb, nbits=None, engine="cpu"):
+        self.view, self.p, self.engine = view, p, engine
         self.kind = "strings" if view == "pauli" else ("sentence" if view == "sentence" else "dense")
         self.max_dim, self.dim_cap, self.mem_cap = max_dim, dim_cap, mem_cap_gb
         self.d, self.nbits = d, nbits
         self.reset()
 
     def reset(self):
-        if self.kind == "dense":
+        if self.kind == "dense" and self.engine == "gpu":
+            from hpcqc.dla.gpu import R8_BUDGET_GB, GpuLieClosure
+
+            self.C = GpuLieClosure(
+                self.d, self.p, max_dim=self.max_dim, dim_cap=self.dim_cap, mem_budget_gb=R8_BUDGET_GB
+            )
+        elif self.kind == "dense":
             self.C = LieClosure(self.d, self.p, max_dim=self.max_dim, dim_cap=self.dim_cap, mem_cap_gb=self.mem_cap)
         elif self.kind == "sentence":
             self.C = SentenceClosure(self.nbits, self.p, max_dim=self.max_dim, dim_cap=self.dim_cap)
@@ -177,7 +187,8 @@ def _handle(states, cmd, args, deadline, progress=None):
     if cmd == "resume":
         return {vid: st.resume(deadline) for vid, st in states.items()}
     if cmd == "delta":
-        vid, payload, mode = args
+        vid, payload, mode, *rest = args
+        limit = rest[0] if rest else None
         st = states[vid]
         if st.kind == "strings":
             if payload in st.S:
@@ -185,7 +196,7 @@ def _handle(states, cmd, args, deadline, progress=None):
             if mode == "membership":
                 return None
             SC2 = _trial_copy(st.SC)
-            SC2.add(payload, deadline=deadline)
+            SC2.add(payload, cap=None if limit is None else len(st.S) + limit + 1, deadline=deadline)
             return len(SC2.S) - len(st.S)
         if st.C.contains(payload) if st.kind == "dense" else st.C.contains(payload):
             return 0
@@ -194,6 +205,8 @@ def _handle(states, cmd, args, deadline, progress=None):
         if mode == "one_bracket" and st.kind == "dense":
             return st.C.one_bracket_delta(payload)
         C2 = _trial_copy(st.C)
+        if limit is not None:
+            C2.dim_cap = st.C.dim + limit + 1
         C2.add_generator(payload, deadline)
         return C2.dim - st.C.dim
     if cmd == "dims":
@@ -257,6 +270,10 @@ class AlgebraTracker:
         self.spaces_req, self.backend = tuple(spaces), backend
         self.time_cap, self.dim_cap, self.mem_cap = time_cap_s, dim_cap, mem_cap_gb
         self.draws, self.primes = tuple(draws), tuple(primes)
+        if backend == "gpu" and all(p >= 2**21 for p in self.primes):
+            from hpcqc.dla.gpu import P2_DEFAULT
+
+            self.primes = (P2_DEFAULT,)  # R8 needs p < 2^21
         self.use_worker = worker
         self.abandon_after = abandon_after
         self.enabled = enabled
@@ -297,7 +314,7 @@ class AlgebraTracker:
                 vid = (v, p, s)
                 self.view_specs[vid] = self._spec(v, p)
         if self.use_worker:
-            ctx = mp.get_context("fork")
+            ctx = mp.get_context("fork" if hasattr(os, "fork") else "spawn")
             self._conn, child = ctx.Pipe()
             self._progress = ctx.Value("q", 0)
             self._proc = ctx.Process(target=_worker_main, args=(child, self._progress), daemon=True)
@@ -311,7 +328,7 @@ class AlgebraTracker:
         pr = self.problem
         d = self._view_dim(view)
         max_dim = self._bound(view, d)
-        return (view, d, p, max_dim, self.dim_cap, self.mem_cap, pr.n)
+        return (view, d, p, max_dim, self.dim_cap, self.mem_cap, pr.n, "gpu" if self.backend == "gpu" else "cpu")
 
     def _view_dim(self, view):
         pr = self.problem
@@ -609,6 +626,23 @@ class AlgebraTracker:
         self.last = r
         return r.as_dict() if False else self._live(r)
 
+    def finish(self, time_cap_s: float | None = None) -> dict:
+        """Continue an unfinished (timed-out) closure until it is exact or saturated, for at most time_cap_s
+        (None: no limit). Methods that act on dim g (select="dla_cap") need the finished value; logging does not.
+        Returns the current result (status still "timeout" if the limit was hit)."""
+        cur = self.current()
+        if self.views is None or cur.get("status") != "timeout" or self.abandoned:
+            return cur
+        saved = self.time_cap
+        self.time_cap = time_cap_s
+        try:
+            r = self._request("resume", None)
+        finally:
+            self.time_cap = saved
+        r.extra.update({k: v for k, v in (self.last.extra if self.last else {}).items() if k not in r.extra})
+        self.last = r
+        return self._live(r)
+
     def add_many(self, items):
         r = None
         for gid, g in items:
@@ -655,10 +689,12 @@ class AlgebraTracker:
         """Return a dict view that stays linked to r (late patches visible at JSON-dump time)."""
         return _LiveDict(r)
 
-    def delta(self, gen, mode="membership", time_cap_s: float = 1.0):
+    def delta(self, gen, mode="membership", time_cap_s: float = 1.0, limit: int | None = None):
         """Dimension a candidate would add to the current algebra (primary view, first draw).
         membership: 0 if in span, else None (unknown, > 0 plausible). one_bracket: rank of span U {g} U [g, basis]
-        (a lower bound). full: capped closure of a copy. Returns (value or None, status)."""
+        (a lower bound). full: capped closure of a copy. limit (full mode): stop the trial closure as soon as it has
+        added more than `limit` dimensions; the value returned is then a lower bound > limit (cheap rejection for
+        the hard algebra cap, select="dla_cap"). Returns (value or None, status)."""
         if self.views is None:
             return None, "empty"
         vid = (self.views[0], self.primes[0], self.draws[0])
@@ -666,12 +702,12 @@ class AlgebraTracker:
         if pl is None:
             return None, "n/a"
         if self.use_worker:
-            rid = self._send("delta", (vid, pl, mode))
+            rid = self._send("delta", (vid, pl, mode, limit))
             got = self._recv_until(rid, time_cap_s)
             return (None, "timeout") if got is None else (got[0], "exact")
         dl = time.monotonic() + time_cap_s
         try:
-            return _handle(self._local, "delta", (vid, pl, mode), dl), "exact"
+            return _handle(self._local, "delta", (vid, pl, mode, limit), dl), "exact"
         except Exception as e:  # pragma: no cover
             return None, repr(e)
 

@@ -8,6 +8,9 @@ Rungs measured by dla-scaling (each a separate, isolated subprocess with time an
     R5     + Pauli backend (single strings: set closure; weighted sums: GF(p) sentences)
     R6     + known upper bound (saturation stop), including the string-closure bound for Pauli sums
     RS     + sparse exact elimination over GF(p) (the default since 2026-12-07; FINDINGS D5, D9, D14-D16)
+    R8     dense GF(p2) closure with GEMMs on the GPU (dla/gpu.py, p2 < 2^21), joint two-block closure under the
+           spin flip / tour reversal when every generator commutes with it, no bound (opt-in: --rungs R8; not
+           part of "all", so earlier P2 tables reproduce). Budget: HPCQC_R8_BUDGET_GB (default 6 GB of VRAM).
 R1-R6 run the dense GF(p) path (HPCQC_DLA_SPARSE=0 semantics) so each rung's gain is measured on its own.
 Output: CSV rows family,size,set,rung,dim,status,seconds,peak_mb (+ per-step seconds for R123).
 """
@@ -122,6 +125,18 @@ def _measure(rung, pr, gens, time_cap, mem_cap_gb, q):
                 if C.status in ("timeout", "cap"):
                     break
             out.update(dim=C.dim, status=C.status, steps=dims, step_seconds=secs)
+        elif rung == "R8":
+            from hpcqc.dla.gpu import P2_DEFAULT, R8_BUDGET_GB, auto_involution, closure_dim_gpu
+
+            mats = [g.gfp(P2_DEFAULT, 0) for g in gens]
+            dim, st, info = closure_dim_gpu(
+                mats,
+                p=P2_DEFAULT,
+                time_cap_s=max(0.0, deadline - time.monotonic()),
+                mem_budget_gb=R8_BUDGET_GB,
+                involution=auto_involution(pr, mats, P2_DEFAULT),
+            )
+            out.update(dim=dim, status=st, extra=info)
         elif rung in ("R4", "R5", "R6", "RS"):
             spaces = ("auto",)
             backend = "gfp" if rung == "R4" else "auto"
@@ -202,7 +217,7 @@ def _allpairs(pr, gens, deadline, mem_cap_gb):
 
 
 def measure(rung, pr, gens, time_cap=3600, mem_cap_gb=12):
-    ctx = mp.get_context("fork")
+    ctx = mp.get_context("fork" if hasattr(os, "fork") else "spawn")
     q = ctx.Queue()
     proc = ctx.Process(target=_measure, args=(rung, pr, gens, time_cap, mem_cap_gb, q))
     t0 = time.time()
@@ -227,7 +242,7 @@ def scaling_main(a):
     os.makedirs(a.out, exist_ok=True)
     path = os.path.join(a.out, f"dla_scaling_{a.family}.csv")
     new = not os.path.exists(path)
-    with open(path, "a", newline="") as f:
+    with open(path, "a", newline="", encoding="utf-8") as f:
         w = csv.writer(f)
         if new:
             w.writerow(

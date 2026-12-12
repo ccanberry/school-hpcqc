@@ -1,0 +1,16 @@
+# written by `hpcqc gui` 2026-12-12 17:51:30; rerun: hpcqc run configs/gui/quantumNAS.yaml
+name: quantumNAS
+seeds_policy: learn
+problems:
+- {preset: maxcut10}
+methods:
+- {name: quantumnas}
+optimizers:
+- {name: bfgs, gtol: 1.0e-05, maxiter: 500}
+backend: {engine: numpy, device: auto}
+budget: {B: null, max_wall_s: null}
+diagnostics:
+  dla: {enabled: true, worker: true, time_cap_s: 60}
+  metric_rank: true
+  monitor: {enabled: false, interval_s: 0.5}
+output: {plots: true}

@@ -1,6 +1,45 @@
-# STATUS (branch `refactor`, from `thesis` 7e1f859)
+# STATUS (branch `thesis`)
 
-Last update: 2026-12-08 (repository refactor). Kept up to date during the plan stages (plan Section 1, rule 6).
+Last update: 2026-12-10 (thesis experiments E0–E2). Kept up to date during the plan stages (plan Section 1, rule 6).
+
+## 2026-12-10: thesis experiments E0–E2 on the frozen instances (not committed; FINDINGS 9–14, 10.1)
+
+- **GUI:** the configure page is a 5-step wizard (method → problem → resources → scope → run); docs/gui.md and
+  docs/USER_GUIDE.md updated with new screenshots. `docs/img/gui_configure.png` is no longer referenced (not deleted).
+- **Pre-registration:** `reports/thesis/PREREGISTRATION.md` (written before any test-seed run), with amendments
+  A1 (target tolerance 1e-6, no effect on E1 or B) and A2 (held-out stop-rule replay, registered before running).
+- **E0 done:** census (9.1, every pilot value reproduced; TSP-6 H_C+H_M and H_C+city = 7199 confirmed, pos/adj/G at
+  6 cities still running), calibration (9.2; the qubit-TSP 5-city λ and B are still running: 88 runs of 16 qubits,
+  ≈ 1 h each), reproductions (9.3), SCF guard (9.4, Brillouin criterion in `problems/molecules.py`).
+- **E1 done for MaxCut and feasible TSP** (1080 runs + 200 validation; 10). The qubit-TSP row (penalty QAOA, ring-XY,
+  FALQON penalty) waits for the 5-city calibration: then `python scripts/thesis/e0_calibrate.py`, add the 5-city
+  values as an amendment, `python scripts/thesis/make_e1_configs.py`, run `configs/thesis/e1_tsp_qubit.yaml`.
+- **E2 done:** (d) gradient variance (9.5); (c) chains, (e) pool study and (f) VQE twin (11); (b) profiles of the
+  E1 runs (14: on TSP the algebra saturates at step 2–4, long before the target; Geo = ADAPT dimension on TSP, so H5
+  holds on rings only). The 6-city R+ dimension was dropped by `e2_profiles.py` before the fix of 2026-12-10.
+- **Exploratory stall study (13)** and `reports/thesis/LIVING_DOC_UPDATE_v3.md` (the direction-doc update, to be
+  copied in by hand: the living doc is not reachable from the agent session).
+- **Held-out stop-rule test (12):** δ = 0.01 does not beat the best ε on the E1 families (both 8/9), but the
+  ΔH/ΔH0 + max s factorisation separates every MaxCut stall from every convergence (12 stalls, 5 convergences).
+- **New option `stall_escape: energy`** in `AdaptPolicy` (off by default; test `tests/unit/test_stall_escape.py`):
+  at a detected stall, score involutory candidates by their exact 1-D energy drop (1 unit each). Exploratory run on
+  calibration seeds: `configs/thesis/x1_stall_escape_calib.yaml`.
+- **Fixes:** `adapters/_common/taskio.py` falls back to the CPU when `device: auto` cannot open a CUDA context (the
+  N10 adapter tests failed with CUDA_ERROR_OUT_OF_MEMORY while ~10 calibration processes held the GPU); the
+  harness TSP target uses P_1% ≥ 0.5 − 1e-6; `p8_stoprule_replay.py` recognises E1 MaxCut ids.
+- **Qubit-TSP E1 row done** (FINDINGS 10.1):
+  - 210 runs; 5 cities on the GPU with 2 workers and `CUPY_GPU_MEMORY_LIMIT` = 3 GB.
+  - H2 (a): preserving arms are 2–3 orders of magnitude cheaper than penalty QAOA (3 of 4 comparisons with Holm 0.008;
+    ADAPT city at 5 cities n.s.).
+  - Ring-XY QAOA is stuck at its feasible start by penalty leakage (a property of the arm, not a bug).
+  - With this, **E1 is complete.**
+- **Untouched:** a repo-local `.venv` (387 MB) exists in `school-hpcqc/`. It was not created this session and was not
+  deleted.
+- **Tests:** all 195 pass, slow tests included (`pytest -m ""`, 11:48, `reports/thesis/e0_tests.{log,xml}`). The 7 N10
+  adapter failures of the earlier run were GPU contention and are gone; `tab-e0` regenerated.
+- **Scripts:** `scripts/thesis/` (instances, census, calibration, reproductions, E1/E2 configs and analyses,
+  `figures.py` for the spec §13 figures and tables → `reports/thesis/figures/`, `reports/thesis/tables/`).
+- Commit 972e841 is still unpushed (push was blocked; the author pushes).
 
 ## Decisions taken while implementing
 
@@ -256,6 +295,74 @@ zero-gradient operator; it now stops ("stalled").
   - `CLAUDE.md` (agent orientation) and `docs/USER_GUIDE.md` (CLI + GUI, screenshots in `docs/img/`);
   - GUI deep link `?dir=<result folder>`.
   - **Nothing is committed since 11dfbdd.**
+
+## 2026-12-13: simulation model, TSP circuits, builder (not committed)
+
+- **Simulation model written down** (`docs/SIMULATION_MODEL.md`, decisions D18/D19): exact noiseless simulation,
+  hardware qubits and compiled CNOTs reported, what is not modelled; references for feasible-subspace simulation.
+- **TSP tour encoding = an exact compression of a real circuit** (FINDINGS 17): every tour operator compiled to
+  gates on (n−1)² + 1 qubits (`problems/tsp_circuits.py`, OpenQASM export), checked gate by gate on the full
+  register; runs log `qubits_hw` and hardware CNOTs. Tour tables vectorised (10 cities: 94 s -> 6.5 s setup).
+  GPU from 2^15 tour amplitudes (D19).
+- **New (exploratory, FINDINGS 19):** selection rule `visibility` / method `adapt_visibility` (|g_j|/ΔG_j; worse
+  than the gradient on MaxCut, no difference shown on TSP-6) and TSP pool `two_opt` (2-opt segment reversals,
+  compiled; not better than city swaps on TSP-6). Geo-ADAPT-QAOA runs verified end to end on the hardware register
+  (FINDINGS 17 addendum). The uniform-tour state preparation is not compiled (author: not needed for the benchmarks).
+- **Cross-simulator reproducibility** (FINDINGS 18): Geo-ADAPT and ADAPT-QAOA choose the same operators on numpy
+  and PennyLane `default.qubit`; pool gradients equal PennyLane autodiff to 1e-9.
+- **GUI builder:** QAOA by parameters + Create. MaxCut: nodes, random (connectivity p, 1 = complete) or
+  3-regular, weighted or not, seed. TSP: cities, encoding, seed (the harness's random Euclidean instance, every
+  pair connected; same n and seed = the preset). The server builds the exact instance (`/api/instance`) and
+  returns the classical optimum, drawn in red. New MaxCut graph `connected` (option `p`). Charts: "Quality
+  against circuit CNOTs" added; CNOT labels corrected. Backend also accepts MaxCut `[a, b, w]` edges and TSP
+  `dist`/`roads` (YAML only).
+
+## 2026-12-12: GUI as a product, hard algebra cap, Windows installer (not committed)
+
+- **GUI:**
+  - live problem pictures per step (`experiments/views.py`): MaxCut cut, TSP tour + city x position, molecule
+    orbital occupation and leading configurations, spin chains;
+  - live phase reporting with heartbeat (`core/progress.py`; scoring k/N, optimiser evaluations, Lie algebra, ...)
+    and a stall indicator; "now" banner;
+  - problem builder: VQE (molecule tiles, spin chains) or QAOA (click-to-place MaxCut nodes / TSP cities),
+    qubits and recommended device automatic; TSP `coords` and MaxCut `pos` problem options;
+  - estimate card: worst-case time with and without dim(DLA), CPU/GPU recommendation, auto parallel runs;
+    best defaults with "Advanced settings" boxes; hover descriptions everywhere; right-click method panel
+    (paper PDF from Thesis/Papers or arXiv, summary, rules, parameters, code); Compare with... (overlay of
+    experiments); molecule presets h6, beh2, h8, lih_full;
+  - jobs are detached (survive server restarts, re-attached on start); folder listing cached (18 s -> 1.8 s).
+- **Method:** `adapt_dla_capped` (select `dla_cap`, cap c * n^k, exact trial closures, finishes unfinished
+  closures before testing; FINDINGS 15). Config `configs/thesis/cap_ladder.yaml` (MaxCut n = 6..12, 10 seeds,
+  c = 1, 4, 16; 160 runs); n = 14 dropped after the pilot (closures of dim 2000-4200, > 4 GB, OOM kills).
+  Diagnostic `gradvar_final` (variance of the final circuit over random angles).
+- **Molecules:** H10 and N2 (20 qubits) added to `GEOM`; their build needs > 4 GB and was not yet verified.
+- **Tests:** `tests/unit/test_gui_parts.py` (19), `tests/integration/test_gui_full.py` (14, incl. Node and headless
+  Chrome), `tests/e2e` (Playwright user flows with per-step screenshots, `make test-e2e`).
+- **Windows:** installer `packaging/windows` (Inno Setup, uv-managed Python, optional CuPy), cross-platform job
+  wrapper `gui/jobwrap.py`, spawn where fork is missing, `~/hpcqc-lab` data folder for installed copies.
+- **R8 (GPU DLA), approved:** `dla/gpu.py`, `diagnostics.dla.backend: gpu`, GUI toggle; exact weighted MaxCut-8
+  (dim 32 766) in 349 s, 10-20x faster than the same algorithm on the CPU (FINDINGS 16). Bench section H and the
+  su(128) CPU baseline were not completed (the agent ended before they reported).
+- **Windows installer verified** on this machine (silent install, managed CPython 3.11.18 in the app folder, CuPy
+  14.2): CLI run, 16-qubit run on the GPU (device_used gpu), GUI server + API, detached GUI job (rc 0, live
+  events), re-attach after a server restart, stop, silent uninstall. Fixes found by it: UTF-8 console and
+  `encoding="utf-8"` on every text file, `--python-preference only-managed` (uv had picked the Store Python).
+- **GUI robustness pass** (after the lab run showed a stale banner and an unnoticed GPU fallback):
+  - Live identifies a launch by the first line of its live file. Run again re-reads from 0; runs from an earlier
+    launch are never shown as the running one, and a "starting" state is shown until the new run reports.
+  - A run is "running" exactly while its launch (job) runs. Stopped/killed runs say why (Stop button; exit 137
+    = killed by the system, usually out of memory; other exit codes).
+  - GPU fallback is reported in every phase event and shown as a warning with a "CPU (GPU not usable)" badge;
+    on GPU / on CPU badge per run; test hook HPCQC_SIMULATE_GPU_FULL=1.
+  - No unhandled errors while the server is away (background polls guarded; Stop/config load show a message).
+    The top "Running now" line follows the same job state as the rest of the card.
+  - "Run again" button on Live; a search also finds method variants; probabilities below 0.1 % keep two digits;
+    float noise (|x| < 1e-12) shows as 0; budgets are integers in the tables; chart x-axes padded.
+  - e2e tests (Playwright) 3 → 9: stop + run again, killed process, GPU fallback, server restart during a run,
+    every method panel (47 methods × all tabs), Results tab (compare, figures, open in Live). Every screenshot
+    also checks that the page shows no NaN / undefined / [object Object] / float noise.
+- **Incident:** two runs of the author were killed (once by a GUI server restart before jobs were detached, once
+  by the OOM killer while the H10/N2 build and the 14-qubit pilot ran beside a 22-qubit GPU run).
 
 ## Wall times (laptop, WSL2, 22 cores; single-thread BLAS)
 

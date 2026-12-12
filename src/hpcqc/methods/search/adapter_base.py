@@ -101,13 +101,17 @@ class AdapterPolicy(Policy):
             }
             task.update({k: self.p[k] for k in self.spec.defaults})  # adapter-specific settings
             tj, oj = os.path.join(tmp, "task.json"), os.path.join(tmp, "out.json")
-            json.dump(task, open(tj, "w"))
+            json.dump(task, open(tj, "w", encoding="utf-8"))
             t0 = time.time()
+            from hpcqc.core import progress
+
+            progress.phase("external search (official code)", step=s.step + 1, budget=self.p.get("budget_evals"),
+                           timeout_s=self.p["timeout_s"])
             proc = subprocess.run([py, script, tj, oj], capture_output=True, text=True, timeout=self.p["timeout_s"])
             if proc.returncode != 0 or not os.path.exists(oj):
                 s.info["extra"] = {"adapter_error": proc.stderr[-2000:]}
                 return s
-            out = json.load(open(oj))
+            out = json.load(open(oj, encoding="utf-8"))
         gates, n, params = from_qasm(out["qasm"])
         ops = gates_to_ops(gates, pr.n)
         for op in ops:

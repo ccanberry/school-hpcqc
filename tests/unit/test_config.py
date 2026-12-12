@@ -18,6 +18,30 @@ def test_good_config_is_valid_and_expands():
     assert len({r["run_id"] for r in runs}) == len(runs)
 
 
+def test_block_budget_overrides_the_global_B():
+    cfg = {"name": "t", "budget": {"B": 100}, "blocks": [
+        {"problems": [{"preset": "maxcut6"}], "methods": [{"name": "qaoa_layerwise"}], "budget": {"B": 7}},
+        {"problems": [{"preset": "ring6"}], "methods": [{"name": "qaoa_layerwise"}]},
+    ]}
+    assert validate(cfg) == []
+    runs, _ = expand(load_config(cfg))
+    assert [r.get("B", "global") for r in runs] == [7, "global"]
+    bad = {**cfg, "blocks": [{**cfg["blocks"][0], "budget": {"BB": 1}}]}
+    assert any("block budget" in e for e in validate(bad))
+
+
+def test_explicit_edges_one_graph_or_a_sweep():
+    sq = [[0, 1], [1, 2], [2, 3], [3, 0]]
+    path = [[0, 1], [1, 2], [2, 3]]
+    one = {"name": "t", "problems": [{"type": "maxcut", "n": 4, "edges": sq, "weighted": False}],
+           "methods": [{"name": "falqon"}]}
+    runs, _ = expand(load_config(one))
+    assert len(runs) == 1 and runs[0]["problem"]["edges"] == sq
+    two = {**one, "problems": [{"type": "maxcut", "n": 4, "edges": [sq, path], "weighted": False}]}
+    runs, _ = expand(load_config(two))
+    assert [r["problem"]["edges"] for r in runs] == [sq, path] and runs[0]["run_id"] != runs[1]["run_id"]
+
+
 @pytest.mark.parametrize(
     "bad, needle",
     [

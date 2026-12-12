@@ -20,19 +20,23 @@ hpcqc gui          # then open http://127.0.0.1:8765 in any Windows browser
 
 ### Configure and run
 
-![Configure view](img/gui_configure.png)
+The **New experiment** tab is a five-step wizard: method → problem → resources → plots & scope → review & run.
 
-1. **Problems:** click presets (maxcut6, tsp5f, h4, …) or add a custom problem. A list in a field, such as
-   `seed: [1090, 1091]`, makes one problem per value.
-2. **Methods:** search or filter by family. Each picked method gets a card, where you can edit any parameter.
-   A list such as `pool: [city, pos]` sweeps it.
-3. **Run settings:**
-   - name and seed policy: `learn` for 9000+, `calib` for 1090–1099, `test` for ≥ 2000, which is the frozen set,
-     so only with the advisor's OK;
-   - optimiser and device;
-   - parallel runs, which should not exceed about 20 on this laptop;
-   - DLA on or off. Switch it off for anything bigger than toy size: it is slow on MaxCut n ≥ 8.
-4. **Validate** shows the run list and a time estimate. **Run experiment** writes `configs/gui/<name>.yaml` and
+![Step 1: method](img/gui_wizard_method.png)
+
+1. **Method:** pick one or several methods from the tiles (filter by family or search). Each picked method gets
+   a card for its parameters; a list such as `pool: [city, pos]` sweeps it.
+2. **Problem:** presets the picked methods can run on come first (maxcut6, tsp5f, h4, …); others are greyed out
+   with the reason. "custom" adds any problem; a list in a field, such as `seed: [1090, 1091]`, makes one problem
+   per value.
+3. **Resources:**
+   - device (auto / cpu / gpu) and parallel runs, which should not exceed about 20 on this laptop;
+   - budget B and time limit per run, optimiser, method seeds;
+   - seed policy: `learn` for 9000+, `calib` for 1090–1099, `test` for ≥ 2000, which is the frozen set;
+   - the estimate on the right updates as you change these.
+4. **Plots & scope:** the charts to watch live, the headline metric, DLA and metric rank. Switch the DLA off for
+   anything bigger than toy size: it is slow on MaxCut n ≥ 8.
+5. **Review & run:** the validation and the run list. **Run experiment** writes `configs/gui/<name>.yaml` and
    starts it. The same file reruns from a terminal.
 
 ### Watch it live

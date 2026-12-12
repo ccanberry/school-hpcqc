@@ -17,3 +17,7 @@ adapters/*/.venv
 .cache/
 .pytest_cache/
 .ruff_cache/
+tests/e2e/artifacts/
+tests/e2e/gui_server.log
+packaging/windows/stage/
+packaging/windows/.cache/

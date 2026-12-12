@@ -50,7 +50,7 @@ def family(run):
     m = re.search(r"tsp_cities(\d+)", rid)
     if m:
         return f"TSP-{m.group(1)}", spec.get("seed"), float(spec.get("cost_scale", 1.0))
-    m = re.search(r"maxcut_n(\d+)", rid)
+    m = re.search(r"maxcut_(?:[a-z0-9]+_)*?n(\d+)", rid)  # maxcut_n6 (probes) and maxcut_graph3regular_n6 (E1)
     if m:
         return f"MaxCut-{m.group(1)}", spec.get("seed"), 1.0
     m = re.search(r"molecule_([A-Za-z0-9]+)", rid)

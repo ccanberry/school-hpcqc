@@ -193,7 +193,7 @@ def cmd_new(a):
     out = a.out or paths.configs(f"{a.name}.yaml")
     if os.path.exists(out) and not a.force:
         raise SystemExit(f"{out} exists (use --force to overwrite)")
-    with open(out, "w") as f:
+    with open(out, "w", encoding="utf-8") as f:
         f.write(
             TEMPLATE.format(
                 name=a.name,
@@ -380,7 +380,7 @@ def build_parser():
     p.add_argument("--set", nargs="*")
     p.add_argument("--generators", default="qaoa")
     p.add_argument("--spaces", default="auto")
-    p.add_argument("--backend", default="auto")
+    p.add_argument("--backend", default="auto", help="auto | gfp | pauli | sentence | gpu (rung R8, CuPy)")
     p.add_argument("--draws", default="0")
     p.add_argument("--time-cap", type=float, default=600)
     p.add_argument("--incremental", action="store_true", help="print dim after each generator")
@@ -390,7 +390,7 @@ def build_parser():
     p.add_argument("--family", required=True)
     p.add_argument("--sizes", default="4,5")
     p.add_argument("--sets", default="all")
-    p.add_argument("--rungs", default="all")
+    p.add_argument("--rungs", default="all", help="all (R1..RS) or a list, e.g. R6,RS,R8 (R8: GPU, opt-in)")
     p.add_argument("--time-cap", type=float, default=3600)
     p.add_argument("--mem-cap", type=float, default=12)
     p.add_argument("--out", default=paths.results("dla_scaling"))
@@ -419,7 +419,22 @@ def build_parser():
     return ap
 
 
+def _utf8_console():
+    """Windows consoles default to cp1252, which cannot print the trace's symbols (≈, ⟨H⟩, |g|, ...): write UTF-8
+    and replace what the terminal cannot show instead of crashing. No effect where stdout already is UTF-8."""
+    import sys
+
+    for stream in (sys.stdout, sys.stderr):
+        enc = (getattr(stream, "encoding", "") or "").lower().replace("-", "")
+        if enc != "utf8" and hasattr(stream, "reconfigure"):
+            try:
+                stream.reconfigure(encoding="utf-8", errors="replace")
+            except (ValueError, OSError):
+                pass
+
+
 def main(argv=None):
+    _utf8_console()
     _threads()
     a = build_parser().parse_args(argv)
     if a.cmd in ("try", "learn"):

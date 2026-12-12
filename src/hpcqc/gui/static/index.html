@@ -14,7 +14,7 @@
     hpcqc <small>lab</small>
   </div>
   <nav class="tabs">
-    <button data-view="configure" class="active">Configure</button>
+    <button data-view="configure" class="active">New experiment</button>
     <button data-view="live">Live <span class="dot hidden" id="live-dot"></span></button>
     <button data-view="results">Results</button>
   </nav>
@@ -33,90 +33,138 @@
 <main>
 <!-- ============================================================== CONFIGURE -->
 <section class="view active" id="view-configure">
-  <div class="grid-config">
-    <!-- problems -->
-    <div class="card">
-      <div class="hd"><span class="step-n">1</span><h2>Problems</h2><span class="sub" id="p-count"></span></div>
-      <div class="bd">
-        <div class="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input class="input" id="p-search" placeholder="Search presets (maxcut, tsp, h4, …)"></div>
-        <div id="p-presets"></div>
-        <div class="row" style="margin-top:12px">
-          <select class="input" id="p-type" style="flex:1"></select>
-          <button class="btn sm" id="p-add-custom">+ custom</button>
-        </div>
-        <div class="group-title">Selected</div>
-        <div id="p-selected"></div>
-      </div>
-    </div>
+  <ol class="stepper" id="w-steps">
+    <li data-s="0"><span class="n">1</span><span class="t">Method</span><span class="v" id="ws-0"></span></li>
+    <li data-s="1"><span class="n">2</span><span class="t">Problem</span><span class="v" id="ws-1"></span></li>
+    <li data-s="2"><span class="n">3</span><span class="t">Resources</span><span class="v" id="ws-2"></span></li>
+    <li data-s="3"><span class="n">4</span><span class="t">Plots &amp; scope</span><span class="v" id="ws-3"></span></li>
+    <li data-s="4"><span class="n">5</span><span class="t">Review &amp; run</span><span class="v" id="ws-4"></span></li>
+  </ol>
 
-    <!-- methods -->
-    <div class="card">
-      <div class="hd"><span class="step-n">2</span><h2>Methods</h2><span class="sub" id="m-count"></span></div>
-      <div class="bd">
-        <div class="row">
-          <div class="search" style="flex:1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input class="input" id="m-search" placeholder="Search methods, papers, rules…"></div>
-          <label class="switch" title="hide methods that do not run on the selected problems"><input type="checkbox" id="m-compat-only" checked><i></i>fits</label>
+  <div class="wizard">
+    <div class="wz-main">
+      <!-- ======================================== step 1: method -->
+      <div class="wz-page" data-p="0">
+        <div class="wz-head"><h2>Which method do you want to run?</h2>
+          <p class="muted">Pick one method, or several to compare them on the same problems. Its settings appear below once picked.</p></div>
+        <div class="row wrap" style="gap:10px;margin-bottom:12px">
+          <div class="seg" id="m-fams"></div>
+          <div class="search" style="flex:1;min-width:220px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input class="input" id="m-search" placeholder="Search by name, paper or rule"></div>
+          <label class="switch" title="show variants (DLA-in-the-loop, ablations)"><input type="checkbox" id="m-variants"><i></i>variants</label>
         </div>
-        <div class="chips" id="m-fams" style="margin-top:8px"></div>
-        <div class="mlist" id="m-list"></div>
-        <div class="group-title">Selected <span class="faint" style="text-transform:none;letter-spacing:0;font-weight:500">— edit any parameter; a list such as <code>[city, pos]</code> sweeps it</span></div>
+        <div class="tiles" id="m-list"></div>
         <div id="m-selected"></div>
       </div>
-    </div>
 
-    <!-- run -->
-    <div class="stack">
-      <div class="card">
-        <div class="hd"><span class="step-n">3</span><h2>Run settings</h2></div>
-        <div class="bd">
-          <div class="form-grid">
-            <div class="field"><label>Experiment name</label><input class="input" id="c-name" value="lab"></div>
-            <div class="field"><label>Seed policy</label><select class="input" id="c-seeds"></select></div>
-            <div class="field"><label>Optimizer</label><select class="input" id="c-opt"></select></div>
-            <div class="field"><label>Optimizer options</label><input class="input mono" id="c-opt-args" placeholder="gtol: 1e-5, maxiter: 500"></div>
-            <div class="field"><label>Device</label><div class="seg" id="c-device"><button data-v="auto" class="on">auto</button><button data-v="cpu">cpu</button><button data-v="gpu">gpu</button></div></div>
-            <div class="field"><label>Parallel runs</label><input class="input" type="number" id="c-jobs" min="1" max="64" value="1"></div>
-            <div class="field"><label>Budget B (units)</label><input class="input" id="c-budget" placeholder="none: log only"></div>
-            <div class="field"><label>Time limit per run (s)</label><input class="input" id="c-wall" placeholder="none"></div>
-            <div class="field full">
-              <label>Diagnostics</label>
-              <div class="row wrap" style="gap:14px">
-                <label class="switch"><input type="checkbox" id="c-dla" checked><i></i>exact DLA</label>
-                <label class="switch"><input type="checkbox" id="c-dla-worker"><i></i>DLA in worker</label>
-                <span class="row"><span class="hint">cap</span><input class="input" id="c-dla-cap" style="width:64px;min-height:26px;padding:2px 6px" value="30"><span class="hint">s</span></span>
-                <label class="switch"><input type="checkbox" id="c-rank" checked><i></i>metric rank</label>
-              </div>
-            </div>
-            <div class="field full">
-              <label>Run options</label>
-              <div class="row wrap" style="gap:14px">
-                <label class="switch" title="start runs even if the estimate is above the time limit"><input type="checkbox" id="c-force"><i></i>ignore time estimate</label>
-                <label class="switch" title="skip runs whose JSON already exists"><input type="checkbox" id="c-resume"><i></i>resume</label>
-              </div>
-            </div>
-          </div>
-          <div class="row" style="margin-top:14px">
-            <button class="btn" id="btn-validate">Validate</button>
-            <button class="btn primary" id="btn-run" style="flex:1">
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="M6 4l14 8-14 8z"/></svg> Run experiment
-            </button>
-          </div>
-          <div id="v-out" style="margin-top:12px"></div>
+      <!-- ======================================== step 2: problem -->
+      <div class="wz-page hidden" data-p="1">
+        <div class="wz-head"><h2>On which problem?</h2>
+          <p class="muted" id="p-lead">Only problems every selected method can run on are shown.</p></div>
+        <div class="row wrap" style="gap:10px;margin-bottom:12px">
+          <div class="seg" id="p-kinds"></div>
+          <div class="search" style="flex:1;min-width:200px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input class="input" id="p-search" placeholder="Search problems"></div>
+          <label class="switch" title="also show problems some selected method cannot run on"><input type="checkbox" id="p-all"><i></i>show all</label>
         </div>
+        <div class="tiles" id="p-presets"></div>
+        <details class="custom-box" id="b-box" open><summary data-tip="Choose VQE or QAOA, then a molecule, a spin chain, a graph or a set of cities. The number of qubits follows from your choice; everything else keeps its default.">Build a problem: VQE (molecule, spin chain) or QAOA (MaxCut, TSP)</summary>
+          <div id="b-body" style="margin-top:8px"></div>
+        </details>
+        <details class="custom-box"><summary>Custom problem (any size or seed)</summary>
+          <div class="row" style="margin-top:8px"><select class="input" id="p-type" style="flex:1"></select><button class="btn sm" id="p-add-custom">add</button></div>
+        </details>
+        <div id="p-selected"></div>
       </div>
-      <div class="card">
-        <div class="hd">
-          <h2>Config</h2><span class="sub" id="y-mode">generated from the form</span><div class="spacer"></div>
-          <select class="input" id="y-load" style="width:auto;min-height:28px;padding:2px 6px;font-size:12px"><option value="">load a config…</option></select>
-          <button class="btn sm ghost" id="y-edit">edit YAML</button>
+
+      <!-- ======================================== step 3: resources -->
+      <div class="wz-page hidden" data-p="2">
+        <div class="wz-head"><h2>With which resources?</h2>
+          <p class="muted">Everything is set to the recommended values from the estimate below (device, runs in parallel, no limits, BFGS). Open “Advanced settings” only to change them.</p></div>
+        <div class="card"><div class="hd"><h2>Estimate and recommended setup</h2><span class="sub" id="r-machine"></span></div><div class="bd" id="r-est"><div class="empty">…</div></div></div>
+        <details class="adv" id="adv-res"><summary data-tip="Device, parallel runs, measurement budget, wall-time limit, optimizer and seeds. The defaults are the recommended ones; a changed value is kept.">Advanced settings: device, parallel runs, limits, optimizer, seeds</summary>
+        <div class="res-grid">
+          <div class="card"><div class="hd"><h2>Machine</h2></div>
+            <div class="bd form-grid">
+              <div class="field full"><label>Device</label>
+                <div class="seg big" id="c-device"><button data-v="auto" class="on">auto</button><button data-v="cpu">CPU</button><button data-v="gpu">GPU</button></div>
+                <span class="hint">auto uses the GPU only for state vectors large enough to gain from it.</span></div>
+              <div class="field full"><label>Runs in parallel: <b id="c-jobs-v">1</b></label>
+                <input type="range" id="c-jobs" min="1" max="22" value="1">
+                <span class="hint" id="c-jobs-hint"></span></div>
+            </div></div>
+          <div class="card"><div class="hd"><h2>Limits per run</h2></div>
+            <div class="bd form-grid">
+              <div class="field"><label>Measurement budget B</label><input class="input" id="c-budget" placeholder="none (log only)"><span class="hint">hardware-equivalent units, spec §5.3</span></div>
+              <div class="field"><label>Wall-time limit (s)</label><input class="input" id="c-wall" placeholder="none"><span class="hint">a run stops after this long</span></div>
+              <div class="field"><label>Optimizer</label><select class="input" id="c-opt"></select></div>
+              <div class="field"><label>Optimizer options</label><input class="input mono" id="c-opt-args" placeholder="gtol: 1e-5, maxiter: 500"></div>
+            </div></div>
+          <div class="card"><div class="hd"><h2>Seeds</h2></div>
+            <div class="bd form-grid">
+              <div class="field"><label>Seed policy</label><select class="input" id="c-seeds"></select><span class="hint">learn 9000+, calib 1090–1099, test ≥ 2000</span></div>
+              <div class="field"><label>Method seeds (all methods)</label><input class="input" id="c-mseeds" placeholder="0   or 0-4"><span class="hint">repeats with different random choices</span></div>
+              <div class="field full row wrap" style="gap:14px">
+                <label class="switch" title="skip runs whose JSON already exists"><input type="checkbox" id="c-resume"><i></i>resume a stopped experiment</label>
+                <label class="switch" title="start runs even if the estimate is above the time limit"><input type="checkbox" id="c-force"><i></i>ignore the time estimate</label>
+              </div>
+            </div></div>
+        </div></details>
+      </div>
+
+      <!-- ======================================== step 4: plots and scope -->
+      <div class="wz-page hidden" data-p="3">
+        <div class="wz-head"><h2>What do you want to see?</h2>
+          <p class="muted">The charts shown while the runs go, and what each run measures. Charts that need a diagnostic switch it on.</p></div>
+        <div class="group-title">Live charts</div>
+        <div class="tiles charts-pick" id="s-charts"></div>
+        <div class="res-grid" style="margin-top:14px">
+          <div class="card"><div class="hd"><h2>Output</h2></div><div class="bd form-grid">
+            <div class="field full"><label>Experiment name</label><input class="input" id="c-name" value="lab"><span class="hint" id="c-out-hint"></span></div>
+            <div class="field full"><label class="switch"><input type="checkbox" id="c-plots" checked><i></i>draw the standard figures when the experiment ends</label></div>
+          </div></div>
         </div>
-        <div class="bd">
+        <details class="adv"><summary data-tip="Quality metric of the charts, exact Lie-algebra logging (on, 30 s cap per step), metric rank (on), machine-load recording (off). The defaults are the recommended ones.">Advanced settings: quality metric and diagnostics (dim g, metric rank, load recording)</summary>
+        <div class="res-grid" style="margin-top:8px">
+          <div class="card"><div class="hd"><h2>Quality metric</h2></div><div class="bd">
+            <div class="seg" id="s-metric"><button data-v="auto" class="on">auto</button><button data-v="r">ratio r</button><button data-v="err">|error|</button><button data-v="E">energy</button></div>
+            <div class="hint" style="margin-top:6px">auto: approximation ratio for MaxCut/TSP/rings, |E − E₀| for spin models and molecules.</div></div></div>
+          <div class="card"><div class="hd"><h2>Diagnostics (scope)</h2></div><div class="bd stack">
+            <label class="switch"><input type="checkbox" id="c-dla" checked><i></i>exact Lie algebra (dim g) at every step</label>
+            <div class="row" style="padding-left:38px"><span class="hint">cap</span><input class="input" id="c-dla-cap" style="width:70px" value="30"><span class="hint">s per step</span>
+              <label class="switch" style="margin-left:12px" title="compute in a background process so the run never waits"><input type="checkbox" id="c-dla-worker"><i></i>background worker</label>
+              <label class="switch" style="margin-left:12px" data-tip="Rung R8: the same exact GF(p) closure, with the dense matrix products on the GPU (CuPy). About 10–20× faster than the CPU from 7 qubits up (weighted MaxCut-8: 6 min). Needs a free GPU with several GB; otherwise it falls back to the CPU, still exact."><input type="checkbox" id="c-dla-gpu"><i></i>on the GPU (R8)</label></div>
+            <label class="switch"><input type="checkbox" id="c-rank" checked><i></i>metric rank (Fubini–Study) at every step</label>
+            <label class="switch"><input type="checkbox" id="c-monitor"><i></i>record CPU / GPU load in each run</label>
+          </div></div>
+        </div></details>
+      </div>
+
+      <!-- ======================================== step 5: review -->
+      <div class="wz-page hidden" data-p="4">
+        <div class="wz-head"><h2>Review and run</h2><p class="muted">Every run that will start, with its estimated time.</p></div>
+        <div id="v-out"><div class="empty">checking…</div></div>
+        <details class="custom-box" id="y-box"><summary>Config file (YAML) — <span id="y-mode">generated from your choices</span></summary>
+          <div class="row" style="margin:8px 0"><button class="btn sm" id="y-edit">edit by hand</button><div class="spacer"></div>
+            <select class="input" id="y-load" style="width:auto;min-height:28px;font-size:12px"><option value="">load a saved config…</option></select></div>
           <pre class="yaml" id="y-preview"></pre>
           <textarea class="input yaml hidden" id="y-text" spellcheck="false"></textarea>
-          <div class="hint" style="margin-top:6px" id="y-hint">The same file runs from a terminal: <code>hpcqc run configs/gui/&lt;name&gt;.yaml</code></div>
-        </div>
+          <div class="hint" style="margin-top:6px">The same file runs from a terminal: <code>hpcqc run configs/gui/&lt;name&gt;.yaml</code></div>
+        </details>
+      </div>
+
+      <div class="wz-nav">
+        <button class="btn" id="w-back">‹ Back</button>
+        <div class="spacer"></div>
+        <span class="hint" id="w-why"></span>
+        <button class="btn primary" id="w-next">Next ›</button>
+        <button class="btn primary hidden" id="btn-run"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="M6 4l14 8-14 8z"/></svg> Run experiment</button>
       </div>
     </div>
+
+    <!-- summary -->
+    <aside class="card wz-sum">
+      <div class="hd"><h2>Your experiment</h2><div class="spacer"></div><button class="btn sm ghost" id="w-reset" title="start over">reset</button></div>
+      <div class="bd" id="w-sum"></div>
+    </aside>
   </div>
 </section>
 
@@ -125,14 +173,18 @@
   <div class="live-top">
     <select class="input" id="l-dir" style="width:auto;min-width:300px"></select>
     <span id="l-job"></span>
+    <button class="btn sm" id="l-compare" data-tip="Overlay other experiments on these charts: pick one or more result folders; each experiment gets its own colour (Colour by: experiment).">Compare with…</button>
+    <span class="chips" id="l-extra"></span>
     <div class="spacer"></div>
     <span class="lbl-sm">Problem</span>
     <select class="input" id="l-prob" style="width:auto"></select>
     <span class="lbl-sm">Quality</span>
     <select class="input" id="l-metric" style="width:auto"></select>
     <span class="lbl-sm">Colour by</span>
-    <div class="seg" id="l-colorby"><button data-v="group" class="on">method</button><button data-v="run">run</button></div>
+    <div class="seg" id="l-colorby"><button data-v="group" class="on" data-tip="one colour per method (all seeds of a method share it)">method</button><button data-v="exp" data-tip="one colour per experiment (result folder): use this when comparing experiments">experiment</button><button data-v="run" data-tip="one colour per individual run">run</button></div>
   </div>
+  <div class="row wrap" style="gap:8px;margin:-4px 0 12px"><span class="lbl-sm">Charts</span><div class="chips" id="l-chartpick"></div></div>
+  <div class="card now" id="l-now"><div class="bd" id="l-now-body"><div class="empty">Choose a result folder above, or start an experiment from “New experiment”.</div></div></div>
   <div class="live-grid">
     <div class="card">
       <div class="hd"><h2>Runs</h2><span class="sub" id="l-runcount"></span></div>
@@ -143,6 +195,10 @@
       <div class="charts" id="l-charts"></div>
     </div>
     <div class="side-r">
+      <div class="card">
+        <div class="hd"><h2>Problem and solution</h2><span class="sub" id="pv-sub"></span></div>
+        <div class="bd" id="pv-body"><div class="empty">Select a run.</div></div>
+      </div>
       <div class="card inspector">
         <div class="hd"><h2>Step inspector</h2><span class="sub" id="i-title"></span><div class="spacer"></div><label class="switch" title="follow the newest step"><input type="checkbox" id="i-follow" checked><i></i>follow</label></div>
         <div class="bd" id="i-body"><div class="empty">Select a run.</div></div>
@@ -209,6 +265,9 @@
 </aside>
 
 <script src="/static/charts.js"></script>
+<script src="/static/tips.js"></script>
+<script src="/static/problemview.js"></script>
+<script src="/static/builder.js"></script>
 <script src="/static/app.js"></script>
 </body>
 </html>

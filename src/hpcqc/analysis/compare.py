@@ -17,7 +17,7 @@ def load_dir(d):
     out = []
     for f in sorted(glob.glob(os.path.join(d, "*.json"))):
         try:
-            out.append(json.load(open(f)))
+            out.append(json.load(open(f, encoding="utf-8")))
         except Exception:
             pass
     return out

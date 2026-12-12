@@ -1,0 +1,723 @@
+{
+ "zhu": {
+  "rows": [
+   {
+    "graph": "D3 K33",
+    "arm": "ADAPT-multi",
+    "n": 10,
+    "reached": 9,
+    "layers": 5.0,
+    "params": 10.0,
+    "cnots": 100.0,
+    "err_at_3": 0.951172238811835,
+    "err_at_15": 8.026912468039882e-13,
+    "nonstd": 1.0,
+    "cnots_end": 299.0,
+    "params_end": 30.0
+   },
+   {
+    "graph": "D3 K33",
+    "arm": "ADAPT-multi (Nelder-Mead)",
+    "n": 10,
+    "reached": 10,
+    "layers": 6.0,
+    "params": 12.0,
+    "cnots": 118.0,
+    "err_at_3": 0.9511722451055019,
+    "err_at_15": 2.042810365310288e-14,
+    "nonstd": 0.9473684210526315,
+    "cnots_end": 290.0,
+    "params_end": 30.0
+   },
+   {
+    "graph": "D3 K33",
+    "arm": "ADAPT-single",
+    "n": 10,
+    "reached": 3,
+    "layers": 14.0,
+    "params": 28.0,
+    "cnots": 252.0,
+    "err_at_3": 0.730084119627621,
+    "err_at_15": 0.0022681218162778904,
+    "nonstd": 0.636986301369863,
+    "cnots_end": 270.0,
+    "params_end": 30.0
+   },
+   {
+    "graph": "D3 K33",
+    "arm": "QAOA",
+    "n": 10,
+    "reached": 8,
+    "layers": 11.0,
+    "params": 22.0,
+    "cnots": 198.0,
+    "err_at_3": 0.21254584003613397,
+    "err_at_15": 0.00017509216635014369,
+    "nonstd": 0.0,
+    "cnots_end": 270.0,
+    "params_end": 30.0
+   },
+   {
+    "graph": "D3 prism",
+    "arm": "ADAPT-multi",
+    "n": 10,
+    "reached": 7,
+    "layers": 5.0,
+    "params": 10.0,
+    "cnots": 100.0,
+    "err_at_3": 0.3676585465958411,
+    "err_at_15": 2.0053958493804203e-11,
+    "nonstd": 1.0,
+    "cnots_end": 289.0,
+    "params_end": 30.0
+   },
+   {
+    "graph": "D3 prism",
+    "arm": "ADAPT-multi (Nelder-Mead)",
+    "n": 10,
+    "reached": 9,
+    "layers": 7.0,
+    "params": 14.0,
+    "cnots": 138.0,
+    "err_at_3": 0.36765855077935183,
+    "err_at_15": 3.752553823233029e-14,
+    "nonstd": 0.8157894736842105,
+    "cnots_end": 289.0,
+    "params_end": 30.0
+   },
+   {
+    "graph": "D3 prism",
+    "arm": "ADAPT-single",
+    "n": 10,
+    "reached": 0,
+    "layers": null,
+    "params": null,
+    "cnots": null,
+    "err_at_3": 0.38828507263886036,
+    "err_at_15": 0.01089772760236618,
+    "nonstd": 0.6533333333333333,
+    "cnots_end": 270.0,
+    "params_end": 30.0
+   },
+   {
+    "graph": "D3 prism",
+    "arm": "QAOA",
+    "n": 10,
+    "reached": 2,
+    "layers": 11.5,
+    "params": 23.0,
+    "cnots": 207.0,
+    "err_at_3": 0.25386840203320427,
+    "err_at_15": 0.011295478301185491,
+    "nonstd": 0.0,
+    "cnots_end": 270.0,
+    "params_end": 30.0
+   },
+   {
+    "graph": "D5 (K6)",
+    "arm": "ADAPT-multi",
+    "n": 20,
+    "reached": 14,
+    "layers": 5.0,
+    "params": 10.0,
+    "cnots": 160.0,
+    "err_at_3": 0.3764957682628499,
+    "err_at_15": 2.0001222900134508e-11,
+    "nonstd": 0.9940119760479041,
+    "cnots_end": 478.0,
+    "params_end": 30.0
+   },
+   {
+    "graph": "D5 (K6)",
+    "arm": "ADAPT-multi (Nelder-Mead)",
+    "n": 20,
+    "reached": 17,
+    "layers": 6.0,
+    "params": 12.0,
+    "cnots": 192.0,
+    "err_at_3": 0.3780087285474165,
+    "err_at_15": 3.4861002973229915e-14,
+    "nonstd": 0.9155844155844156,
+    "cnots_end": 470.0,
+    "params_end": 30.0
+   },
+   {
+    "graph": "D5 (K6)",
+    "arm": "ADAPT-single",
+    "n": 20,
+    "reached": 2,
+    "layers": 13.0,
+    "params": 26.0,
+    "cnots": 390.0,
+    "err_at_3": 0.4986796053339615,
+    "err_at_15": 0.084924760539689,
+    "nonstd": 0.6486486486486487,
+    "cnots_end": 450.0,
+    "params_end": 30.0
+   },
+   {
+    "graph": "D5 (K6)",
+    "arm": "QAOA",
+    "n": 20,
+    "reached": 1,
+    "layers": 15.0,
+    "params": 30.0,
+    "cnots": 450.0,
+    "err_at_3": 0.38553289059266227,
+    "err_at_15": 0.017481451484465227,
+    "nonstd": 0.0,
+    "cnots_end": 450.0,
+    "params_end": 30.0
+   }
+  ],
+  "verdicts": [
+   {
+    "claim": "D3 prism: multi-qubit pool reaches dE = 1e-3 in ~3 layers (tolerance: median <= 5)",
+    "measured": "median 5.0 layers, 7/10 reached",
+    "ok": true
+   },
+   {
+    "claim": "D3 prism: ADAPT-multi needs about half the CNOTs of QAOA (tolerance: ratio <= 0.7)",
+    "measured": "100.0 vs 207.0 (QAOA at threshold)",
+    "ok": true
+   },
+   {
+    "claim": "D3 prism: ADAPT-multi needs fewer parameters than QAOA",
+    "measured": "10.0 vs 23.0",
+    "ok": true
+   },
+   {
+    "claim": "D3 prism: single-qubit pool is a modest improvement over QAOA (error after 15 layers between multi and QAOA)",
+    "measured": "err15 single 1.09e-02, QAOA 1.13e-02, multi 2.01e-11",
+    "ok": true
+   },
+   {
+    "claim": "D3 prism: non-standard mixers chosen ~75% of the time (tolerance +-15 points)",
+    "measured": "100%",
+    "ok": false
+   },
+   {
+    "claim": "D3 K33: multi-qubit pool reaches dE = 1e-3 in ~3 layers (tolerance: median <= 5)",
+    "measured": "median 5.0 layers, 9/10 reached",
+    "ok": true
+   },
+   {
+    "claim": "D3 K33: ADAPT-multi needs about half the CNOTs of QAOA (tolerance: ratio <= 0.7)",
+    "measured": "100.0 vs 198.0 (QAOA at threshold)",
+    "ok": true
+   },
+   {
+    "claim": "D3 K33: ADAPT-multi needs fewer parameters than QAOA",
+    "measured": "10.0 vs 22.0",
+    "ok": true
+   },
+   {
+    "claim": "D3 K33: single-qubit pool is a modest improvement over QAOA (error after 15 layers between multi and QAOA)",
+    "measured": "err15 single 2.27e-03, QAOA 1.75e-04, multi 8.03e-13",
+    "ok": false
+   },
+   {
+    "claim": "D3 K33: non-standard mixers chosen ~75% of the time (tolerance +-15 points)",
+    "measured": "100%",
+    "ok": false
+   },
+   {
+    "claim": "D5 (K6): multi-qubit pool reaches dE = 1e-3 in ~3 layers (tolerance: median <= 5)",
+    "measured": "median 5.0 layers, 14/20 reached",
+    "ok": true
+   },
+   {
+    "claim": "D5 (K6): ADAPT-multi needs about half the CNOTs of QAOA (tolerance: ratio <= 0.7)",
+    "measured": "160.0 vs 450.0 (QAOA at threshold)",
+    "ok": true
+   },
+   {
+    "claim": "D5 (K6): ADAPT-multi needs fewer parameters than QAOA",
+    "measured": "10.0 vs 30.0",
+    "ok": true
+   },
+   {
+    "claim": "D5 (K6): single-qubit pool is a modest improvement over QAOA (error after 15 layers between multi and QAOA)",
+    "measured": "err15 single 8.49e-02, QAOA 1.75e-02, multi 2.00e-11",
+    "ok": false
+   },
+   {
+    "claim": "D5 (K6): non-standard mixers chosen ~80% of the time (tolerance +-15 points)",
+    "measured": "99%",
+    "ok": false
+   }
+  ]
+ },
+ "magann": {
+  "rows": [
+   {
+    "n": 8,
+    "dt_ours": 0.01,
+    "dt_paper_units": 0.02,
+    "graphs": 5,
+    "monotone": 5,
+    "layers_r": 222.0,
+    "layers_phi": 60.0,
+    "dt_c": false
+   },
+   {
+    "n": 8,
+    "dt_ours": 0.0125,
+    "dt_paper_units": 0.025,
+    "graphs": 5,
+    "monotone": 5,
+    "layers_r": 166.0,
+    "layers_phi": 48.0,
+    "dt_c": false
+   },
+   {
+    "n": 8,
+    "dt_ours": 0.015,
+    "dt_paper_units": 0.03,
+    "graphs": 5,
+    "monotone": 5,
+    "layers_r": 130.0,
+    "layers_phi": 39.0,
+    "dt_c": false
+   },
+   {
+    "n": 8,
+    "dt_ours": 0.0175,
+    "dt_paper_units": 0.035,
+    "graphs": 5,
+    "monotone": 5,
+    "layers_r": 106.0,
+    "layers_phi": 33.0,
+    "dt_c": false
+   },
+   {
+    "n": 8,
+    "dt_ours": 0.02,
+    "dt_paper_units": 0.04,
+    "graphs": 5,
+    "monotone": 5,
+    "layers_r": 89.0,
+    "layers_phi": 29.0,
+    "dt_c": true
+   },
+   {
+    "n": 8,
+    "dt_ours": 0.0225,
+    "dt_paper_units": 0.045,
+    "graphs": 5,
+    "monotone": 4,
+    "layers_r": 76.0,
+    "layers_phi": 25.0,
+    "dt_c": false
+   },
+   {
+    "n": 8,
+    "dt_ours": 0.025,
+    "dt_paper_units": 0.05,
+    "graphs": 5,
+    "monotone": 4,
+    "layers_r": 66.0,
+    "layers_phi": 23.0,
+    "dt_c": false
+   },
+   {
+    "n": 10,
+    "dt_ours": 0.01,
+    "dt_paper_units": 0.02,
+    "graphs": 19,
+    "monotone": 19,
+    "layers_r": 277.0,
+    "layers_phi": 124.0,
+    "dt_c": false
+   },
+   {
+    "n": 10,
+    "dt_ours": 0.0125,
+    "dt_paper_units": 0.025,
+    "graphs": 19,
+    "monotone": 19,
+    "layers_r": 209.0,
+    "layers_phi": 96.0,
+    "dt_c": false
+   },
+   {
+    "n": 10,
+    "dt_ours": 0.015,
+    "dt_paper_units": 0.03,
+    "graphs": 19,
+    "monotone": 19,
+    "layers_r": 164.0,
+    "layers_phi": 78.0,
+    "dt_c": true
+   },
+   {
+    "n": 10,
+    "dt_ours": 0.0175,
+    "dt_paper_units": 0.035,
+    "graphs": 19,
+    "monotone": 17,
+    "layers_r": 133.0,
+    "layers_phi": 66.0,
+    "dt_c": false
+   },
+   {
+    "n": 10,
+    "dt_ours": 0.02,
+    "dt_paper_units": 0.04,
+    "graphs": 19,
+    "monotone": 16,
+    "layers_r": 110.0,
+    "layers_phi": 56.0,
+    "dt_c": false
+   },
+   {
+    "n": 10,
+    "dt_ours": 0.0225,
+    "dt_paper_units": 0.045,
+    "graphs": 19,
+    "monotone": 9,
+    "layers_r": 94.0,
+    "layers_phi": 49.0,
+    "dt_c": false
+   },
+   {
+    "n": 10,
+    "dt_ours": 0.025,
+    "dt_paper_units": 0.05,
+    "graphs": 19,
+    "monotone": 4,
+    "layers_r": 81.0,
+    "layers_phi": 43.0,
+    "dt_c": false
+   },
+   {
+    "n": 12,
+    "dt_ours": 0.01,
+    "dt_paper_units": 0.02,
+    "graphs": 20,
+    "monotone": 20,
+    "layers_r": 337.0,
+    "layers_phi": 210.5,
+    "dt_c": false
+   },
+   {
+    "n": 12,
+    "dt_ours": 0.0125,
+    "dt_paper_units": 0.025,
+    "graphs": 20,
+    "monotone": 20,
+    "layers_r": 253.0,
+    "layers_phi": 158.0,
+    "dt_c": false
+   },
+   {
+    "n": 12,
+    "dt_ours": 0.015,
+    "dt_paper_units": 0.03,
+    "graphs": 20,
+    "monotone": 20,
+    "layers_r": 196.5,
+    "layers_phi": 123.5,
+    "dt_c": true
+   },
+   {
+    "n": 12,
+    "dt_ours": 0.0175,
+    "dt_paper_units": 0.035,
+    "graphs": 20,
+    "monotone": 16,
+    "layers_r": 158.5,
+    "layers_phi": 97.0,
+    "dt_c": false
+   },
+   {
+    "n": 12,
+    "dt_ours": 0.02,
+    "dt_paper_units": 0.04,
+    "graphs": 20,
+    "monotone": 3,
+    "layers_r": 131.0,
+    "layers_phi": 79.5,
+    "dt_c": false
+   },
+   {
+    "n": 12,
+    "dt_ours": 0.0225,
+    "dt_paper_units": 0.045,
+    "graphs": 20,
+    "monotone": 0,
+    "layers_r": 111.0,
+    "layers_phi": 67.5,
+    "dt_c": false
+   },
+   {
+    "n": 12,
+    "dt_ours": 0.025,
+    "dt_paper_units": 0.05,
+    "graphs": 20,
+    "monotone": 0,
+    "layers_r": 311.0,
+    "layers_phi": 59.0,
+    "dt_c": false
+   }
+  ],
+  "verdicts": [
+   {
+    "claim": "n = 8: dt_c ~ 0.042 (paper units; tolerance: within one grid step, 25 %)",
+    "measured": "0.040 (grid step 0.005)",
+    "ok": true
+   },
+   {
+    "claim": "n = 8: ~90 layers to r_A = 0.932 at dt_c (tolerance 35 %)",
+    "measured": "89.0",
+    "ok": true
+   },
+   {
+    "claim": "n = 8: ~25 layers to phi = 0.25 at dt_c (tolerance 35 %)",
+    "measured": "29.0",
+    "ok": true
+   },
+   {
+    "claim": "n = 8: <H_p> decreases monotonically for small dt on every graph",
+    "measured": "monotone on all graphs for dt <= 0.02",
+    "ok": true
+   },
+   {
+    "claim": "n = 10: dt_c ~ 0.033 (paper units; tolerance: within one grid step, 25 %)",
+    "measured": "0.030 (grid step 0.005)",
+    "ok": true
+   },
+   {
+    "claim": "n = 10: ~150 layers to r_A = 0.932 at dt_c (tolerance 35 %)",
+    "measured": "164.0",
+    "ok": true
+   },
+   {
+    "claim": "n = 10: ~70 layers to phi = 0.25 at dt_c (tolerance 35 %)",
+    "measured": "78.0",
+    "ok": true
+   },
+   {
+    "claim": "n = 10: <H_p> decreases monotonically for small dt on every graph",
+    "measured": "monotone on all graphs for dt <= 0.015",
+    "ok": true
+   },
+   {
+    "claim": "n = 12: dt_c ~ 0.028 (paper units; tolerance: within one grid step, 25 %)",
+    "measured": "0.030 (grid step 0.005)",
+    "ok": true
+   },
+   {
+    "claim": "n = 12: ~210 layers to r_A = 0.932 at dt_c (tolerance 35 %)",
+    "measured": "196.5",
+    "ok": true
+   },
+   {
+    "claim": "n = 12: ~135 layers to phi = 0.25 at dt_c (tolerance 35 %)",
+    "measured": "123.5",
+    "ok": true
+   },
+   {
+    "claim": "n = 12: <H_p> decreases monotonically for small dt on every graph",
+    "measured": "monotone on all graphs for dt <= 0.015",
+    "ok": true
+   }
+  ]
+ },
+ "molecules": {
+  "rows": [
+   {
+    "case": "Grimsley LiH 1.0 A",
+    "ops_chem": 5,
+    "eps1_params": 5,
+    "eps1_err": 0.0007880974367737714,
+    "eps2_params": 17,
+    "eps2_err": 1.044083833789955e-05,
+    "eps3_params": 21,
+    "eps3_err": 5.124972676906481e-06
+   },
+   {
+    "case": "Grimsley LiH 1.57 A",
+    "ops_chem": 4,
+    "eps1_params": 2,
+    "eps1_err": 0.00219235317762001,
+    "eps2_params": 15,
+    "eps2_err": 1.3385945927701925e-05,
+    "eps3_params": 23,
+    "eps3_err": 2.3760807024153507e-06
+   },
+   {
+    "case": "Grimsley LiH 2.39 A",
+    "ops_chem": 5,
+    "eps1_params": 3,
+    "eps1_err": 0.002544930865346906,
+    "eps2_params": 17,
+    "eps2_err": 3.797826420548489e-05,
+    "eps3_params": null,
+    "eps3_err": null
+   },
+   {
+    "case": "Grimsley LiH 3.0 A",
+    "ops_chem": 5,
+    "eps1_params": 4,
+    "eps1_err": 0.0027188027904800904,
+    "eps2_params": 21,
+    "eps2_err": 1.056368260066165e-05,
+    "eps3_params": null,
+    "eps3_err": null
+   },
+   {
+    "case": "Tang H4 1.5 A, err < 1e-06",
+    "qubit": 30,
+    "fermionic": 19,
+    "random": [
+     47,
+     59,
+     60,
+     71,
+     88
+    ]
+   },
+   {
+    "case": "Tang H4 1.5 A, err < 1e-08",
+    "qubit": null,
+    "fermionic": null,
+    "random": [
+     1000000000,
+     1000000000,
+     1000000000,
+     1000000000,
+     1000000000
+    ]
+   },
+   {
+    "case": "Vaquero-Sabater H4 3.0 A STO-3G (invalid: SCF failure)",
+    "adapt_ops_chem": 2,
+    "pruned_ops_chem": 2,
+    "removals": 1,
+    "hf_err": 1.2510730713779945
+   },
+   {
+    "case": "Sohail LiH 0.9 A",
+    "adapt_ops_1e5": 27,
+    "geo_ops_1e5": 33,
+    "adapt_ops_chem": 5,
+    "geo_ops_chem": 5,
+    "geo_stop": "p_max=60"
+   },
+   {
+    "case": "Sohail LiH 1.2 A",
+    "adapt_ops_1e5": 28,
+    "geo_ops_1e5": 30,
+    "adapt_ops_chem": 4,
+    "geo_ops_chem": 5,
+    "geo_stop": "p_max=60"
+   },
+   {
+    "case": "Sohail LiH 2.1 A",
+    "adapt_ops_1e5": 39,
+    "geo_ops_1e5": null,
+    "adapt_ops_chem": 6,
+    "geo_ops_chem": 7,
+    "geo_stop": "p_max=60"
+   }
+  ],
+  "verdicts": [
+   {
+    "claim": "LiH 1.0 A: ADAPT(eps2) chemically accurate",
+    "measured": "err 1.044083833789955e-05",
+    "ok": true
+   },
+   {
+    "claim": "LiH 1.0 A: ADAPT(eps1) < 10 parameters",
+    "measured": "5",
+    "ok": true
+   },
+   {
+    "claim": "LiH 1.0 A: ADAPT(eps3) < 46 parameters (half of UCCSD's 92)",
+    "measured": "21 (None: eps3 not reached in 60 operators)",
+    "ok": true
+   },
+   {
+    "claim": "LiH 1.57 A: ADAPT(eps2) chemically accurate",
+    "measured": "err 1.3385945927701925e-05",
+    "ok": true
+   },
+   {
+    "claim": "LiH 1.57 A: ADAPT(eps1) < 10 parameters",
+    "measured": "2",
+    "ok": true
+   },
+   {
+    "claim": "LiH 1.57 A: ADAPT(eps3) < 46 parameters (half of UCCSD's 92)",
+    "measured": "23 (None: eps3 not reached in 60 operators)",
+    "ok": true
+   },
+   {
+    "claim": "LiH 2.39 A: ADAPT(eps2) chemically accurate",
+    "measured": "err 3.797826420548489e-05",
+    "ok": true
+   },
+   {
+    "claim": "LiH 2.39 A: ADAPT(eps1) < 10 parameters",
+    "measured": "3",
+    "ok": true
+   },
+   {
+    "claim": "LiH 2.39 A: ADAPT(eps3) < 46 parameters (half of UCCSD's 92)",
+    "measured": "None (None: eps3 not reached in 60 operators)",
+    "ok": false
+   },
+   {
+    "claim": "LiH 3.0 A: ADAPT(eps2) chemically accurate",
+    "measured": "err 1.056368260066165e-05",
+    "ok": true
+   },
+   {
+    "claim": "LiH 3.0 A: ADAPT(eps1) < 10 parameters",
+    "measured": "4",
+    "ok": true
+   },
+   {
+    "claim": "LiH 3.0 A: ADAPT(eps3) < 46 parameters (half of UCCSD's 92)",
+    "measured": "None (None: eps3 not reached in 60 operators)",
+    "ok": false
+   },
+   {
+    "claim": "H4 1.5 A: qubit-ADAPT converges with ~30 parameters (err < 1e-6, revised from 1e-8; tolerance +-6)",
+    "measured": "30",
+    "ok": true
+   },
+   {
+    "claim": "H4 1.5 A: random orderings of the qubit pool need 46-78 parameters",
+    "measured": "[47, 59, 60, 71, 88] (10^9 = not reached in 150)",
+    "ok": true
+   },
+   {
+    "claim": "H4 1.5 A: qubit pool needs more parameters than the fermionic pool",
+    "measured": "30 vs 19",
+    "ok": true
+   },
+   {
+    "claim": "H4 3.0 A STO-3G: chemical accuracy at 8 operators; pruning removes nothing",
+    "measured": "not testable: PennyLane's built-in RHF is not converged at 3.0 A (Brillouin check: max single-excitation gradient at HF 0.07 Ha; HF error 1.25 Ha); the builder now refuses such geometries (FINDINGS 9.4)",
+    "ok": false
+   },
+   {
+    "claim": "LiH 0.9 A: Geo-ADAPT reaches 1e-5 Ha with fewer operators than ADAPT-VQE (paper: up to 1.5x)",
+    "measured": "33 vs 27",
+    "ok": false
+   },
+   {
+    "claim": "LiH 1.2 A: Geo-ADAPT reaches 1e-5 Ha with fewer operators than ADAPT-VQE (paper: up to 1.5x)",
+    "measured": "30 vs 28",
+    "ok": false
+   },
+   {
+    "claim": "LiH 2.1 A: Geo-ADAPT reaches 1e-5 Ha with fewer operators than ADAPT-VQE (paper: up to 1.5x)",
+    "measured": "None vs 39",
+    "ok": false
+   }
+  ]
+ }
+}

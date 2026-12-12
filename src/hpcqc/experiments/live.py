@@ -7,6 +7,12 @@ the run. The events are the step records the logger writes into the run JSON, pl
     {"type": "step",  "t": ..., "rec": {step record, as in the run JSON}, "narration": [paragraphs]}
     {"type": "end",   "t": ..., "final": {...}, "stop_text": "...", "dla": [late-patched DLA record per step]}
     {"type": "error", "t": ..., "traceback": "..."}
+    {"type": "phase", "t": ..., "phase": "scoring candidates", "since": t0, "last": t_progress, "info": {...}}
+
+The start event also carries `view` (a picture of the problem, experiments/views.py) and every step event a `view`
+of the current state (marginals, most likely solutions). A heartbeat thread writes the current phase
+(core/progress.py) at most twice a second while it changes, and every 5 s while it does not, so a viewer can tell
+a slow phase (progress continues) from a stuck one (no progress) and from a dead process (no events).
 
 The run JSON stays the source of truth; this file only mirrors it as it grows (`output.events: false` turns it off).
 """
@@ -15,6 +21,7 @@ from __future__ import annotations
 
 import json
 import os
+import threading
 import time
 import traceback
 
@@ -29,8 +36,15 @@ class EventStream:
         self.run_id = run_id
         self.policy = policy
         self.prev = None
+        self.problem = None
+        self.view = None
+        self.memo = {}
+        self.lock = threading.Lock()
+        self.last_emit = 0.0
+        self._stop = threading.Event()
+        self._thread = None
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        self.f = open(path, "w")
+        self.f = open(path, "w", encoding="utf-8")
 
     def _emit(self, ev: dict):
         if self.f is None:
@@ -38,8 +52,34 @@ class EventStream:
         from hpcqc.experiments.logger import _clean
 
         ev = {"t": round(time.time(), 3), **ev}
-        self.f.write(json.dumps(_clean(ev)) + "\n")
-        self.f.flush()
+        line = json.dumps(_clean(ev)) + "\n"
+        with self.lock:
+            if self.f is None:
+                return
+            self.f.write(line)
+            self.f.flush()
+            self.last_emit = time.time()
+
+    def _beat(self):
+        from hpcqc.core import progress
+        from hpcqc.sim import device
+
+        seq = None
+        while not self._stop.wait(0.5):
+            snap = progress.snapshot()
+            if snap is not None and device.FALLBACKS:  # the GPU was not usable: say so in every phase event
+                snap["fallback"] = device.FALLBACKS[-1]
+            now = time.time()
+            if snap is not None and snap["seq"] != seq:
+                seq = snap.pop("seq")
+                self._emit({"type": "phase", **snap})
+            elif now - self.last_emit >= 5.0:
+                if snap is not None:
+                    snap.pop("seq", None)
+                ev = {"type": "phase", "beat": True, **(snap or {"phase": None})}
+                if device.FALLBACKS:
+                    ev["fallback"] = device.FALLBACKS[-1]
+                self._emit(ev)
 
     def start(self, header: dict, problem=None):
         intro = []
@@ -50,9 +90,27 @@ class EventStream:
                 intro = intro_parts(self.policy, problem)
             except Exception:  # noqa: BLE001 - narration never breaks a run
                 intro = []
-        self._emit({"type": "start", "run_id": self.run_id, "pid": os.getpid(), "header": header, "intro": intro})
+        view = None
+        if problem is not None:
+            from hpcqc.experiments.views import problem_view
 
-    def step(self, rec: dict):
+            self.problem = problem
+            view = self.view = problem_view(problem)
+        self._emit({"type": "start", "run_id": self.run_id, "pid": os.getpid(), "header": header, "intro": intro,
+                    "view": view})  # fmt: skip
+        from hpcqc.core import progress
+
+        progress.activate(True)
+        self._thread = threading.Thread(target=self._beat, name="hpcqc-live-beat", daemon=True)
+        self._thread.start()
+
+    def step(self, rec: dict, psi=None):
+        sview = None
+        if psi is not None and self.problem is not None and self.view is not None:
+            from hpcqc.experiments.views import state_view
+
+            self.memo["step"] = rec.get("step")
+            sview = state_view(self.problem, psi, self.view, self.memo)
         narration = []
         if self.policy is not None and self.prev is not None:
             try:
@@ -62,7 +120,7 @@ class EventStream:
             except Exception:  # noqa: BLE001
                 narration = []
         self.prev = rec
-        self._emit({"type": "step", "rec": rec, "narration": narration})
+        self._emit({"type": "step", "rec": rec, "narration": narration, "view": sview})
 
     def end(self, final: dict, steps: list):
         try:
@@ -79,9 +137,17 @@ class EventStream:
         self.close()
 
     def close(self):
-        if self.f is not None:
-            self.f.close()
-            self.f = None
+        self._stop.set()
+        if self._thread is not None and self._thread is not threading.current_thread():
+            self._thread.join(timeout=2)
+        self._thread = None
+        from hpcqc.core import progress
+
+        progress.activate(False)
+        with self.lock:
+            if self.f is not None:
+                self.f.close()
+                self.f = None
 
 
 def read_events(path: str, offset: int = 0) -> tuple[list[dict], int]:

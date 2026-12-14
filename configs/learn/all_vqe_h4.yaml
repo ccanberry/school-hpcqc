@@ -1,0 +1,35 @@
+# The VQE-type methods of the review on one molecule: H4 chain at 1.5 A (8 qubits, preset h4).
+# 17 run here from Hartree-Fock; FQA (the 18th) needs the driver ground state as start and runs from all25_fqa.yaml
+# (same H4 Hamiltonian). Controls: hardware-efficient ansatz and random selection.
+name: all_vqe_h4
+seeds_policy: learn
+problems:
+  - {preset: h4}
+methods:
+  - {name: adapt_vqe}
+  - {name: qubit_adapt}
+  - {name: ceo_adapt}
+  - {name: tetris_adapt}
+  - {name: geo_adapt}
+  - {name: vans}
+  - {name: pect}
+  - {name: pruned_adapt}
+  - {name: ha_adapt}
+  - {name: nova_adapt}
+  - {name: rl_qas}
+  - {name: crlqas}
+  - {name: tensorrl_qas}
+  - {name: gqe}
+  - {name: dqas}
+  - {name: evqe}
+  - {name: quantumnas}
+  - {name: hea_vqe}
+  - {name: random_adapt}
+optimizers:
+  - {name: bfgs}
+backend: {engine: numpy, device: auto}
+budget: {B: null}
+diagnostics:
+  dla: {enabled: false}
+  metric_rank: false
+output: {dir: "results/{name}"}

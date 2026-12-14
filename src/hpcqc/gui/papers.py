@@ -1,6 +1,6 @@
 """Find a method's paper: the local PDF in the Thesis folder's Papers/ (if present) and its arXiv id.
 
-Sources, read-only: <Thesis>/Papers/INDEX_OF_PAPERS.md (file -> arXiv id), <Thesis>/Papers/*.pdf, and the thesis
+Sources, read-only: <Thesis>/Papers/INDEX_OF_PAPERS.md (file -> arXiv id), <Thesis>/Papers/**/*.pdf, and the thesis
 bibliography <Thesis>/turkish/bibliography.bib (first author, year, title, eprint). A method's catalogue reference
 "Surname YYYY" is matched to the bibliography by first-author surname and year; then the PDF by arXiv id (index
 table or file name) or by "SurnameYYYY" in the file name. Nothing is downloaded.
@@ -56,11 +56,16 @@ def bibliography() -> list[dict]:
 
 @lru_cache(maxsize=1)
 def local_pdfs() -> dict:
-    """{arXiv id or file stem: file name} for the PDFs in Papers/."""
+    """{arXiv id or file stem: path relative to Papers/} for the PDFs in Papers/ and its topic subfolders."""
     out = {}
     if not os.path.isdir(PAPERS):
         return out
-    files = [f for f in os.listdir(PAPERS) if f.lower().endswith(".pdf")]
+    files = []  # Papers/<group>/R##_Name.pdf since 2026-12-13; folders starting with "_" (tools, screenshots) skipped
+    for d, sub, fs in os.walk(PAPERS):
+        sub[:] = sorted(s for s in sub if not s.startswith("_"))
+        rel = os.path.relpath(d, PAPERS)
+        pdfs = [f for f in sorted(fs) if f.lower().endswith(".pdf")]
+        files += [f if rel == "." else f"{rel}/{f}".replace(os.sep, "/") for f in pdfs]
     idx = os.path.join(PAPERS, "INDEX_OF_PAPERS.md")
     if os.path.exists(idx):
         for ln in open(idx, encoding="utf-8", errors="replace"):
@@ -69,10 +74,11 @@ def local_pdfs() -> dict:
             if f and a and f.group(1) in files:
                 out[a.group(1)] = f.group(1)
     for f in files:
-        a = re.match(r"([0-9]{4}\.[0-9]{4,5})", f)
+        name = os.path.basename(f)
+        a = re.match(r"([0-9]{4}\.[0-9]{4,5})", name)
         if a:
             out.setdefault(a.group(1), f)
-        out[os.path.splitext(f)[0]] = f
+        out[os.path.splitext(name)[0]] = f
     return out
 
 

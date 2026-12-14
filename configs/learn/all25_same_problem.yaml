@@ -1,0 +1,53 @@
+# All 25 reviewed methods on the same problems, with their published default settings.
+# No single problem fits all 25: four methods are chemistry-only (qubit_adapt, ceo_adapt, ha_adapt, fqa)
+# and two need the one-hot TSP (ahwo_qaoa, falqon_c). So there are two problems:
+#   tsp4xy  4-city TSP, one-hot with a feasible start: 21 of the 25 methods run here
+#   h4      H4 chain at 1.5 A: the 17 molecule-capable methods
+# fqa needs the driver start state (h4d) and runs from all25_fqa.yaml.
+# Incompatible method x problem pairs are skipped automatically (see --dry-run).
+name: all25_same_problem
+seeds_policy: learn
+problems:
+  - {preset: tsp4xy}
+  - {preset: h4}
+methods:
+  # Family 1
+  - {name: adapt_vqe}
+  - {name: qubit_adapt}
+  - {name: ceo_adapt}
+  - {name: tetris_adapt}
+  - {name: geo_adapt}
+  - {name: adapt_qaoa}
+  - {name: dynamic_adapt_qaoa}
+  - {name: ahwo_qaoa}
+  # Family 2
+  - {name: vans}
+  - {name: pect}
+  - {name: quantum_dropout}
+  - {name: pruned_adapt}
+  - {name: ha_adapt}
+  # Family 3
+  - {name: falqon}
+  # fqa: see all25_fqa.yaml (needs the h4d driver start)
+  - {name: falqon_c}
+  - {name: nova_adapt}
+  # Family 4 (official codes through adapters/)
+  - {name: rl_qas}
+  - {name: crlqas}
+  - {name: tensorrl_qas}
+  - {name: gqe}
+  - {name: conditional_gqe}
+  - {name: dqas}
+  - {name: evqe}
+  - {name: quantumnas}
+  # controls
+  - {name: qaoa_layerwise}
+  - {name: random_adapt}
+optimizers:
+  - {name: bfgs}
+backend: {engine: numpy, device: auto}
+budget: {B: null}
+diagnostics:
+  dla: {enabled: false}
+  metric_rank: false
+output: {dir: "results/{name}"}

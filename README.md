@@ -10,8 +10,7 @@ variants are in one catalogue. You can:
 
 An exact logger computes the dynamical Lie algebra (DLA) of the ansatz at every step.
 
-earlier seminar code is on the branch `seminar`; the commit this rewrite started from is tagged `v0-seminar`.
-earlier seminar version stays on `master` and under the tag `v0-seminar`.
+The earlier seminar code is on the branch `seminar`; the commit this rewrite started from is tagged `v0-seminar`.
 
 ## Install
 
@@ -74,6 +73,25 @@ hpcqc figures results/pools                 # 6. the standard metric dashboards;
 ```
 
 [docs/workflow.md](docs/workflow.md) walks through every step.
+
+## All reviewed methods on the same problem
+
+No single problem fits all 25 reviewed methods: chemistry-only pools, constraint methods and QAOA-type methods need
+different problems. The configs in `configs/learn/` group them so every method runs where it is defined:
+
+| config | problem | methods that run |
+|---|---|---|
+| `all_maxcut.yaml` | weighted 3-regular MaxCut, 6 qubits (`maxcut6`) | 19 of 25 |
+| `all_vqe_h4.yaml` + `all25_fqa.yaml` | H4 chain at 1.5 Å, 8 qubits (`h4`; FQA from its driver start, `h4d`) | all 18 VQE-type |
+| `all25_same_problem.yaml` | one-hot TSP, 4 cities, 9 qubits (`tsp4xy`) and H4 | 21 of 25 on the TSP |
+
+```bash
+hpcqc run configs/learn/all_maxcut.yaml --dry-run     # lists the runs and the skipped (method, problem) pairs
+hpcqc run configs/learn/all_maxcut.yaml --jobs 2
+hpcqc compare results/all_maxcut && hpcqc figures results/all_maxcut
+```
+
+Families 1–3 take seconds per run at this size; the Family 4 searches take minutes to about two hours each.
 
 ## Commands
 

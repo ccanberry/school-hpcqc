@@ -239,7 +239,7 @@ def cmd_run(a):
             a.config,
             a.shard,
             a.resume,
-            a.jobs,
+            a.jobs or (1 if a.v else None),  # -v prints the live trace, which needs one run at a time
             a.dry_run,
             a.v,
             max_time=a.max_time,
@@ -354,7 +354,8 @@ def build_parser():
     p.add_argument("--set", nargs="*", help="dotted overrides, e.g. budget.B=5000 trace.verbosity=2")
     p.add_argument("--shard", help="i/N: run every N-th run starting at i (split over machines)")
     p.add_argument("--resume", action="store_true", help="skip runs whose JSON exists")
-    p.add_argument("--jobs", type=int, default=1)
+    p.add_argument("--jobs", type=int, help="runs at a time (default 16, at most the cores; 1 with -v). GPU runs go "
+                   "one at a time unless backend.sequential is false")  # fmt: skip
     p.add_argument("--dry-run", action="store_true", help="list the runs with their time estimates")
     p.add_argument("--max-time", type=float, default=3600, help="skip runs estimated above this (s) unless --force")
     p.add_argument("--force", action="store_true")

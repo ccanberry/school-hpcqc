@@ -144,6 +144,28 @@ def resolve_spec(spec: dict) -> dict:
     return spec
 
 
+def problem_traits(spec: dict):
+    """What decides whether a method can run on `spec` (kind, tags), without building a large molecule.
+
+    Building H8 takes 14 s and H10 several GB (pools, exact reference energy), and a config check needs neither.
+    Small molecules and every other problem type build in well under a second and are built, so a bad geometry of a
+    small molecule (SCF guard) is still reported by the check; for large ones it is reported when the run starts."""
+    from types import SimpleNamespace
+
+    full = resolve_spec(spec)
+    if full["type"] != "molecule":
+        return make_problem(spec)
+    from hpcqc.problems.molecules import n_qubits
+
+    n, start = n_qubits(full.get("name", "H2")), full.get("start", "hf")
+    if n <= 10:
+        return make_problem(spec)
+    if start not in ("hf", "driver"):
+        raise ValueError(start)
+    tags = {"molecule", "qubit"} | ({"driver_start"} if start == "driver" else set())
+    return SimpleNamespace(kind="molecule", tags=tags, n=n, d=1 << n)
+
+
 def make_problem(spec: dict) -> Problem:
     """spec = {'type': 'maxcut', 'n': 6, 'seed': 9000, ...} or {'preset': 'maxcut6', ...overrides}."""
     spec = resolve_spec(spec)

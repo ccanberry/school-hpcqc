@@ -23,6 +23,7 @@ const S = {
 };
 const theme = () => document.documentElement.dataset.theme === "dark" ? "dark" : "light";
 const fmt = (v) => window.fmtNum(v);
+window.toast = toast;
 function toast(msg, bad) {
   const t = document.createElement("div"); t.className = "toast" + (bad ? " bad" : ""); t.textContent = msg;
   document.body.appendChild(t); setTimeout(() => t.remove(), bad ? 6000 : 2600);
@@ -89,6 +90,20 @@ const STEPS = ["method", "problem", "resources", "scope", "review"];
 const KIND_GROUPS = [
   ["", "all"], ["maxcut", "MaxCut"], ["tsp", "TSP"], ["chain", "rings & paths"], ["spin", "spin models"], ["molecule", "molecules"],
 ];
+/* what a method is made for (server: method_task) and the problem groups that go with it */
+const TASKS = {
+  vqe: { badge: "VQE", long: "VQE type (ground-state energy)", tip: "VQE type: finds the lowest energy of a molecule or a spin model", groups: ["spin", "molecule"] },
+  qaoa: { badge: "QAOA", long: "QAOA type (combinatorial)", tip: "QAOA type: combinatorial optimisation (MaxCut, TSP, rings and paths)", groups: ["maxcut", "tsp", "chain"] },
+  general: { badge: "VQE · QAOA", long: "general (both kinds of problem)", tip: "general: a thesis variant or a control, meant for both kinds of problem", groups: ["maxcut", "tsp", "chain", "spin", "molecule"] },
+};
+const taskOf = (m) => TASKS[(m && m.task) || "general"] || TASKS.general;
+const GROUP_DESC = {
+  maxcut: "split the nodes of a graph in two so that the cut edges weigh as much as possible · quality: ratio r",
+  tsp: "the shortest round trip through all cities · quality: ratio r and P(valid tour)",
+  chain: "MaxCut on a ring or a line: the optimum and the Lie algebra are known exactly",
+  spin: "the lowest energy of interacting spins (Hubbard: electrons on a lattice) · quality: |E − E₀|",
+  molecule: "the ground-state energy of a small molecule · quality: |E − E₀|, chemical accuracy 1.6 mHa",
+};
 const groupOfType = (t) => ({ maxcut: "maxcut", tsp: "tsp", ring: "chain", path: "chain", tfim: "spin", heisenberg: "spin", hubbard: "spin", molecule: "molecule" }[t] || t);
 const CHART_NEEDS = { dla: "c-dla", rank: "c-rank" };
 
@@ -109,13 +124,13 @@ async function initConfigure() {
   const saved = JSON.parse(localStorage.getItem("hpcqc-scope") || "null");
   S.scope = { charts: new Set(saved && saved.charts ? saved.charts : CHARTS.map((c) => c.id)), metric: (saved && saved.metric) || "auto" };
   // method step
+  $("#m-task").innerHTML = [["", "any problem"], ["vqe", "molecules & spins (VQE)"], ["qaoa", "MaxCut & TSP (QAOA)"]].map(([k, v]) => `<button data-t="${k}" class="${k === "" ? "on" : ""}">${v}</button>`).join("");
+  $$("#m-task button").forEach((c) => c.onclick = () => { S.mtask = c.dataset.t || null; $$("#m-task button").forEach((x) => x.classList.toggle("on", x === c)); renderMethodList(); });
   $("#m-fams").innerHTML = `<button data-f="" class="on">all</button>` + Object.entries(S.cat.families).map(([k, v]) => `<button data-f="${k}" title="${esc(v)}">${esc(v.split(/[(:]/)[0].trim())}</button>`).join("");
   $$("#m-fams button").forEach((c) => c.onclick = () => { S.fam = c.dataset.f || null; $$("#m-fams button").forEach((x) => x.classList.toggle("on", x === c)); renderMethodList(); });
   $("#m-search").oninput = renderMethodList;
   $("#m-variants").onchange = renderMethodList;
   // problem step
-  $("#p-kinds").innerHTML = KIND_GROUPS.map(([k, v]) => `<button data-k="${k}" class="${k === "" ? "on" : ""}">${v}</button>`).join("");
-  $$("#p-kinds button").forEach((b) => b.onclick = () => { S.w.pfilter = b.dataset.k; $$("#p-kinds button").forEach((x) => x.classList.toggle("on", x === b)); renderPresets(); });
   $("#p-search").oninput = renderPresets;
   $("#p-all").onchange = renderPresets;
   $("#p-type").innerHTML = `<option value="">problem type…</option>` + Object.keys(S.cat.problem_types).map((t) => `<option>${t}</option>`).join("");
@@ -126,11 +141,12 @@ async function initConfigure() {
   $("#c-opt").innerHTML = S.cat.optimizers.map((o) => `<option ${o === "bfgs" ? "selected" : ""}>${o}</option>`).join("");
   $("#c-opt-args").value = "gtol: 1e-5, maxiter: 500";
   $$("#c-device button").forEach((b) => b.onclick = () => { S.device = b.dataset.v; $$("#c-device button").forEach((x) => x.classList.toggle("on", x === b)); changed(); });
+  $("#c-seq").onchange = changed;
   $("#c-jobs").oninput = () => { S.jobsTouched = true; $("#c-jobs-v").textContent = $("#c-jobs").value; changed(); };
   // scope step
   renderChartPick(); applyScopeToLive(); S.live.metric = S.scope.metric;
   $$("#s-metric button").forEach((b) => { b.classList.toggle("on", b.dataset.v === S.scope.metric); b.onclick = () => { S.scope.metric = b.dataset.v; $$("#s-metric button").forEach((x) => x.classList.toggle("on", x === b)); saveScope(); changed(); }; });
-  $("#c-dla").addEventListener("change", () => { if (!$("#c-dla").checked) S.scope.charts.delete("dla"); renderChartPick(); saveScope(); });
+  $("#c-dla").addEventListener("change", () => { if ($("#c-dla").checked) S.scope.charts.add("dla"); else S.scope.charts.delete("dla"); renderChartPick(); saveScope(); });
   $("#c-rank").addEventListener("change", () => { if (!$("#c-rank").checked) S.scope.charts.delete("rank"); renderChartPick(); saveScope(); });
   // everything typed anywhere in the flow updates the summary and the YAML
   $$("#view-configure input, #view-configure select").forEach((e) => { if (!e.closest("#p-selected, #m-selected")) e.addEventListener("input", changed); });
@@ -194,6 +210,7 @@ function renderMethodList() {
   let html = "", lastFam = null, n = 0;
   for (const m of S.cat.methods) {
     if (S.fam && String(m.family) !== S.fam) continue;
+    if (S.mtask && m.task !== S.mtask && m.task !== "general" && !selected.has(m.name)) continue;
     if (m.variant && !variants && !q && !selected.has(m.name)) continue;  // a search finds variants too
     if (q && !(m.name + " " + m.doc + " " + m.reference).toLowerCase().includes(q)) continue;
     if (m.family !== lastFam) { html += `<div class="tile-sep">${esc(S.cat.families[m.family] || "")}</div>`; lastFam = m.family; }
@@ -201,7 +218,7 @@ function renderMethodList() {
     const fit = methodFits(m.name);
     html += `<button class="tile ${selected.has(m.name) ? "sel" : ""} ${fit.ok ? "" : "dim"}" data-m="${m.name}" title="${esc(fit.ok ? m.doc : fit.why)}">
       <span class="tt"><span class="nm">${esc(m.name)}</span>${m.variant ? `<span class="badge var">variant</span>` : ""}<span class="tick">✓</span></span>
-      <span class="ds">${esc(m.doc)}</span><span class="rf">${esc(m.reference)}</span></button>`;
+      <span class="ds">${esc(m.doc)}</span><span class="rf row"><span>${esc(m.reference)}</span><span class="spacer"></span><span class="badge t-${m.task}" title="${esc(taskOf(m).tip)}">${taskOf(m).badge}</span></span></button>`;
   }
   $("#m-list").innerHTML = html || `<div class="empty">no method matches</div>`;
   $$("#m-list .tile").forEach((e) => e.onclick = () => toggleMethod(e.dataset.m));
@@ -337,45 +354,113 @@ function problemCompat(p) {
   const m = S.compat[p.uid];
   return m ? { ok: Object.keys(m).filter((k) => m[k].ok), why: Object.fromEntries(Object.entries(m).map(([k, v]) => [k, v.why])) } : null;
 }
+const SUBSCRIPT = "₀₁₂₃₄₅₆₇₈₉";
+function presetTitle(p) {
+  const n = p.n || p.sites, drv = p.start === "driver" ? " · FQA start" : "";
+  if (p.type === "maxcut") return `MaxCut · ${n} nodes${p.weighted ? "" : ", unweighted"}`;
+  if (p.type === "tsp") return `TSP · ${p.cities} cities, ${{ feasible: "tours", onehot_penalty: "one-hot", onehot_ring_xy: "one-hot XY" }[p.encoding] || p.encoding}`;
+  if (p.type === "ring" || p.type === "path") return `${p.type === "ring" ? "Ring" : "Path"} · ${n} nodes${p.weighted ? ", weighted" : ""}`;
+  if (p.type === "tfim") return `Transverse-field Ising · ${n} spins`;
+  if (p.type === "heisenberg") return `Heisenberg XXZ · ${n} spins`;
+  if (p.type === "hubbard") return `Fermi–Hubbard ${p.nx}×${p.ny}${drv}`;
+  if (p.type === "molecule") {
+    const raw = String(p.name || p.preset), nm = raw.replace(/_(full|cas)$/, "").replace(/\d/g, (d) => SUBSCRIPT[d]);
+    const base = /^H[₄₆₈]$/.test(nm) ? `${nm} chain` : raw === "N2_cas" ? "N₂ triple bond" : raw === "H2O" ? "H₂O (water)" : nm;
+    return base + (/_full$/.test(p.preset) ? " · all orbitals" : "") + (/_stretched$/.test(p.preset) ? " · stretched" : "") + drv;
+  }
+  return p.preset;
+}
 function presetLine(p, info) {
   const bits = [];
-  if (info && info.n) bits.push(`${info.n} qubits`);
-  if (info && info.d) bits.push(`dim ${info.d}`);
-  if (p.type === "tsp") bits.push(`${p.cities} cities, ${p.encoding}`);
-  else if (p.type === "maxcut") bits.push(`${p.weighted ? "weighted" : "unweighted"} ${p.graph}`);
-  else if (p.type === "molecule") bits.push(`${p.name} at ${p.bond} Å${p.start ? ", driver start" : ""}`);
-  else if (p.type === "tfim") bits.push(`h = ${p.h}`);
-  else if (p.type === "heisenberg") bits.push(`Δ = ${p.delta}`);
+  if (p.type === "tsp" && p.encoding === "feasible") bits.push(info && info.d ? `${info.d} valid tours` : "valid tours only");
+  else if (info && info.n) bits.push(`${info.n} qubits`);
+  if (p.type === "tsp") bits.push({ feasible: "only valid tours simulated", onehot_penalty: "one-hot qubits + penalty", onehot_ring_xy: "one-hot qubits, XY mixer" }[p.encoding] || p.encoding);
+  else if (p.type === "maxcut") bits.push(`${p.weighted ? "weighted" : "unweighted"} ${p.graph === "3regular" ? "3-regular" : p.graph} graph`);
+  else if (p.type === "molecule") {
+    bits.push(`bond ${p.bond} Å${p.name === "N2_cas" ? ", 6 electrons in 6 orbitals" : ""}${p.start ? ", starts in the driver ground state (for FQA)" : ""}`);
+    if (info && info.HF_weight !== undefined && info.HF_weight !== null) bits.push(correlation(info.HF_weight));
+  }
+  else if (p.type === "hubbard") bits.push(p.start ? "starts in the driver ground state (for FQA)" : "half filling");
+  else if (p.type === "tfim") bits.push(`field h = ${p.h}`);
+  else if (p.type === "heisenberg") bits.push(`anisotropy Δ = ${p.delta}`);
   else if (p.weighted !== undefined) bits.push(p.weighted ? "weighted" : "unweighted");
   return bits.join(" · ");
+}
+/* how hard a molecule is for growth from Hartree-Fock: the weight of the HF determinant in the exact ground state */
+function correlation(w) {
+  return `${w >= 0.9 ? "weakly" : w >= 0.6 ? "moderately" : "strongly"} correlated (HF weight ${w.toFixed(2)})`;
+}
+/* the problem groups the selected methods are made for (null: no method yet = all) */
+function homeGroups() {
+  if (!S.methods.length) return null;
+  const g = new Set();
+  S.methods.forEach((m) => taskOf(m.meta).groups.forEach((x) => g.add(x)));
+  return g;
+}
+const groupLabel = (g) => (KIND_GROUPS.find((x) => x[0] === g) || [g, g])[1];
+function problemLead(shown, all, hidCant) {
+  if (!S.methods.length) return "Pick a method first: the problems are then filtered to what it is made for.";
+  const by = {};
+  S.methods.forEach((m) => (by[m.meta.task || "general"] = by[m.meta.task || "general"] || []).push(m.name));
+  const parts = Object.entries(by).map(([t, ns]) => `${ns.map((n) => `<b class="mono">${esc(n)}</b>`).join(", ")} ${ns.length > 1 ? "are" : "is"} ${TASKS[t].long}`);
+  if (all) return parts.join("; ") + ". Showing every problem: dimmed ones are of the other type or cannot run.";
+  const g = shown.length ? `, so these problems are shown: ${shown.map(groupLabel).join(", ")}.` : ": no problem fits all of them.";
+  return parts.join("; ") + g + (S.methods.length > 1 && hidCant ? " Every selected method must run on a problem, so problems one of them cannot run on are left out." : "");
 }
 function renderPresets() {
   if (!S.cat) return;
   const q = ($("#p-search").value || "").toLowerCase(), all = $("#p-all").checked;
   const sel = new Set(S.problems.filter((p) => p.spec.preset).map((p) => p.spec.preset));
-  const n = S.methods.length;
-  $("#p-lead").textContent = n ? `Only problems ${n > 1 ? "all " + n + " selected methods" : S.methods[0].name} can run on are shown.` : "Pick a method first; problems are filtered by what it can run on.";
-  let html = "", shown = 0, hidden = 0, last = null;
+  const home = homeGroups();
+  const demos = new Map();  // preset -> the selected methods whose example problem it is
+  S.methods.forEach((m) => { const d = m.meta.demo_problem; if (d) demos.set(d, [...(demos.get(d) || []), m.name]); });
+  // 1. what passes the method filter (type + can run); the group chips count these
   const order = S.cat.presets.slice().sort((a, b) => KIND_GROUPS.findIndex((g) => g[0] === groupOfType(a.type)) - KIND_GROUPS.findIndex((g) => g[0] === groupOfType(b.type)));
+  const vis = [], counts = {};
+  let hidType = 0, hidCant = 0;
   for (const p of order) {
-    const g = groupOfType(p.type);
-    if (S.w.pfilter && g !== S.w.pfilter) continue;
-    if (q && !(p.preset + " " + p.type + " " + (p.name || "")).toLowerCase().includes(q)) continue;
-    const fit = presetFit(p.preset);
-    if (!fit.ok && !all && !sel.has(p.preset)) { hidden++; continue; }
-    if (g !== last) { html += `<div class="tile-sep">${esc((KIND_GROUPS.find((x) => x[0] === g) || [g, g])[1])}</div>`; last = g; }
-    const info = S.presetCompat && S.presetCompat[p.preset] ? S.presetCompat[p.preset].info : null;
-    shown++;
-    html += `<button class="tile sm ${sel.has(p.preset) ? "sel" : ""} ${fit.ok ? "" : "dim"}" data-p="${esc(p.preset)}" title="${esc(fit.ok ? presetDesc(p) : fit.why)}">
-      <span class="tt"><span class="nm">${esc(p.preset)}</span><span class="tick">✓</span></span>
-      <span class="ds">${esc(presetLine(p, info))}</span>${info && info.E0 !== undefined && info.E0 !== null ? `<span class="rf">E₀ = ${fmt(info.E0)}</span>` : ""}</button>`;
+    const g = groupOfType(p.type), fit = presetFit(p.preset), isHome = !home || home.has(g);
+    if (!all && !sel.has(p.preset)) {
+      if (!fit.ok) { hidCant++; continue; }
+      if (!isHome) { hidType++; continue; }
+    }
+    vis.push({ p, g, fit, isHome });
+    counts[g] = (counts[g] || 0) + 1;
   }
-  if (hidden) html += `<div class="hint" style="grid-column:1/-1">${hidden} problem${hidden > 1 ? "s" : ""} hidden: a selected method cannot run on ${hidden > 1 ? "them" : "it"} (tick “show all” to see why).</div>`;
+  if (S.w.pfilter && !counts[S.w.pfilter]) S.w.pfilter = "";
+  $("#p-lead").innerHTML = problemLead(KIND_GROUPS.map((x) => x[0]).filter((k) => counts[k]), all, hidCant);
+  $("#p-kinds").innerHTML = KIND_GROUPS.filter(([k]) => !k || counts[k]).map(([k, v]) => `<button data-k="${k}" class="${k === S.w.pfilter ? "on" : ""}">${v} <span class="cnt">${k ? counts[k] : vis.length}</span></button>`).join("");
+  $$("#p-kinds button").forEach((b) => b.onclick = () => { S.w.pfilter = b.dataset.k; renderPresets(); });
+  // 2. the tiles: group chip + search
+  let html = "", last = null;
+  for (const { p, g, fit, isHome } of vis) {
+    if (S.w.pfilter && g !== S.w.pfilter) continue;
+    if (q && !(p.preset + " " + p.type + " " + (p.name || "") + " " + presetTitle(p) + " " + (p.encoding || "")).toLowerCase().includes(q)) continue;
+    if (g !== last) { html += `<div class="tile-sep">${esc(groupLabel(g))}<span class="sep-d">${esc(GROUP_DESC[g] || "")}</span></div>`; last = g; }
+    const info = S.presetCompat && S.presetCompat[p.preset] ? S.presetCompat[p.preset].info : null;
+    const star = demos.get(p.preset);
+    const why = !fit.ok ? fit.why : !isHome ? "another type of problem than the selected method(s) are made for: it runs, but was not what the method was designed for" : presetDesc(p);
+    const e0 = info && info.E0 !== undefined && info.E0 !== null ? ` · E₀ = ${fmt(info.E0)}` : "";
+    html += `<button class="tile sm ${sel.has(p.preset) ? "sel" : ""} ${!fit.ok ? "dim" : !isHome ? "off" : ""}" data-p="${esc(p.preset)}" title="${esc(why)}">
+      <span class="tt"><span class="nm sans">${esc(presetTitle(p))}</span>${info && info.HF_weight != null && info.HF_weight < 0.6 ? `<span class="badge warn" title="strongly correlated: the Hartree-Fock determinant is less than 60 % of the exact ground state, so growth from HF needs many steps">hard</span>` : ""}${star ? `<span class="badge acc" title="${esc("the example problem of " + star.join(", "))}">★ example</span>` : ""}<span class="tick">✓</span></span>
+      <span class="ds">${esc(presetLine(p, info))}</span>
+      <span class="rf"><span class="mono">${esc(p.preset)}</span>${e0}${!fit.ok ? ` · <b class="bad-t">cannot run</b>` : !isHome ? ` · <b class="warn-t">other type</b>` : ""}</span></button>`;
+  }
+  if (!all && (hidType || hidCant)) {
+    const bits = [hidType ? `${hidType} of another type` : "", hidCant ? `${hidCant} that a selected method cannot run on` : ""].filter(Boolean).join(" and ");
+    html += `<div class="hint" style="grid-column:1/-1">${bits} hidden. <a href="#" id="p-showall">Show all problems</a></div>`;
+  }
   $("#p-presets").innerHTML = html || `<div class="empty">no problem matches${S.presetCompat ? "" : " (still checking which problems fit…)"}</div>`;
+  const sa = $("#p-showall"); if (sa) sa.onclick = (e) => { e.preventDefault(); $("#p-all").checked = true; renderPresets(); };
   $$("#p-presets .tile").forEach((c) => c.onclick = () => {
     const i = S.problems.findIndex((p) => p.spec.preset === c.dataset.p);
     if (i >= 0) { S.problems.splice(i, 1); renderProblems(); renderPresets(); renderMethodList(); changed(); } else addProblem({ preset: c.dataset.p });
   });
+  // the builder offers the matching kind (VQE / QAOA) unless "show all"
+  if (window.builderTasks) {
+    const fams = all || !home ? null : [...new Set([...home].map((g) => (g === "spin" || g === "molecule" ? "vqe" : "qaoa")))];
+    window.builderTasks(fams);
+  }
 }
 function presetDesc(p) { return Object.entries(p).filter(([k]) => k !== "preset").map(([k, v]) => `${k}: ${showVal(v)}`).join(", "); }
 function addProblem(spec) {
@@ -441,9 +526,31 @@ function renderMachineHint() {
   if (!r) { setTimeout(renderMachineHint, 800); return; }
   const cores = r.cpu_per_core.length, g = (r.gpus || [])[0];
   $("#c-jobs").max = cores;
+  if (!S.jobsTouched) { $("#c-jobs").value = Math.min(16, cores); $("#c-jobs-v").textContent = $("#c-jobs").value; }
   $("#r-machine").textContent = `${cores} cores · ${r.mem_total_gb.toFixed(0)} GB RAM${g ? " · " + g.name.replace("NVIDIA GeForce ", "") : " · no GPU"}`;
-  $("#c-jobs-hint").textContent = `One run uses one core. Up to ${Math.max(1, cores - 2)} leaves the machine usable; with the GPU, 1–2 runs at a time are best.`;
+  $("#c-jobs-hint").textContent = `One run uses one core; default ${Math.min(16, cores)} of ${cores}. Runs on the GPU follow the switch below.`;
   if (!g) { const b = $$("#c-device button").find((x) => x.dataset.v === "gpu"); if (b) { b.disabled = true; b.title = "no NVIDIA GPU visible"; } }
+}
+/* dim(DLA) logging on / off (the checkbox in Plots & scope › Advanced; the estimate card sets the same box) */
+function setDla(on) {
+  const c = $("#c-dla");
+  if (c.checked === on) return;
+  c.checked = on;
+  c.dispatchEvent(new Event("change")); c.dispatchEvent(new Event("input"));
+  toast(on ? "dim(DLA) is logged at every step (exact closure, capped per step)" : "dim(DLA) logging is off: the runs are faster, the dim g chart stays empty");
+}
+/* Wall time of the experiment: the CPU slots are shared by all runs, the GPU by the runs that use it, and no
+   experiment is shorter than its longest run. */
+function wallTime(v, jobs, key) {
+  const t = v.runs.map((r) => r[key] || 0), sum = (a) => a.reduce((x, y) => x + y, 0);
+  const gpu = sum(v.runs.map((r) => (r.uses_gpu ? r[key] || 0 : 0))) / (v.gpu_parallel || 1);
+  return Math.max(sum(t) / Math.max(1, Math.min(jobs, t.length)), jobs > 1 ? gpu : 0, t.reduce((a, b) => Math.max(a, b), 0));
+}
+function howParallel(v, jobs) {
+  const n = v.runs.length, g = v.runs.filter((r) => r.uses_gpu).length, par = Math.min(jobs, n), gp = Math.min(v.gpu_parallel || 1, g, par);
+  if (par <= 1) return n > 1 ? "one after another" : "for this run";
+  if (g === n) return gp > 1 ? `with ${gp} at a time on the GPU` : "one after another on the GPU";
+  return `with up to ${par} in parallel${g > 1 ? `, GPU runs ${gp > 1 ? gp + " at a time" : "one after another"}` : ""}`;
 }
 const estimate = debounce(async () => {
   if (S.w.step < 2 || !S.methods.length || !S.problems.length) return;
@@ -452,12 +559,7 @@ const estimate = debounce(async () => {
   S.w.est = v; renderSummary();
   if (!v.ok) { $("#r-est").innerHTML = `<div class="alert bad">${v.errors.map(esc).join("<br>")}</div>`; return; }
   const recs = v.runs.map((r) => r.device_rec).filter(Boolean), nGpu = recs.filter((x) => x === "gpu").length;
-  if (!S.jobsTouched) {  // recommended parallel runs: GPU runs share one card (2 at most); CPU runs one per core, 2 cores spare
-    const cores = (S.sys.latest && S.sys.latest.cpu_per_core.length) || 4;
-    const rj = Math.max(1, Math.min(v.runs.length || 1, nGpu ? 2 : Math.max(1, cores - 2)));
-    $("#c-jobs").value = rj; $("#c-jobs-v").textContent = rj;
-  }
-  const jobs = +$("#c-jobs").value || 1, par = Math.min(jobs, v.runs.length || 1);
+  const jobs = +$("#c-jobs").value || 1, how = howParallel(v, jobs);
   const dlaOn = $("#c-dla").checked;
   const recTxt = !recs.length ? "" : nGpu === recs.length ? "GPU" : nGpu === 0 ? "CPU" : `auto (${nGpu} of ${recs.length} runs on the GPU)`;
   const tip = "Worst case = every run goes to its step limit (p_max / layers) without the stop rule firing; a run that converges or reaches its target stops earlier. Laptop basis (measured wall study), treat as ±2x.";
@@ -467,16 +569,19 @@ const estimate = debounce(async () => {
       <td class="r" data-tip="worst case without logging dim(DLA): ${r.rounds ?? "?"} steps">${r.t_nodla ? (r.est_label || "≈") + " " + fmtT(r.t_nodla) : "?"}</td>
       <td class="r" data-tip="${esc(r.dla_note || "worst case with the exact Lie-algebra logging on")}">${r.t_dla ? (r.est_label || "≈") + " " + fmtT(r.t_dla) : "?"}</td></tr>`).join("");
   $("#r-est").innerHTML = `<div class="big-num">${v.runs.length}<span> run${v.runs.length === 1 ? "" : "s"}</span></div>
+    <div class="row" style="gap:10px;margin-top:6px"><label class="switch" data-tip="Log the exact dimension of the Lie algebra (dim g) after every step. It costs classical time only (no measurements), capped per step; off = faster runs and an empty dim g chart."><input type="checkbox" id="r-dla" ${dlaOn ? "checked" : ""}><i></i>log dim(DLA) at every step</label><span class="hint">or click one of the two estimates</span></div>
     <div class="est-pair">
-      <div data-tip="${esc(tip)}"><div class="lbl-sm">worst case, dim(DLA) off</div><b>${fmtT(v.est_total_nodla_s / par)}</b><span class="faint"> with ${par} in parallel</span></div>
-      <div data-tip="${esc(tip + ($("#c-dla-gpu").checked ? " The exact Lie-algebra closure runs on the GPU (R8) and is capped per step by the time cap." : " The exact Lie-algebra closure runs on the CPU and is capped per step by the time cap."))}" class="${dlaOn ? "on" : ""}"><div class="lbl-sm">worst case, dim(DLA) on</div><b>${fmtT(v.est_total_dla_s / par)}</b><span class="faint"> with ${par} in parallel</span></div>
+      <button class="est-opt ${dlaOn ? "" : "on"}" data-dla="0" data-tip="${esc(tip)}"><div class="lbl-sm"><span class="radio"></span>dim(DLA) off · worst case</div><b>${fmtT(wallTime(v, jobs, "t_nodla"))}</b><span class="faint"> ${how}</span></button>
+      <button class="est-opt ${dlaOn ? "on" : ""}" data-dla="1" data-tip="${esc(tip + ($("#c-dla-gpu").checked ? " The exact Lie-algebra closure runs on the GPU (R8) and is capped per step by the time cap." : " The exact Lie-algebra closure runs on the CPU and is capped per step by the time cap."))}"><div class="lbl-sm"><span class="radio"></span>dim(DLA) on · worst case</div><b>${fmtT(wallTime(v, jobs, "t_dla"))}</b><span class="faint"> ${how}</span></button>
     </div>
-    <div class="est-rec" data-tip="${S.jobsTouched ? "you set this in Advanced settings" : "recommended: GPU runs share one card (at most 2 at once); CPU runs one per core with 2 cores left free"}">Runs in parallel: <b>${jobs}</b>${S.jobsTouched ? ` <span class="badge warn">set by you</span>` : " (recommended)"} · optimizer <b>${esc($("#c-opt").value || "bfgs")}</b> · ${$("#c-budget").value || $("#c-wall").value ? `limits: ${esc([$("#c-budget").value && "B " + $("#c-budget").value, $("#c-wall").value && "≤ " + $("#c-wall").value + " s"].filter(Boolean).join(", "))}` : "no limits"} · dim g ${dlaOn ? "on" : "off"}</div>
+    <div class="est-rec" data-tip="${S.jobsTouched ? "you set this in Advanced settings" : "default: 16 runs at a time, one core each"}">Runs in parallel: <b>${jobs}</b>${S.jobsTouched ? ` <span class="badge warn">set by you</span>` : " (default)"}${v.runs.some((r) => r.uses_gpu) ? ` · GPU runs <b>${v.gpu_parallel > 1 ? `${v.gpu_parallel} at a time` : "one after another"}</b>` : ""} · optimizer <b>${esc($("#c-opt").value || "bfgs")}</b> · ${$("#c-budget").value || $("#c-wall").value ? `limits: ${esc([$("#c-budget").value && "B " + $("#c-budget").value, $("#c-wall").value && "≤ " + $("#c-wall").value + " s"].filter(Boolean).join(", "))}` : "no limits"} · dim g ${dlaOn ? "on" : "off"}</div>
     ${recTxt ? `<div class="est-rec" data-tip="Device auto already follows this: GPU from 15 qubits (2^15 amplitudes) up, CPU below, where GPU kernel-launch overhead makes it slower. The Lie-algebra logging always runs on the CPU.">Recommended device: <b>${recTxt}</b>${S.device !== "auto" && recs.length && ((S.device === "gpu") !== (nGpu === recs.length)) ? ` <span class="badge warn">you chose ${S.device.toUpperCase()}</span>` : ""}</div>` : ""}
     <table class="tbl est-tbl"><tr><th>method</th><th>problem</th><th class="r">qubits</th><th>device</th><th class="r">no DLA</th><th class="r">with DLA</th></tr>${rows}</table>
     ${v.runs.length > 40 ? `<div class="hint">first 40 of ${v.runs.length} runs shown</div>` : ""}
     <div class="hint">Worst case: every run goes to its step limit; hitting the stop rule or the target ends it earlier.</div>
     ${v.skipped.length ? `<div class="hint" style="margin-top:6px">${v.skipped.length} method × problem pair(s) skipped: the method cannot run on that problem.</div>` : ""}`;
+  $("#r-dla").onchange = (e) => setDla(e.target.checked);
+  $$("#r-est .est-opt").forEach((b) => b.onclick = () => setDla(b.dataset.dla === "1"));
 }, 300);
 
 /* ---------------------------------------------------------------- step 4: plots and scope */
@@ -494,15 +599,16 @@ function saveScope() { localStorage.setItem("hpcqc-scope", JSON.stringify({ char
 function renderSummary() {
   if (!S.cat || !S.w) return;
   const chip = (t, cls = "") => `<span class="chip static ${cls}">${esc(t)}</span>`;
+  const chips = (names) => names.slice(0, 3).map((t) => chip(t)).join("") + (names.length > 3 ? `<span class="faint" title="${esc(names.join(", "))}">+${names.length - 3} more</span>` : "");
   const est = S.w.est, jobs = +$("#c-jobs").value || 1;
   const rows = [
-    ["Method", S.methods.length ? S.methods.map((m) => chip(m.name + (Object.keys(m.edits).length ? " *" : ""))).join("") : `<span class="faint">not chosen</span>`, 0],
-    ["Problem", S.problems.length ? S.problems.map((p) => chip((p.spec.preset || p.spec.type) + (Object.keys(p.edits).length ? " *" : ""))).join("") : `<span class="faint">not chosen</span>`, 1],
+    ["Method", S.methods.length ? chips(S.methods.map((m) => m.name + (Object.keys(m.edits).length ? " *" : ""))) : `<span class="faint">not chosen</span>`, 0],
+    ["Problem", S.problems.length ? chips(S.problems.map((p) => (p.spec.preset || p.spec.type) + (Object.keys(p.edits).length ? " *" : ""))) : `<span class="faint">not chosen</span>`, 1],
     ["Resources", `${S.device === "auto" ? "auto device" : S.device.toUpperCase()} · ${jobs} parallel${$("#c-budget").value ? " · B " + esc($("#c-budget").value) : ""}${$("#c-wall").value ? " · ≤ " + esc($("#c-wall").value) + " s" : ""} · ${esc($("#c-opt").value)}`, 2],
     ["Scope", `${S.scope.charts.size} chart${S.scope.charts.size === 1 ? "" : "s"} · ${[$("#c-dla").checked ? "DLA" : null, $("#c-rank").checked ? "metric rank" : null].filter(Boolean).join(", ") || "no diagnostics"}`, 3],
   ];
   $("#w-sum").innerHTML = rows.map(([k, v, s]) => `<div class="sum-row" data-s="${s}"><div class="k">${k}</div><div class="v">${v}</div></div>`).join("") +
-    `<div class="sum-est">${est && est.ok ? `<div class="big-num">${est.runs.length}<span> run${est.runs.length === 1 ? "" : "s"}</span></div><div class="muted">≈ ${fmtT(est.est_total_s / Math.min(jobs, est.runs.length || 1))} wall time</div>` : est && !est.ok ? `<div class="alert bad">${esc(est.errors[0] || "")}</div>` : `<div class="hint">The run count and time estimate appear once a method and a problem are chosen.</div>`}</div>`;
+    `<div class="sum-est">${est && est.ok ? `<div class="big-num">${est.runs.length}<span> run${est.runs.length === 1 ? "" : "s"}</span></div><div class="muted">≈ ${fmtT(wallTime(est, jobs, "est_s"))} wall time</div>` : est && !est.ok ? `<div class="alert bad" title="${esc(est.errors[0] || "")}">${esc(est.errors[0] || "")}</div>` : `<div class="hint">run count and time appear once a method and a problem are chosen</div>`}</div>`;
   $$("#w-sum .sum-row").forEach((r) => r.onclick = () => goStep(+r.dataset.s));
   $("#ws-0").textContent = S.methods.map((m) => m.name).join(", ");
   $("#ws-1").textContent = S.problems.map((p) => p.spec.preset || p.spec.type).join(", ");
@@ -528,7 +634,7 @@ function buildCfg() {
     return e;
   });
   cfg.optimizers = [Object.assign({ name: $("#c-opt").value }, parseKV($("#c-opt-args").value))];
-  cfg.backend = { engine: "numpy", device: S.device };
+  cfg.backend = { engine: "numpy", device: S.device, sequential: $("#c-seq").checked };
   cfg.budget = { B: num("#c-budget"), max_wall_s: num("#c-wall") };
   cfg.diagnostics = {
     dla: { enabled: $("#c-dla").checked, worker: $("#c-dla-worker").checked, time_cap_s: num("#c-dla-cap") ?? 30, ...($("#c-dla-gpu").checked ? { backend: "gpu" } : {}) },
@@ -547,7 +653,8 @@ const changed = debounce(async () => {
   if (S.w && S.w.step >= 2) estimate();
   $("#c-out-hint").textContent = `results go to results/${$("#c-name").value.trim() || "lab"}/`;
   if (S.yamlMode) return;
-  try { const r = await api.post("/api/yaml", { cfg: buildCfg() }); $("#y-preview").textContent = r.yaml; } catch (e) { /* preview only */ }
+  try { const r = await api.post("/api/yaml", { cfg: buildCfg() }); $("#y-preview").textContent = r.yaml; }
+  catch (e) { $("#y-preview").textContent = `# not up to date: the GUI server did not answer (${e.message}). Is it still running?`; }
   if (S.w && S.w.step === 4) validate();
 }, 250);
 function toggleYaml() {
@@ -578,7 +685,7 @@ async function validate() {
 function renderValidation(v) {
   if (!v.ok) { $("#v-out").innerHTML = `<div class="alert bad"><b>${v.errors.length} problem${v.errors.length > 1 ? "s" : ""}</b><ul>${v.errors.map((e) => `<li>${esc(e)}</li>`).join("")}</ul></div>`; return; }
   const jobs = +$("#c-jobs").value || 1;
-  $("#v-out").innerHTML = `<div class="alert good"><b>${v.runs.length} run${v.runs.length === 1 ? "" : "s"}</b> · ≈ ${fmtT(v.est_total_s)} of compute, ≈ ${fmtT(v.est_total_s / Math.min(jobs, v.runs.length || 1))} with ${jobs} in parallel · results in <code>${esc(v.out_dir)}</code>${v.skipped.length ? ` · ${v.skipped.length} pair(s) skipped` : ""}</div>
+  $("#v-out").innerHTML = `<div class="alert good"><b>${v.runs.length} run${v.runs.length === 1 ? "" : "s"}</b> · ≈ ${fmtT(v.est_total_s)} of compute, ≈ ${fmtT(wallTime(v, jobs, "est_s"))} ${howParallel(v, jobs)} · results in <code>${esc(v.out_dir)}</code>${v.skipped.length ? ` · ${v.skipped.length} pair(s) skipped` : ""}</div>
     <div class="tbl-wrap" style="max-height:360px;margin-top:10px"><table class="tbl"><tr><th>method</th><th>problem</th><th>settings</th><th class="r">estimate</th></tr>
     ${v.runs.map((r) => `<tr><td class="mono">${esc(r.method)}</td><td>${esc(r.problem)}</td><td class="mono faint">${esc(Object.entries(r.params).map(([k, x]) => `${k}=${showVal(x)}`).join(" "))}</td><td class="r">${fmtT(r.est_s)}</td></tr>`).join("")}</table></div>
     ${v.skipped.length ? `<details style="margin-top:6px"><summary class="hint">skipped pairs</summary><pre class="code">${esc(v.skipped.join("\n"))}</pre></details>` : ""}`;
@@ -599,8 +706,8 @@ async function run() {
 
 /* ================================================================== LIVE */
 const CHARTS = [
-  { id: "q_step", title: "Quality per step", sub: "the chosen quality metric", x: "step" },
-  { id: "q_budget", title: "Quality against measurement cost", sub: "budget units (spec 5.3), log axis", x: "budget", logX: true },
+  { id: "q_step", title: "Quality per step", sub: "click a line to select its run", x: "step" },
+  { id: "q_budget", title: "Quality against measurement cost", sub: "cost in budget units (an energy estimate = 1, a gradient component = 2), log axis", x: "budget", logX: true },
   { id: "E", title: "Energy ⟨H⟩", sub: "dashed: exact ground energy E₀", x: "step" },
   { id: "dla", title: "dim of the Lie algebra", sub: "▲ = lower bound (closure capped / timed out)", x: "step" },
   { id: "rank", title: "Metric rank vs parameters", sub: "solid: rank · dashed: parameters", x: "step" },
@@ -639,62 +746,82 @@ function initLive() {
   $$("#l-colorby button").forEach((b) => b.onclick = () => { S.live.colorBy = b.dataset.v; $$("#l-colorby button").forEach((x) => x.classList.toggle("on", x === b)); S.live.dirty = true; renderLive(); });
   $("#i-follow").onchange = () => { if ($("#i-follow").checked) S.live.step = null; renderLive(); };
 }
-async function refreshDirs() {
-  try { S.results.dirs = await api.get("/api/experiments"); } catch (e) { return; }  // server away: keep the list
+/* fresh: wait for a new scan of results/; otherwise the server answers at once from its last scan */
+async function refreshDirs(fresh) {
+  let dirs;
+  try { dirs = await api.get("/api/experiments" + (fresh === true ? "" : "?cached=1")); } catch (e) { return; }  // server away: keep the list
   const cur = S.live.dir;
-  if (cur && !S.results.dirs.some((d) => d.dir === cur)) S.results.dirs.unshift({ dir: cur, runs: 0, live: 0, running: true });  // just started: no files yet
+  if (cur && !dirs.some((d) => d.dir === cur)) dirs.unshift({ dir: cur, runs: 0, live: 0, running: true });  // just started: no files yet
+  S.results.dirs = dirs;
+  const key = cur + JSON.stringify(dirs);
+  if (key === S.results.dirsKey) return;  // nothing new: leave the lists (scroll position, keyboard focus) alone
+  S.results.dirsKey = key;
   $("#l-dir").innerHTML = `<option value="">choose a result folder…</option>` + S.results.dirs.map((d) => `<option value="${esc(d.dir)}" ${d.dir === cur ? "selected" : ""}>${d.running ? "● " : ""}${esc(d.dir)}  (${Math.max(d.runs, d.live)} run${Math.max(d.runs, d.live) === 1 ? "" : "s"})</option>`).join("");
   renderDirList();
 }
 function openLive(dir, force) {
-  if (dir !== S.live.dir || force) Object.assign(S.live, { dir, offsets: {}, sigs: {}, sigX: {}, focusPinned: false, runs: {}, order: [], focus: null, hidden: new Set(), step: null, prob: S.live.extra.length ? "__all" : "", dirty: true, extra: S.live.extra.filter((d) => d !== dir), offX: {}, jobsX: {} });
+  if (dir !== S.live.dir || force) Object.assign(S.live, { gen: (S.live.gen || 0) + 1, more: 0, jobs: [], lastPoll: 0, dir, offsets: {}, sigs: {}, sigX: {}, focusPinned: false, runs: {}, order: [], focus: null, hidden: new Set(), step: null, prob: S.live.extra.length ? "__all" : "", dirty: true, extra: S.live.extra.filter((d) => d !== dir), offX: {}, jobsX: {} });
   renderExtra();
   $("#l-dir").value = dir || "";
   if (dir && $("#l-dir").value !== dir) { const o = document.createElement("option"); o.value = dir; o.textContent = `● ${dir}  (starting…)`; $("#l-dir").prepend(o); $("#l-dir").value = dir; }
   switchView("live");
   pollLive();
 }
+const newRun = (id, rid, dir, source) => ({ id, rid, dir, header: null, steps: [], narr: {}, views: {}, view0: null, phase: null, intro: [], final: null, error: null, source, tLast: 0 });
+/* Merge one /api/live reply into the runs. Runs of compared folders are keyed "<folder>::<run id>". */
+function mergeLive(r, dir, offsets, sigs, main) {
+  const L = S.live;
+  for (const [rid, upd] of Object.entries(r.runs)) {
+    offsets[rid] = upd.offset;
+    if (upd.sig !== undefined) sigs[rid] = upd.sig;
+    const key = main ? rid : dir + "::" + rid;
+    if (upd.reset) { delete L.runs[key]; L.dirty = true; }  // the run was started again
+    let run = L.runs[key];
+    if (!run) { run = L.runs[key] = newRun(key, rid, dir, upd.source); if (!L.order.includes(key)) L.order.push(key); }
+    if (upd.slim) run.slim = true;
+    for (const ev of upd.events) applyEvent(run, ev);
+    if (upd.events.length) L.dirty = true;
+  }
+}
+/* Finished runs arrive "slim": the chart numbers only (gui/overview.py). The selected run gets everything. */
+async function loadFull(run) {
+  if (!run || !run.slim || run.loading) return;
+  run.loading = true;
+  let r;
+  try { r = await api.post("/api/live_run", { dir: run.dir, run: run.rid }); }
+  catch (e) { run.slim = false; run.loading = false; toast("could not load the details of this run: " + e.message, true); return; }
+  if (S.live.runs[run.id] !== run) return;  // reset or closed meanwhile
+  const full = newRun(run.id, run.rid, run.dir, run.source);
+  for (const ev of r.events) applyEvent(full, ev);
+  Object.assign(run, full, { slim: false, loading: false, status: run.status, job: run.job });
+  S.live.dirty = true; renderLive();
+}
 async function pollLive() {
   const L = S.live;
   if (!L.dir) { renderLive(); renderNow(); return; }
   if (L.busy) return;
-  const dir = L.dir;
+  const dir = L.dir, gen = L.gen;
   let r;
   L.busy = true;
-  try { r = await api.post("/api/live", { dir, offsets: L.offsets, sigs: L.sigs }); } catch (e) { L.pollFail = (L.pollFail || 0) + 1; renderNow(); return; } finally { L.busy = false; }
+  try { r = await api.post("/api/live", { dir, offsets: L.offsets, sigs: L.sigs, slim: true }); } catch (e) { L.pollFail = (L.pollFail || 0) + 1; renderNow(); return; } finally { L.busy = false; }
+  if (L.dir !== dir || L.gen !== gen) { if (L.dir) setTimeout(pollLive, 0); return; }  // the folder changed while the request was out
   L.pollFail = 0; L.lastPoll = Date.now() / 1000; L.serverAtPoll = typeof r.now === "number" ? r.now : L.lastPoll;
-  if (L.dir !== dir) return;  // the folder changed while the request was out
   L.jobs = r.jobs || [];
   if (typeof r.now === "number") L.skew = r.now - Date.now() / 1000;  // server clock minus page clock
-  for (const [rid, upd] of Object.entries(r.runs)) {
-    L.offsets[rid] = upd.offset;
-    if (upd.sig !== undefined) L.sigs[rid] = upd.sig;
-    let run = L.runs[rid];
-    if (run && upd.reset) { delete L.runs[rid]; run = null; L.dirty = true; }  // the run was started again
-    if (!run && L.order.includes(rid)) { run = L.runs[rid] = { id: rid, header: null, steps: [], narr: {}, views: {}, view0: null, phase: null, intro: [], final: null, error: null, source: upd.source, tLast: 0 }; }
-    if (!run) { run = L.runs[rid] = { id: rid, header: null, steps: [], narr: {}, views: {}, view0: null, phase: null, intro: [], final: null, error: null, source: upd.source, tLast: 0 }; L.order.push(rid); }
-    for (const ev of upd.events) applyEvent(run, ev);
-    if (upd.events.length) L.dirty = true;
-  }
-  for (const r0 of Object.values(L.runs)) if (!r0.dir) r0.dir = dir;
+  mergeLive(r, dir, L.offsets, L.sigs, true);
+  let more = r.more || 0;
   const xbusy = L.busyX; L.busyX = true;  // one request per compared folder at a time (offsets advance on reply)
   for (const xd of xbusy ? [] : L.extra.slice()) {  // compared experiments: same events, run ids prefixed with their folder
     let rx;
-    try { rx = await api.post("/api/live", { dir: xd, offsets: L.offX[xd] || {}, sigs: L.sigX[xd] || {} }); } catch (e) { continue; }
-    if (!L.extra.includes(xd) || L.dir !== dir) continue;
-    L.offX[xd] = L.offX[xd] || {}; L.jobsX[xd] = rx.jobs || [];
-    for (const [rid, upd] of Object.entries(rx.runs)) {
-      L.offX[xd][rid] = upd.offset;
-      if (upd.sig !== undefined) (L.sigX[xd] = L.sigX[xd] || {})[rid] = upd.sig;
-      const key = xd + "::" + rid;
-      if (upd.reset) delete L.runs[key];
-      let run = L.runs[key];
-      if (!run) { run = L.runs[key] = { id: key, rid, dir: xd, header: null, steps: [], narr: {}, views: {}, view0: null, phase: null, intro: [], final: null, error: null, source: upd.source, tLast: 0 }; if (!L.order.includes(key)) L.order.push(key); }
-      for (const ev of upd.events) applyEvent(run, ev);
-      if (upd.events.length) L.dirty = true;
-    }
+    try { rx = await api.post("/api/live", { dir: xd, offsets: L.offX[xd] || {}, sigs: L.sigX[xd] || {}, slim: true }); } catch (e) { continue; }
+    if (!L.extra.includes(xd) || L.dir !== dir || L.gen !== gen) continue;
+    L.jobsX[xd] = rx.jobs || [];
+    mergeLive(rx, xd, L.offX[xd] = L.offX[xd] || {}, L.sigX[xd] = L.sigX[xd] || {}, false);
+    more += rx.more || 0;
   }
   if (!xbusy) L.busyX = false;
+  L.more = more;
+  if (more) setTimeout(() => pollLive().catch(() => {}), 0);  // a large folder comes in pieces: fetch the next one now
   for (const run of Object.values(L.runs)) {
     const jobs = run.dir && run.dir !== dir ? (L.jobsX[run.dir] || []) : L.jobs;
     run.job = jobOfRun(run, jobs);
@@ -708,10 +835,19 @@ async function pollLive() {
   const runningId = L.order.find((id) => L.runs[id].status === "running");
   // follow the running run unless the user picked one; never stay on a finished run of an earlier launch
   const opt = $("#l-dir").selectedOptions[0];  // the folder was listed as "(starting…)": refresh its label now
-  if (opt && /starting/.test(opt.textContent) && L.order.length && !L.dirsBusy) { L.dirsBusy = true; refreshDirs().finally(() => { L.dirsBusy = false; }); }
+  if (opt && /starting/.test(opt.textContent) && L.order.length && !L.dirsBusy) { L.dirsBusy = true; refreshDirs(true).finally(() => { L.dirsBusy = false; }); }
   if (!L.focus || !L.runs[L.focus] || (!L.focusPinned && runningId && L.runs[L.focus].status !== "running")) L.focus = runningId || L.order[0] || null;
   renderLive();
   renderNow();
+}
+/* Once a second while something is written in the watched folders, every 5 s otherwise (a run started from a terminal
+   still shows up by itself). */
+function liveTick() {
+  const L = S.live;
+  if (!$("#view-live").classList.contains("active") || document.hidden) return;
+  const busy = !L.dir || L.pollFail || L.order.some((id) => L.runs[id] && L.runs[id].status === "running")
+    || [L.jobs, ...Object.values(L.jobsX)].some((js) => (js || []).some((j) => j.state === "running"));
+  if (busy || Date.now() / 1000 - (L.lastPoll || 0) >= 5) return pollLive();
 }
 /* the job (launch) a run belongs to: the latest job of its folder that started before the run did. A run that
    started before the running job is a leftover of an earlier launch, not part of the running one. */
@@ -742,7 +878,10 @@ function runLabel(run) {
   return { m, p, pool, seed, group: rid.replace(/-s\d+$/, "").replace(/^[^-]+-/, ""), exp: expName(run.dir) };
 }
 const expName = (d) => String(d || "").replace(/^results\//, "");
-function colorKey(r, id) { return S.live.colorBy === "run" ? id : S.live.colorBy === "exp" ? (r && r.dir) || S.live.dir : runLabel(r).group; }
+/* the method part of a run id "<experiment>-<problem>-<method[settings]>-<optimizer>-s<seed>" (no problem, no seed) */
+function methodKey(r) { const g = runLabel(r).group, parts = g.split("-"); return parts.length >= 3 ? parts.slice(1).join("-") : g; }
+const methodText = (k) => k.replace(/-bfgs$/, "").replace(/[[\]]/g, " ").replace(/_/g, " ").replace(/\s+/g, " ").trim();
+function colorKey(r, id) { return S.live.colorBy === "run" ? id : S.live.colorBy === "exp" ? (r && r.dir) || S.live.dir : methodKey(r); }
 function renderExtra() {
   const L = S.live;
   $("#l-extra").innerHTML = L.extra.map((d) => `<span class="chip on" data-tip="compared experiment ${esc(d)}: click × to remove">${esc(expName(d))} <b class="x" data-x="${esc(d)}">×</b></span>`).join("");
@@ -758,18 +897,25 @@ function setExtra(dirs) {
   if (L.extra.length) { L.colorBy = "exp"; if (!L.prob) L.prob = "__all"; }
   else if (L.colorBy === "exp") L.colorBy = "group";
   $$("#l-colorby button").forEach((x) => x.classList.toggle("on", x.dataset.v === L.colorBy));
-  renderExtra(); L.dirty = true; pollLive();
+  renderExtra(); L.dirty = true; L.lastPoll = 0; pollLive();
 }
 async function comparePicker() {
   const L = S.live;
   if (!L.dir) { toast("open an experiment first, then compare it with others"); return; }
-  await refreshDirs();
-  const dirs = S.results.dirs.filter((d) => d.dir !== L.dir);
-  openDrawer("Compare with other experiments", `<p class="hint">The runs of the experiments you tick are drawn on the same charts as <b>${esc(expName(L.dir))}</b>, one colour per experiment. Different problems are shown together (“Problem: all problems”); pick one problem there to compare like with like. Use the Results tab for tables of medians.</p>
+  const draw = () => {
+    const ticked = new Set($$(".cmp-list input:checked").map((i) => i.value));
+    const dirs = S.results.dirs.filter((d) => d.dir !== L.dir);
+    openDrawer("Compare with other experiments", `<p class="hint">The runs of the experiments you tick are drawn on the same charts as <b>${esc(expName(L.dir))}</b>, one colour per experiment. Different problems are shown together (“Problem: all problems”); pick one problem there to compare like with like. Use the Results tab for tables of medians.</p>
     <div class="cmp-list">${dirs.map((d) => `<label class="cmp-row"><input type="checkbox" value="${esc(d.dir)}" ${L.extra.includes(d.dir) ? "checked" : ""}> <span class="mono">${esc(expName(d.dir))}</span> <span class="faint">${Math.max(d.runs, d.live)} run${Math.max(d.runs, d.live) === 1 ? "" : "s"}${d.running ? " · ● running" : ""}</span></label>`).join("") || `<div class="empty">no other result folders</div>`}</div>
-    <div class="row" style="margin-top:12px;gap:8px"><button class="btn primary" id="cmp-apply">Show on the charts</button><button class="btn ghost" id="cmp-clear">Clear comparison</button></div>`);
-  $("#cmp-apply").onclick = () => { setExtra($$(".cmp-list input:checked").map((i) => i.value)); closeDrawer(); };
-  $("#cmp-clear").onclick = () => { setExtra([]); closeDrawer(); };
+    <div class="row" style="margin-top:12px;gap:8px"><button class="btn primary" id="cmp-apply">Show on the charts</button><button class="btn ghost" id="cmp-clear">Clear comparison</button></div>`, "compare");
+    $$(".cmp-list input").forEach((i) => { if (ticked.has(i.value)) i.checked = true; });
+    $("#cmp-apply").onclick = () => { setExtra($$(".cmp-list input:checked").map((i) => i.value)); closeDrawer(); };
+    $("#cmp-clear").onclick = () => { setExtra([]); closeDrawer(); };
+  };
+  draw();  // at once, from the list the page has; again when a new scan finds folders made since (a run just started)
+  const before = JSON.stringify(S.results.dirs.map((d) => d.dir));
+  await refreshDirs(true);
+  if ($("#drawer").dataset.kind === "compare" && !$("#drawer").classList.contains("hidden") && JSON.stringify(S.results.dirs.map((d) => d.dir)) !== before) draw();
 }
 function colors() {
   const L = S.live, pal = PALETTE[theme()], keys = [], map = {};
@@ -781,6 +927,17 @@ function colors() {
   for (const id of L.order) out[id] = map[colorKey(L.runs[id], id)];
   return { out, map };
 }
+const QNAME = {
+  r: "approximation ratio r (1 = optimum)",
+  "|err|": "energy error |E − E₀|",
+  E: "energy ⟨H⟩",
+  p_opt: "P(optimal solution)",
+  feas: "P(feasible)",
+  leak: "leak out of the symmetry sector",
+  cut: "expected cut value",
+  p1: "P(tour within 1 % of optimum)",
+  E_abs: "absolute energy (with offset)",
+};
 function qualityOf(run, rec) {
   const m = rec.metrics || {}, M = S.live.metric;
   if (M === "auto") {
@@ -797,7 +954,7 @@ function renderLive() {
   $("#live-dot").classList.toggle("hidden", !(S.jobsAll || []).some((j) => j.state === "running"));
   renderJobPill();
   const runs = L.order.map((id) => L.runs[id]);
-  $("#l-runcount").textContent = runs.length ? `${runs.length} · ${runs.filter((r) => r.status === "running").length} running` : "";
+  $("#l-runcount").textContent = L.more ? `loading ${runs.length} of ${runs.length + L.more}…` : runs.length ? `${runs.length} · ${runs.filter((r) => r.status === "running").length} running` : "";
   if (!L.dir) { $("#l-runs").innerHTML = `<div class="empty">Choose a result folder above, or start a run from Configure.</div>`; }
   if (!L.dirty) return;
   L.dirty = false;
@@ -805,7 +962,7 @@ function renderLive() {
   const keys = new Set(["auto", "E", "err"]);
   runs.forEach((r) => { const s = r.steps[r.steps.length - 1]; if (s) Object.keys(s.metrics || {}).forEach((k) => keys.add(k)); });
   const cur = L.metric;
-  $("#l-metric").innerHTML = [...keys].map((k) => `<option value="${k}" ${k === cur ? "selected" : ""}>${k === "auto" ? "auto (r, else |error|)" : k === "err" ? "|error|" : k}</option>`).join("");
+  $("#l-metric").innerHTML = [...keys].map((k) => `<option value="${k}" ${k === cur ? "selected" : ""}>${k === "auto" ? "auto (r, else |error|)" : k === "err" ? QNAME["|err|"] : QNAME[k] || k}</option>`).join("");
   // problem filter: the charts share one axis, so they show one problem at a time unless "all problems" is chosen
   const probOf = (r) => (r.header && r.header.problem && r.header.problem.name) || "?";
   const probs = [...new Set(runs.map(probOf))];
@@ -836,7 +993,20 @@ function renderLive() {
   });
   // legend (colour key)
   const visKeys = new Set(runs.filter((r) => !prob || probOf(r) === prob).map((r) => colorKey(r, r.id)));
-  const legend = Object.entries(cmap).filter(([k]) => visKeys.has(k)).slice(0, 12).map(([k, c]) => `<span title="${esc(k)}"><i style="background:${c}"></i>${esc(L.colorBy === "exp" ? expName(k) : L.colorBy === "run" ? k.replace(/^.*::/, "").replace(/^[^-]+-/, "") : k)}</span>`).join("");
+  const rep = {};  // one run per colour: "method · pool"; the full settings only where two colours would read the same
+  runs.forEach((r) => { const k = colorKey(r, r.id); if (!(k in rep)) rep[k] = r; });
+  const short = (k) => { const lb = runLabel(rep[k]); return lb.m + (lb.pool ? " · " + lb.pool : ""); };
+  const same = {};  // short label -> the colour keys that share it
+  visKeys.forEach((k) => { (same[short(k)] = same[short(k)] || []).push(k); });
+  const toks = (k) => ((k.match(/\[([^\]]*)\]/) || [])[1] || "").split("_").filter(Boolean).concat(k.endsWith("-bfgs") ? [] : [k.split("-").pop()]);
+  const mlabel = (k) => {  // "qaoa_layerwise (seed1)": only the settings in which it differs from the others
+    const ks = same[short(k)];
+    if (ks.length < 2) return short(k);
+    const common = toks(ks[0]).filter((t) => ks.every((x) => toks(x).includes(t)));
+    const own = toks(k).filter((t) => !common.includes(t));
+    return own.length ? `${short(k)} (${own.join(" ")})` : methodText(k);
+  };
+  const legend = Object.entries(cmap).filter(([k]) => visKeys.has(k)).slice(0, 12).map(([k, c]) => `<span title="${esc(k)}"><i style="background:${c}"></i>${esc(L.colorBy === "exp" ? expName(k) : L.colorBy === "run" ? k.replace(/^.*::/, "").replace(/^[^-]+-/, "") : mlabel(k))}</span>`).join("");
   $("#l-legend").innerHTML = runs.length > 1 ? legend : "";
   // charts
   const vis = runs.filter((r) => !L.hidden.has(r.id) && (!prob || probOf(r) === prob));
@@ -850,6 +1020,11 @@ function renderLive() {
   const mol = vis.some((r) => r.header && r.header.problem && r.header.problem.kind === "molecule");
   const qrefs = logQ && mol ? [{ y: 1.6e-3, label: "chemical accuracy" }] : [];
   const ylab = [...qkeys].join(", ");
+  const qname = [...qkeys].map((k) => QNAME[k] || k).join(" · ") || "quality";
+  ["q_step", "q_budget", "q_cnots"].forEach((id) => {
+    const el = document.querySelector(`#l-charts .chart-card[data-c="${id}"] .hd h2`);
+    if (el) el.textContent = CHARTS.find((c) => c.id === id).title.replace("Quality", qname.charAt(0).toUpperCase() + qname.slice(1));
+  });
   S.charts.q_step.update(ser((s, r) => [s.step, qualityOf(r, s).v]), { logY: logQ, refs: qrefs, yLabel: ylab });
   S.charts.q_budget.update(ser((s, r) => [s.budget, qualityOf(r, s).v]), { logY: logQ, refs: qrefs });
   S.charts.q_cnots.update(ser((s, r) => [s.cnots ?? null, qualityOf(r, s).v]).map((x) => Object.assign(x, { pts: x.pts.filter((p) => p[0] !== null) })), { logY: logQ, refs: qrefs, empty: "no CNOT count logged" });
@@ -865,8 +1040,9 @@ function renderLive() {
     });
     return Object.assign({ id: r.id, run: r.id, name: name(r), color: col[r.id], pts, lower }, sty(r));
   });
-  const dmax = Math.max(1, ...dser.flatMap((s) => s.pts.map((p) => p[1] || 0)));
-  const dmin = Math.min(...dser.flatMap((s) => s.pts.map((p) => p[1]).filter((v) => v > 0)), dmax);
+  let dmax = 1, dmin = Infinity;
+  for (const s of dser) for (const p of s.pts) if (p[1] > 0) { if (p[1] > dmax) dmax = p[1]; if (p[1] < dmin) dmin = p[1]; }
+  dmin = Math.min(dmin, dmax);
   S.charts.dla.update(dser, { logY: dmax / Math.max(dmin, 1) > 200, empty: "no DLA logged (enable “exact DLA”)" });
   S.charts.rank.update([...ser((s) => [s.step, s.metric_rank]), ...ser((s) => [s.step, s.n_params], { dash: "5 4", width: 1.3, noHover: false })].map((s, i) => i >= vis.length ? Object.assign(s, { name: s.name + " (params)" }) : s), { empty: "no metric rank logged" });
   S.charts.cnots.update(ser((s) => [s.step, s.cnots]), { empty: "no CNOT count logged" });
@@ -895,6 +1071,7 @@ function renderJobPill() {
 }
 function renderFocus() {
   const L = S.live, r = L.runs[L.focus];
+  if (r && r.slim) loadFull(r);
   renderNow();
   if (!r) { $("#pv-body").innerHTML = `<div class="empty">Select a run.</div>`; $("#pv-sub").textContent = ""; }
   if (!r) { $("#l-kpis").innerHTML = ""; $("#i-body").innerHTML = `<div class="empty">Select a run.</div>`; $("#t-body").innerHTML = `<div class="empty">The method explains every step here.</div>`; $("#c-body").innerHTML = ""; return; }
@@ -1123,10 +1300,42 @@ function renderMachineDrawer() {
   c.update(machineSeries(), { refs: [{ y: 100 }, { y: 0 }] });
 }
 
+/* ---------------------------------------------------------------- collapsible cards (the Runs lists of Live and Results) */
+function initCollapsibles() {
+  const saved = JSON.parse(localStorage.getItem("hpcqc-collapsed") || "{}");
+  $$("[data-collapse]").forEach((b) => {
+    const card = document.getElementById(b.dataset.collapse), h = $(".hd h2", card);
+    const apply = (on) => {
+      card.classList.toggle("collapsed", on);
+      b.textContent = on ? "▸" : "▾"; b.title = on ? "show the runs" : "hide the runs";
+      if (card.id === "l-runs-card") card.closest(".live-grid").classList.toggle("runs-off", on);  // the charts take the room
+    };
+    const toggle = () => { const on = !card.classList.contains("collapsed"); saved[card.id] = on; localStorage.setItem("hpcqc-collapsed", JSON.stringify(saved)); apply(on); };
+    apply(!!saved[card.id]);
+    b.onclick = (e) => { e.stopPropagation(); toggle(); };
+    h.onclick = toggle; h.classList.add("clickable");
+  });
+}
+
 /* ================================================================== RESULTS */
+const TRASH = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 11v6M14 11v6"/></svg>';
+async function deleteExperiment(dir, n) {
+  if (!confirm(`Delete the experiment "${dir.replace(/^results\//, "")}" (${n} run${n === 1 ? "" : "s"})?\n\nThe folder is moved to results/_deleted/; you can restore it from there, or empty that folder to free the space.`)) return;
+  try { const r = await api.post("/api/delete_experiment", { dir }); toast(`moved to ${r.moved_to}`); }
+  catch (e) { toast("delete: " + e.message, true); return; }
+  S.results.sel.delete(dir);
+  S.results.dirs = S.results.dirs.filter((d) => d.dir !== dir);
+  $("#r-sel").textContent = S.results.sel.size ? `${S.results.sel.size} selected` : "";
+  if (S.live.dir === dir) Object.assign(S.live, { dir: "", runs: {}, order: [], focus: null, dirty: true });
+  S.live.extra = S.live.extra.filter((d) => d !== dir);
+  S.results.dirsKey = null;
+  renderDirList(); refreshDirs(true);
+  if (window.refreshExploreDirs) window.refreshExploreDirs(true);
+}
 function initResults() {
   $("#r-by").innerHTML = ["problem", "method", "pool", "seed", "optimizer"].map((b) => `<span class="chip ${S.results.by.includes(b) ? "on" : ""}" data-b="${b}">${b}</span>`).join("");
-  $$("#r-by .chip").forEach((c) => c.onclick = () => { const b = c.dataset.b, by = S.results.by; by.includes(b) ? by.splice(by.indexOf(b), 1) : by.push(b); c.classList.toggle("on"); });
+  $$("#r-by .chip").forEach((c) => c.onclick = () => { const b = c.dataset.b, by = S.results.by; by.includes(b) ? by.splice(by.indexOf(b), 1) : by.push(b); c.classList.toggle("on"); autoCompare(); });
+  $("#r-where").addEventListener("keydown", (e) => { if (e.key === "Enter") compareResults(); });
   $("#r-search").oninput = renderDirList;
   $("#r-go").onclick = compareResults;
   $("#r-figs").onclick = makeFigures;
@@ -1135,11 +1344,38 @@ function initResults() {
 function renderDirList() {
   const q = ($("#r-search").value || "").toLowerCase();
   const ds = S.results.dirs.filter((d) => !q || d.dir.toLowerCase().includes(q));
-  $("#r-dirs").innerHTML = ds.map((d) => `<label class="dir"><input type="checkbox" data-d="${esc(d.dir)}" ${S.results.sel.has(d.dir) ? "checked" : ""}><span class="p" title="${esc(d.dir)}">${d.running ? "● " : ""}${esc(d.dir.replace(/^results\//, ""))}</span><span class="faint">${Math.max(d.runs, d.live)}</span></label>`).join("") || `<div class="empty">no result folders</div>`;
-  $$("#r-dirs input").forEach((i) => i.onchange = () => { i.checked ? S.results.sel.add(i.dataset.d) : S.results.sel.delete(i.dataset.d); $("#r-sel").textContent = S.results.sel.size ? `${S.results.sel.size} selected` : ""; });
+  $("#r-dirs").innerHTML = ds.map((d) => `<label class="dir"><input type="checkbox" data-d="${esc(d.dir)}" ${S.results.sel.has(d.dir) ? "checked" : ""}><span class="p" title="${esc(d.dir)}">${d.running ? "● " : ""}${esc(d.dir.replace(/^results\//, ""))}</span><span class="faint">${Math.max(d.runs, d.live)}</span>${d.running ? `<span class="del off" title="running: stop it before deleting">${TRASH}</span>` : `<button class="del" data-del="${esc(d.dir)}" data-n="${Math.max(d.runs, d.live)}" title="delete: move to results/_deleted/">${TRASH}</button>`}</label>`).join("") || `<div class="empty">no result folders</div>`;
+  $$("#r-dirs .del[data-del]").forEach((b) => b.onclick = (e) => { e.preventDefault(); e.stopPropagation(); deleteExperiment(b.dataset.del, +b.dataset.n); });
+  $$("#r-dirs input").forEach((i) => i.onchange = () => { i.checked ? S.results.sel.add(i.dataset.d) : S.results.sel.delete(i.dataset.d); $("#r-sel").textContent = S.results.sel.size ? `${S.results.sel.size} selected` : ""; autoCompare(); });
 }
+/* the page's names for the columns of `hpcqc results` / `compare` (the CLI keeps the short ones), with explanations */
+const COLS = {
+  problem: ["problem", "The problem instance the runs solve."],
+  method: ["method", "The method (and its settings marked * when changed from the paper's)."],
+  pool: ["pool", "The operator pool an adaptive method chooses from."],
+  seed: ["seed", "Random seed of the run (start angles, random choices)."],
+  optimizer: ["optimizer", "The classical optimiser of the angles."],
+  runs: ["runs", "Number of runs in this row (seeds)."],
+  "err mHa": ["error (mHa)", "Final energy error to the exact ground energy in milli-Hartree (molecules). Chemical accuracy is 1.6 mHa. In Compare: median over seeds, [25 %, 75 %] quantiles in brackets."],
+  err: ["energy error", "Final |E − E₀| in the units of the problem's Hamiltonian. In Compare: median over seeds, [25 %, 75 %] quantiles in brackets."],
+  r: ["ratio r", "Final approximation ratio: the expected value of the solution divided by the optimum (1 = optimal). In Compare: median, [25 %, 75 %] in brackets."],
+  "P(opt)": ["P(optimal)", "Probability that a measurement at the end gives an optimal solution."],
+  "P(feas)": ["P(feasible)", "Probability that a measurement at the end gives a feasible solution (TSP: a valid tour)."],
+  "reached %": ["reached target", "Share of the runs that reached the target quality, in %."],
+  "hit@step": ["steps to target", "Step at which the run first reached the target (empty: never)."],
+  "hit@budget": ["cost to target", "Measurement cost spent until the target was first reached, in budget units (an energy estimate = 1, a gradient component = 2)."],
+  budget: ["total cost", "Measurement cost of the whole run, in budget units (an energy estimate = 1, a gradient component = 2)."],
+  steps: ["steps", "Steps (growth iterations or layers) the run made."],
+  params: ["parameters", "Number of circuit angles at the end."],
+  CNOTs: ["CNOTs", "CNOT gates of the final circuit on hardware (all-to-all connectivity, no routing)."],
+  "dim g": ["dim g", "Dimension of the Lie algebra of the final circuit's generators (exact)."],
+  rank: ["metric rank", "Rank of the circuit's metric (quantum Fisher information): how many independent directions the angles can move the state. Below the parameter count = redundant angles."],
+  "wall s": ["time (s)", "Wall-clock time of the run in seconds."],
+  stop: ["stopped because", "Why the run ended."],
+};
 function tableHTML(t, id) {
-  return `<table class="tbl" id="${id}"><tr>${t.headers.map((h, i) => `<th class="${t.aligns[i] === ">" ? "r" : ""}" data-i="${i}">${esc(h)}</th>`).join("")}</tr>${t.rows.map((r) => `<tr>${r.map((c, i) => `<td class="${t.aligns[i] === ">" ? "r" : ""}">${esc(c)}</td>`).join("")}</tr>`).join("")}</table>`;
+  const head = (h) => COLS[h] || [h, ""];
+  return `<table class="tbl" id="${id}"><tr>${t.headers.map((h, i) => `<th class="${t.aligns[i] === ">" ? "r" : ""}" data-i="${i}"${head(h)[1] ? ` data-tip="${esc(head(h)[1])}"` : ""}>${esc(head(h)[0])}</th>`).join("")}</tr>${t.rows.map((r) => `<tr>${r.map((c, i) => `<td class="${t.aligns[i] === ">" ? "r" : ""}">${esc(c)}</td>`).join("")}</tr>`).join("")}</table>`;
 }
 function sortable(id, t) {
   let dir = 1;
@@ -1150,18 +1386,29 @@ function sortable(id, t) {
     $(`#${id}`).outerHTML = tableHTML(t, id); sortable(id, t);
   });
 }
+/* the tables follow the ticked folders and the grouping by themselves (the Compare button reads them again) */
+const autoCompare = debounce(() => {
+  if (S.results.sel.size) compareResults();
+  else { $("#r-cmp").innerHTML = `<div class="empty">Tick result folders on the left: the table appears here.</div>`; $("#r-runs").innerHTML = ""; $("#r-n").textContent = ""; }
+}, 450);
+let cmpSeq = 0;
 async function compareResults() {
-  const dirs = [...S.results.sel];
+  const dirs = [...S.results.sel], seq = ++cmpSeq;
   if (!dirs.length) return toast("tick at least one result folder", true);
-  $("#r-cmp").innerHTML = `<div class="empty">reading runs…</div>`;
+  $("#r-cmp").innerHTML = `<div class="empty">reading ${dirs.length === 1 ? "the runs" : `the runs of ${dirs.length} folders`}… (a large folder the first time takes a few seconds)</div>`;
   try {
     const r = await api.post("/api/results", { dirs, by: S.results.by, where: $("#r-where").value.trim() || null });
+    if (seq !== cmpSeq) return;  // the choice changed while this was read
     if (!r.n) { $("#r-cmp").innerHTML = `<div class="empty">no runs found</div>`; $("#r-runs").innerHTML = ""; return; }
-    $("#r-cmp").innerHTML = tableHTML(r.compare, "t-cmp"); sortable("t-cmp", r.compare);
+    const pi = r.runs.headers.indexOf("problem"), probs = pi < 0 ? [] : [...new Set(r.runs.rows.map((x) => x[pi]))];
+    const note = probs.length < 2 ? "" : S.results.by.includes("problem")
+      ? `<div class="hint r-note">These runs solve <b>${probs.length} different problems</b>: compare rows of the same problem. Columns that do not apply to a problem stay empty (energy error in mHa for molecules, ratio r for graphs and tours).</div>`
+      : `<div class="alert warn r-note">These runs solve <b>${probs.length} different problems</b>, but “problem” is not in <i>group by</i>: each row mixes them, so its medians compare unlike things. Tick “problem”.</div>`;
+    $("#r-cmp").innerHTML = note + tableHTML(r.compare, "t-cmp"); sortable("t-cmp", r.compare);
     $("#r-runs").innerHTML = tableHTML(r.runs, "t-runs"); sortable("t-runs", r.runs);
     $("#r-n").textContent = `${r.n} runs`;
     showFigures(r.figures);
-  } catch (e) { $("#r-cmp").innerHTML = `<div class="alert bad">${esc(e.message)}</div>`; }
+  } catch (e) { if (seq === cmpSeq) $("#r-cmp").innerHTML = `<div class="alert bad">${esc(e.message)}</div>`; }
 }
 function showFigures(figs) {
   $("#r-figures").innerHTML = figs && figs.length ? figs.map((f) => `<a href="/files/${encodeURI(f)}" target="_blank" title="${esc(f)}"><img src="/files/${encodeURI(f)}?t=${Date.now()}" loading="lazy"></a>`).join("") : `<div class="empty">No figures yet: “Make figures” draws the standard dashboards.</div>`;
@@ -1184,7 +1431,8 @@ function switchView(v) {
   $$(".view").forEach((s) => s.classList.toggle("active", s.id === "view-" + v));
   if (location.hash.slice(1) !== v) history.replaceState(null, "", "#" + v);
   if (v === "live") { S.live.dirty = true; renderLive(); renderMachine(); }
-  if (v === "results") refreshDirs();
+  if (v === "results") refreshDirs().then(() => refreshDirs(true));  // instant from the server's last scan, then a new scan
+  if (v === "explore") { window.refreshExploreDirs?.().then(() => window.refreshExploreDirs(true)); window.renderExplore?.(); }
 }
 async function pollJobs() {
   try { S.jobsAll = await api.get("/api/jobs"); } catch (e) { return; }
@@ -1195,23 +1443,27 @@ async function main() {
   document.documentElement.dataset.theme = saved;
   $("#theme").onclick = () => { const t = theme() === "dark" ? "light" : "dark"; document.documentElement.dataset.theme = t; localStorage.setItem("hpcqc-theme", t); S.live.dirty = true; renderLive(); renderMachine(); };
   $$("nav.tabs button").forEach((b) => b.onclick = () => switchView(b.dataset.view));
-  window.addEventListener("hashchange", () => { const v = location.hash.slice(1); if (["configure", "live", "results"].includes(v)) switchView(v); });
+  window.addEventListener("hashchange", () => { const v = location.hash.slice(1); if (["configure", "live", "results", "explore"].includes(v)) switchView(v); });
   $("#drawer-close").onclick = closeDrawer; $("#drawer-bg").onclick = closeDrawer;
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeDrawer(); });
   $("#meters").onclick = () => { openDrawer("Machine", "", "machine"); renderMachineDrawer(); };
-  initLive(); initResults();
-  try { await initConfigure(); } catch (e) { toast("could not load the catalogue: " + e.message, true); }
-  await refreshDirs();
-  if (location.hash.slice(1) && ["configure", "live", "results"].includes(location.hash.slice(1))) switchView(location.hash.slice(1));
+  initLive(); initResults(); initCollapsibles();
+  const tab = location.hash.slice(1);
+  if (["live", "results", "explore"].includes(tab)) switchView(tab);  // show the tab of the address at once, fill it after
+  refreshDirs();
   const linked = new URLSearchParams(location.search).get("dir");  // deep link: ?dir=<result folder> opens it in Live
   if (linked) openLive(linked);
   const cmp = new URLSearchParams(location.search).get("cmp");  // ?dir=A&cmp=B,C overlays B and C on A
   if (linked && cmp) setExtra(cmp.split(",").filter(Boolean));
+  try { await initConfigure(); } catch (e) { toast("could not load the catalogue: " + e.message, true); }
   // background polling never throws into the page: a server that is away or restarting is shown in the banner
   const every = (ms, f) => setInterval(() => { Promise.resolve().then(f).catch(() => {}); }, ms);
-  pollSystem().catch(() => {}); every(1000, pollSystem);
-  every(1000, () => { if ($("#view-live").classList.contains("active")) return pollLive(); });
-  every(2000, pollJobs);
-  every(8000, () => { if (document.activeElement !== $("#l-dir")) return refreshDirs(); });
+  const tick = (ms, f) => every(ms, () => { if (!document.hidden) return f(); });  // a hidden tab asks for nothing
+  pollSystem().catch(() => {}); tick(1000, pollSystem);
+  tick(1000, liveTick);
+  tick(2000, pollJobs);
+  const listShown = () => $("#view-live").classList.contains("active") || $("#view-results").classList.contains("active");
+  tick(8000, () => { if (listShown() && document.activeElement !== $("#l-dir")) return refreshDirs(); });
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) { pollJobs(); if (listShown()) refreshDirs(); } });
 }
 main();

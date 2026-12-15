@@ -36,7 +36,8 @@ DEFAULT_CFG = {
     "problems": [],
     "methods": [],
     "optimizers": [{"name": "bfgs", "gtol": 1e-5, "maxiter": 500}],
-    "backend": {"engine": "numpy", "device": "auto"},
+    # sequential: runs that use the GPU go one at a time (one card); CPU runs still go in parallel (--jobs)
+    "backend": {"engine": "numpy", "device": "auto", "sequential": True},
     "budget": {"B": None},
     "diagnostics": {
         "dla": {
@@ -65,7 +66,7 @@ SCHEMA = {
     "methods": list,
     "blocks": list,
     "optimizers": list,
-    "backend": {"engine": str, "device": str, "interface": str, "gpu_min_dim": int},
+    "backend": {"engine": str, "device": str, "interface": str, "gpu_min_dim": int, "sequential": bool},
     "budget": {"B": (int, float, type(None)), "max_wall_s": (int, float, type(None))},
     "diagnostics": {
         "dla": {
@@ -331,7 +332,7 @@ def safe_id(s):
 def expand(cfg):
     """-> (runs, skipped). A run = {run_id, problem, method, optimizer}; skipped = (problem, method, reason)."""
     from hpcqc.methods.registry import compatible, load_methods, make_policy
-    from hpcqc.problems import make_problem
+    from hpcqc.problems.base import problem_traits
 
     reg = load_methods()
     runs, skipped, cache = [], [], {}
@@ -347,7 +348,7 @@ def expand(cfg):
             pid = problem_id(ps)
             key = json.dumps(ps, sort_keys=True)
             if key not in cache:
-                cache[key] = make_problem(ps)
+                cache[key] = problem_traits(ps)
             pr = cache[key]
             for m in meths:
                 spec = reg[m["name"]]

@@ -1,4 +1,4 @@
-"""Detached run wrapper for GUI jobs (used on Windows; Linux uses the equivalent `setsid --fork sh -c` line).
+"""Detached run wrapper for GUI jobs (used on Windows and macOS; Linux uses the equivalent `setsid --fork sh -c` line).
 
     python -m hpcqc.gui.jobwrap BASE CMD [ARGS...]
 

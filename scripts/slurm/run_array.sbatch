@@ -20,4 +20,4 @@ export HPCQC_CACHE=${HPCQC_CACHE:-$HOME/.cache/hpcqc}
 export UV_PROJECT_ENVIRONMENT=${UV_PROJECT_ENVIRONMENT:-$HOME/.venvs/hpcqc}
 mkdir -p logs
 cd "${SLURM_SUBMIT_DIR:-.}"
-uv run --no-sync hpcqc run "$CFG" --shard "$I/$N" --resume
+uv run --no-sync hpcqc run "$CFG" --shard "$I/$N" --resume --jobs 1

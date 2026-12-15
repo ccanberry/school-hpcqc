@@ -154,6 +154,25 @@ def _job_cfg(name, problem, method, params):
             "output": {"plots": False}}  # fmt: skip
 
 
+def test_job_without_the_setsid_command_and_with_spawn(srv, monkeypatch):
+    """The macOS path, run on Linux: no `setsid` command (Python wrapper) and spawned run and DLA processes."""
+    real = shutil.which
+    monkeypatch.setattr(shutil, "which", lambda c, *a, **k: None if c == "setsid" else real(c, *a, **k))
+    monkeypatch.setenv("HPCQC_START_METHOD", "spawn")
+    name = PREFIX + "_spawn"
+    cfg = _job_cfg(name, {"preset": "h2"}, "adapt_vqe", {"p_max": 2})
+    cfg["methods"].append({"name": "qubit_adapt", "params": {"p_max": 2}})
+    cfg["diagnostics"]["dla"]["worker"] = True
+    r = srv("/api/run", {"cfg": cfg})  # no "jobs": the default, several at a time
+    assert r["ok"] and r["job"]["pid"]
+    st = _wait(lambda: next((j for j in srv("/api/jobs") if j["id"] == r["job"]["id"] and j["state"] != "running"),
+                            None), 240)  # fmt: skip
+    assert st and st["state"] == "done" and st["returncode"] == 0, st and st["log_tail"]
+    assert "up to 2 runs at a time" in "\n".join(st["log_tail"])
+    for f in (paths.RESULTS / name).glob(f"{name}*.json"):
+        assert json.loads(f.read_text())["steps"][-1]["dla"]["status"] in ("exact", "saturated")
+
+
 def test_job_runs_detached_and_streams_pictures(srv):
     name = PREFIX + "_job"
     r = srv("/api/run", {"cfg": _job_cfg(name, {"preset": "maxcut6"}, "adapt_qaoa", {"p_max": 3}), "jobs": 1})

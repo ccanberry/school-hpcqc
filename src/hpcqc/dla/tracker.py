@@ -25,13 +25,13 @@ longer than time_cap_s per request. A request that finishes later is patched int
 
 from __future__ import annotations
 
-import multiprocessing as mp
 import os
 import time
 from dataclasses import dataclass, field
 
 import numpy as np
 
+from hpcqc.core import procs
 from hpcqc.core.conventions import P_DEFAULT
 from hpcqc.dla import spaces as SP
 from hpcqc.dla.gfp import LieClosure
@@ -48,6 +48,17 @@ def gen_is_unit_string(g):
         and abs(abs(g.terms[0][0]) - 1) < 1e-12
         and g.sentence_fn is None
     )
+
+
+# The tour-space views need every generator as a dense d x d matrix: 0.2 GB per generator at 8 cities (5 040 tours),
+# 13-26 GB at 9 and terabytes beyond. Above this size dim g is not computed (status "skipped", with the reason); the
+# exact closure does not finish there anyway (6 cities: about 100 min for the full HC + HM algebra, pilot).
+FEASIBLE_DENSE_MAX_D = int(os.environ.get("HPCQC_DLA_FEASIBLE_MAX_D", "5040"))
+
+
+# Molecular sectors above this size use the sparse CPU closure even with backend="gpu": one dense basis row of the
+# H8 sector (4 900 states) is 0.2 GB, so the dense GPU closure would hold a few dozen rows at most.
+SECTOR_DENSE_MAX_D = 1500
 
 
 def choose_views(problem, gens, spaces=("auto",), backend="auto"):
@@ -290,6 +301,12 @@ class AlgebraTracker:
         self._progress = None
         self._local = {}
         self._cache = {}  # frozenset(gen ids) -> primary dim (exact only)
+        self.skip_reason = None
+        if problem.kind == "feasible" and problem.d > FEASIBLE_DENSE_MAX_D:
+            self.skip_reason = (f"tour space of {problem.d} states: the exact closure needs dense d x d matrices "
+                                f"(limit d <= {FEASIBLE_DENSE_MAX_D}, HPCQC_DLA_FEASIBLE_MAX_D); dim g not computed")
+        self._blk_timeouts = 0  # consecutive unfinished block closures (see _block_update)
+        self._blk_lb = 0
         self._t_requests = {}
         self._invalid = set()  # views that cannot represent some generator (e.g. R-sectors)
         self.hint_gens = list(hint_gens) if hint_gens is not None else None
@@ -314,7 +331,7 @@ class AlgebraTracker:
                 vid = (v, p, s)
                 self.view_specs[vid] = self._spec(v, p)
         if self.use_worker:
-            ctx = mp.get_context("fork" if hasattr(os, "fork") else "spawn")
+            ctx = procs.context()
             self._conn, child = ctx.Pipe()
             self._progress = ctx.Value("q", 0)
             self._proc = ctx.Process(target=_worker_main, args=(child, self._progress), daemon=True)
@@ -328,7 +345,10 @@ class AlgebraTracker:
         pr = self.problem
         d = self._view_dim(view)
         max_dim = self._bound(view, d)
-        return (view, d, p, max_dim, self.dim_cap, self.mem_cap, pr.n, "gpu" if self.backend == "gpu" else "cpu")
+        return (view, d, p, max_dim, self.dim_cap, self.mem_cap, pr.n, self._engine(view, d))
+
+    def _engine(self, view, d):
+        return "gpu" if self.backend == "gpu" and not (view == "sector" and d > SECTOR_DENSE_MAX_D) else "cpu"
 
     def _view_dim(self, view):
         pr = self.problem
@@ -371,6 +391,10 @@ class AlgebraTracker:
             return (int(x), int(z))
         if view == "sentence":
             return g.sentence(p, s)
+        if view == "sector":  # only the N, S_z block is ever built (the full table is 32 GB at 16 qubits)
+            sec = pr.dla["sector"]
+            M = g.gfp_sub(sec, p, s)
+            return M if self._engine(view, len(sec)) == "cpu" else M.toarray().astype(np.float64)
         M = g.gfp(p, s)
         if view in ("full", "feasible"):
             return M
@@ -379,8 +403,6 @@ class AlgebraTracker:
             if not SP.commutes_with_perm(M, R, p):
                 return None
             return SP.restrict_r_sector(M, R, +1 if view.endswith("+") else -1, p)
-        if view == "sector":
-            return SP.restrict_indices(M, pr.dla["sector"])
         raise ValueError(view)
 
     # ------------------------------------------------------------ worker comms
@@ -523,8 +545,15 @@ class AlgebraTracker:
                     r.extra["dim_block"] = st_["RS"].total if st == "exact" else None
                     del mats_nz
                 else:
-                    sub = [SP.restrict_indices(g.gfp(p, self.draws[0]), block) for g in gens]
-                    C = LieClosure(len(block), p, max_dim=_so_or_u(gens, len(block)), dim_cap=self.dim_cap)
+                    if self._blk_timeouts >= self.abandon_after:
+                        # it did not finish for several steps in a row and only grows while operators are added:
+                        # stop spending time_cap per step, keep the last value as the lower bound
+                        r.extra["dim_block"], r.extra["dim_block_lb"] = None, self._blk_lb
+                        r.extra["block_seconds"] = round(time.monotonic() - t0, 4)
+                        return
+                    sub = [g.gfp_sub(block, p, self.draws[0]) for g in gens]
+                    C = LieClosure(len(block), p, max_dim=_so_or_u(gens, len(block)), dim_cap=self.dim_cap,
+                                   mem_cap_gb=None if self.mem_cap is None else self.mem_cap / 4)  # fmt: skip
                     dl = None if self.time_cap is None else t0 + self.time_cap
                     for M in sub:
                         C.add_generator(M, dl)
@@ -532,7 +561,11 @@ class AlgebraTracker:
                             break
                     r.extra["dim_block"] = C.dim if C.status in ("exact", "saturated") else None
                     if r.extra["dim_block"] is None:
-                        r.extra["dim_block_lb"] = C.dim
+                        self._blk_timeouts += 1
+                        self._blk_lb = max(self._blk_lb, C.dim)
+                        r.extra["dim_block_lb"] = self._blk_lb
+                    else:
+                        self._blk_timeouts = 0
             else:
                 v0 = _gfp_vector(psi0, p)
                 if v0 is None:
@@ -604,8 +637,17 @@ class AlgebraTracker:
         self._block_update(r)
         return r
 
+    def _skipped(self):
+        view = self.views[0] if self.views else self.problem.kind
+        r = DlaResult(None, 0, "skipped", 0.0, view, self.backend, list(self.gens), {"reason": self.skip_reason})
+        self.last = r
+        return self._live(r)
+
     def add(self, gen_id: str, gen) -> dict:
         """Add a distinct generator to the ansatz generator set. Returns the DlaResult as a dict."""
+        if self.skip_reason:
+            self.gens[gen_id] = gen
+            return self._skipped()
         if gen_id in self.gens:
             r = self.current()
             r["new_generator"] = False
@@ -613,6 +655,21 @@ class AlgebraTracker:
         self.gens[gen_id] = gen
         if self.views is None:
             self._setup([gen])
+        try:
+            payloads = self._add_payloads(gen)
+        except MemoryError as e:  # dim g is a diagnostic: too large a matrix must not end the run
+            self.skip_reason = f"the matrices for the exact closure do not fit in memory ({e}); dim g not computed"
+            self.close()
+            return self._skipped()
+        r = self._request("add", payloads)
+        r.extra["new_generator"] = True
+        self.last = r
+        return r.as_dict() if False else self._live(r)
+
+    def _add_payloads(self, gen):
+        dense = [v for v in self.views if v in ("full", "feasible") or v.startswith("sector:R")]
+        if dense and self.mem_cap is not None and self.problem.d**2 * 8 >= self.mem_cap * 2**30:
+            raise MemoryError(f"{self.problem.d} x {self.problem.d} table per operator")
         payloads = {}
         for vid in self.view_specs:
             if vid[0] == "block":
@@ -621,10 +678,7 @@ class AlgebraTracker:
             if pl is None:
                 self._invalid.add(vid[0])
             payloads[vid] = pl
-        r = self._request("add", payloads)
-        r.extra["new_generator"] = True
-        self.last = r
-        return r.as_dict() if False else self._live(r)
+        return payloads
 
     def finish(self, time_cap_s: float | None = None) -> dict:
         """Continue an unfinished (timed-out) closure until it is exact or saturated, for at most time_cap_s
@@ -653,7 +707,11 @@ class AlgebraTracker:
         """Remove a generator (its last copy left the ansatz). Rebuilds the closures (cached dims reused)."""
         if gen_id not in self.gens:
             return self.current()
+        if self.skip_reason:
+            del self.gens[gen_id]
+            return self._skipped()
         del self.gens[gen_id]
+        self._blk_timeouts = self._blk_lb = 0  # the block algebra may shrink: try it again
         key = frozenset(self.gens)
         payloads = {}
         for vid, spec in self.view_specs.items():

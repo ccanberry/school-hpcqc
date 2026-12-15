@@ -39,25 +39,35 @@ def group_label(df, group):
     return df[list(group)].apply(one, axis=1)
 
 
+def _folder_steps(p):
+    """The step table of one result folder (or run file), from the disk cache when no run file changed."""
+    import pandas as pd
+
+    from hpcqc.analysis import cache, export
+
+    files = export.find_runs([p])
+
+    def build():
+        rows = []
+        for f in files:
+            js = export._load(f)
+            if js is not None:
+                rows += export.step_rows(js)
+        return pd.DataFrame(rows)
+
+    return cache.cached("steps", p, files, cache.code_key(export), build)
+
+
 def load_rows(paths):
     import pandas as pd
 
-    from hpcqc.analysis.export import _load, find_runs, step_rows
-
-    frames, rows = [], []
-    for p in paths:
-        if p.endswith(".csv"):
-            frames.append(pd.read_csv(p))
-        else:
-            for f in find_runs([p]):
-                js = _load(f)
-                if js is not None:
-                    rows += step_rows(js)
-    if rows:
-        frames.append(pd.DataFrame(rows))
+    frames = [pd.read_csv(p) for p in paths if p.endswith(".csv")]
+    frames += [d for p in paths if not p.endswith(".csv") for d in [_folder_steps(p)] if len(d)]
     if not frames:
         raise SystemExit("no runs found in " + ", ".join(paths))
     df = pd.concat(frames, ignore_index=True)
+    if len(frames) > 1:  # a column empty in one folder (all None) makes the joined column "object": numbers back
+        df = df.infer_objects()
     return df.drop_duplicates(subset=["run_id", "step"], keep="last") if "run_id" in df else df
 
 

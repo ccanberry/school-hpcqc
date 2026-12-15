@@ -56,18 +56,28 @@ CMP_METRICS = [  # (column, header, aggregation)
 ]
 
 
+def _folder_runs(p):
+    """One row (dict) per run of a result folder, from the disk cache when no run file changed."""
+    from hpcqc.analysis import cache, export
+
+    files = find_runs([p])
+
+    def build():
+        rows = []
+        for f in files:
+            js = _load(f)
+            if js is not None:
+                rows.append({**run_row(js), "path": f})
+        return rows
+
+    return cache.cached("runs", p, files, cache.code_key(export), build)
+
+
 def load(paths, where=None):
     """All runs under `paths` as a DataFrame (one row per run), filtered by `where` (k=v[,v2] or k~substring)."""
     import pandas as pd
 
-    rows = []
-    for f in find_runs(paths):
-        js = _load(f)
-        if js is not None:
-            r = run_row(js)
-            r["path"] = f
-            rows.append(r)
-    df = pd.DataFrame(rows)
+    df = pd.DataFrame([r for p in paths for r in _folder_runs(p)])
     if df.empty:
         return df
     if "final_m_err" in df:

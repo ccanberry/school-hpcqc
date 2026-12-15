@@ -207,10 +207,13 @@ class Span:
 class _Gen:
     """A generator prepared for fast exact brackets."""
 
-    def __init__(self, g: np.ndarray, p: int):
+    def __init__(self, g, p: int):
         self.p = p
+        if sp.issparse(g):  # large sectors (H8: 4900 states): no dense copy of the generator
+            self._init_sparse(g.tocsr().astype(np.int64))
+            return
         g = np.asarray(g, dtype=np.float64) % p
-        self.dense = g
+        self._dense = g
         cent = np.where(g > p // 2, g - p, g)
         colsum = np.abs(cent).sum(axis=0).max() if g.size else 0
         rowsum = np.abs(cent).sum(axis=1).max() if g.size else 0
@@ -223,6 +226,30 @@ class _Gen:
         # exact integer forms for sparse elements (products < 2^62 by the row/column-sum bound)
         self.diag_int = None if self.diag is None else self.diag.astype(np.int64)
         self.sp_int = sp.csr_matrix(cent.astype(np.int64)) if max(colsum, rowsum) * p < 2**62 else None
+
+    def _init_sparse(self, g):
+        p = self.p
+        g = sp.csr_matrix((g.data % p, g.indices, g.indptr), shape=g.shape)
+        g.sum_duplicates()
+        g.eliminate_zeros()
+        self._dense, self._csr = None, g
+        cent = g.copy()
+        cent.data = np.where(g.data > p // 2, g.data - p, g.data)
+        a = abs(cent)
+        bound = max(a.sum(axis=0).max(), a.sum(axis=1).max()) if g.nnz else 0
+        C = g.tocoo()
+        self.diag = g.diagonal().astype(np.float64) if np.all(C.row == C.col) else None
+        self.diag_int = None if self.diag is None else self.diag.astype(np.int64)
+        self.sparse = cent.astype(np.float64) if bound * p < 2**52 else None
+        self.sp_int = cent if bound * p < 2**62 else None
+
+    @property
+    def dense(self):
+        return self._csr.toarray().astype(np.float64) if self._dense is None else self._dense
+
+    def csr(self):
+        """The generator as CSR int64 with entries in [0, p)."""
+        return self._csr if self._dense is None else sp.csr_matrix(self._dense.astype(np.int64))
 
     def bracket_sparse(self, M):
         """[M, g] mod p for M a scipy CSR int64 matrix with entries in [0, p); returns CSR int64."""
@@ -316,6 +343,10 @@ class LieClosure:
 
         self.sp = SparseSpan(self.p)
 
+    def _dense_fits(self):
+        """A dense basis (rows + matrices, with room to double) must fit the memory cap; else stay sparse."""
+        return self.mem_cap is None or 4 * self.sp.dim * self.d * self.d * 8 < self.mem_cap
+
     def _bracket(self, G, M):
         return G.bracket_sparse(M) if self.mode == "sparse" else G.bracket(M)
 
@@ -334,7 +365,7 @@ class LieClosure:
             idx = self.sp.add_many([self._key_dict(m) for m in mats], limit=self.dim_cap)
             for i in idx:
                 self.mats.append(mats[i])
-            if self.sp.dim > 256 and self.sp.fill() > DENSE_SWITCH_FILL * self.d * self.d:
+            if self.sp.dim > 256 and self.sp.fill() > DENSE_SWITCH_FILL * self.d * self.d and self._dense_fits():
                 self._to_dense()
             self._report()
             return
@@ -367,7 +398,7 @@ class LieClosure:
         G = _Gen(g, self.p)
         self.gens.append(G)
         gi = len(self.gens) - 1
-        self._push([sp.csr_matrix(G.dense.astype(np.int64)) if self.mode == "sparse" else G.dense.copy()])
+        self._push([G.csr().copy() if self.mode == "sparse" else G.dense.copy()])
         # old elements [0, ptr) were closed under old generators: bracket them with the new one
         self._backlog.append((gi, 0, self.ptr))
         return self.resume(deadline)
@@ -410,9 +441,10 @@ class LieClosure:
         )
 
     def contains(self, g) -> bool:
+        G = _Gen(g, self.p)
         if self.mode == "sparse":
-            return self.sp.contains(self._key_dict(sp.csr_matrix((np.asarray(g) % self.p).astype(np.int64))))
-        return self.span.contains((np.asarray(g, dtype=np.float64) % self.p).ravel())
+            return self.sp.contains(self._key_dict(G.csr()))
+        return self.span.contains(G.dense.ravel())
 
     def one_bracket_delta(self, g) -> int:
         """Rank increase of span U {g} U [g, basis] (cheap lower bound on the dimension the candidate adds)."""
@@ -423,7 +455,7 @@ class LieClosure:
             tmp = copy.deepcopy(self.sp)
             d0 = tmp.dim
             tmp.add_many(
-                [self._key_dict(sp.csr_matrix(G.dense.astype(np.int64)))]
+                [self._key_dict(G.csr())]
                 + [self._key_dict(G.bracket_sparse(M)) for M in self.mats]
             )
             return tmp.dim - d0

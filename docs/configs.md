@@ -25,7 +25,9 @@ methods:                           # params: any parameter of the method (`hpcqc
 optimizers:                        # one run per optimizer for methods that use one (not families 3 and 4)
   - {name: bfgs, gtol: 1.0e-5, maxiter: 500}       # bfgs lbfgsb cg cobyla nelder-mead powell adam sgd spsa
 
-backend: {engine: numpy, device: auto}   # device cpu | gpu | auto (GPU from 2^15 amplitudes)
+backend: {engine: numpy, device: auto, sequential: true}   # device cpu | gpu | auto (GPU from 2^15 amplitudes)
+                                         # sequential: true (default) = GPU runs one after another (one card), CPU
+                                         # runs in parallel up to --jobs (default 16); false = 2 GPU runs at a time
                                          # or {engine: pennylane, device: lightning.qubit, interface: autograd}
 budget: {B: null, max_wall_s: null}      # B: measurement units per run (null = log only); max_wall_s: time limit
 

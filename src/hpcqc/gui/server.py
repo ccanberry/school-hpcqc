@@ -20,6 +20,7 @@ import json
 import math
 import mimetypes
 import os
+import shutil
 import signal
 import subprocess
 import sys
@@ -50,6 +51,24 @@ def _jsonable(v):
     return str(v)
 
 
+def _finite(v):
+    """_jsonable, with NaN / inf as null: they are not JSON, and one of them makes the browser refuse the reply."""
+    if isinstance(v, float):
+        return v if math.isfinite(v) else None
+    if isinstance(v, (list, tuple)):
+        return [_finite(x) for x in v]
+    if isinstance(v, dict):
+        return {str(k): _finite(x) for k, x in v.items()}
+    return _jsonable(v)
+
+
+def dumps(obj) -> bytes:
+    try:
+        return json.dumps(obj, default=str, allow_nan=False).encode()
+    except (ValueError, TypeError):  # a NaN / inf, or a key that is not a string
+        return json.dumps(_finite(obj)).encode()
+
+
 def _inside_root(p: str) -> str:
     """Absolute path of p (relative paths from the project root); refuses anything outside the project."""
     full = os.path.realpath(p if os.path.isabs(p) else os.path.join(paths.ROOT, p))
@@ -70,6 +89,33 @@ def _rel(p: str) -> str:
 
 
 _CATALOG = None
+
+
+# What a method is made for, so the GUI can offer the matching problems first ("show all" lifts the filter):
+#   vqe     = ground-state energy (molecules, spin models); qaoa = combinatorial (MaxCut, TSP, rings / paths);
+#   general = our thesis variants and controls, meant for both.
+# Methods with cost_layer True / False are QAOA / VQE type; the rest follow the problems they run on. The published
+# ADAPT methods below have cost_layer "auto" (so they also run on MaxCut), but their papers test them on molecules.
+_VQE_HOME = {"geo_adapt", "geo_adapt_bfgs", "tetris_adapt", "pruned_adapt", "pect", "vans", "nova_adapt",
+             "nova_adapt_newton", "nova_adapt_linesearch", "ha_adapt_placeholder"}
+_QAOA_HOME = {"falqon"}  # Magann 2022: MaxCut
+
+
+def method_task(s) -> str:
+    if s.name in _VQE_HOME:
+        return "vqe"
+    if s.name in _QAOA_HOME:
+        return "qaoa"
+    cl, a = s.params.get("cost_layer", "auto"), set(s.applies_to)
+    if cl is True:
+        return "qaoa"
+    if cl is False:
+        return "vqe"
+    if not a & {"molecule", "hubbard", "spin", "qubit"}:
+        return "qaoa"
+    if not a & {"maxcut", "chain", "tsp", "feasible", "onehot"}:
+        return "vqe"
+    return "general"
 
 
 def catalog() -> dict:
@@ -103,6 +149,7 @@ def catalog() -> dict:
                 "applies": sorted(s.applies_to),
                 "needs": sorted(s.needs),
                 "variant": s.is_variant,
+                "task": method_task(s),
                 "demo_problem": demo[0] if demo else None,
                 "look_for": demo[2] if len(demo) > 2 else "",
                 "params": params,
@@ -136,45 +183,85 @@ _PROBLEMS: dict = {}
 _PLOCK = threading.Lock()
 
 
-def compat(spec: dict) -> dict:
-    """Build the problem once (cached) and say which methods apply to it."""
+def compat(spec: dict, keep: bool = True) -> dict:
+    """Build the problem once (cached) and say which methods apply to it. keep=False drops large problems after use
+    (a 10-city TSP holds about 1 GB of tour tables)."""
     from hpcqc.methods.registry import compatible, load_methods
     from hpcqc.problems import make_problem
+    from hpcqc.problems.base import problem_traits, resolve_spec
+    from hpcqc.problems.molecules import n_qubits
 
+    full = resolve_spec(dict(spec))
+    if full["type"] == "molecule" and n_qubits(full.get("name", "H2")) >= 18:
+        # 20-qubit molecules take minutes and most of the RAM to build (H10 got this server killed): size only
+        t = problem_traits(spec)
+        methods = {s.name: dict(zip(("ok", "why"), compatible(s, t))) for s in load_methods().values()}
+        return {"problem": {"name": full["name"].lower(), "kind": t.kind, "n": t.n, "d": t.d, "tags": sorted(t.tags)},
+                "methods": methods}  # fmt: skip
     key = json.dumps(spec, sort_keys=True)
     with _PLOCK:
         pr = _PROBLEMS.get(key)
     if pr is None:
         pr = make_problem(dict(spec))
-        with _PLOCK:
-            _PROBLEMS[key] = pr
+        if keep or pr.d <= 2**16:
+            with _PLOCK:
+                _PROBLEMS[key] = pr
     out = {}
     for s in load_methods().values():
         ok, why = compatible(s, pr)
         out[s.name] = {"ok": ok, "why": why}
     summ = pr.summary()
-    info = {k: summ.get(k) for k in ("name", "kind", "n", "d", "E0", "tags") if k in summ}
+    keys = ("name", "kind", "n", "d", "E0", "tags", "HF_weight", "E_corr", "qubits_hw")
+    info = {k: summ.get(k) for k in keys if k in summ}
     return {"problem": _jsonable(info), "methods": out}
 
 
 _PRESET_COMPAT = None
+_PRESET_LOCK = threading.Lock()
+
+
+_PRESET_INFO_VERSION = 2  # bump when the preset summary changes (fields, E0, ...)
 
 
 def preset_compat() -> dict:
-    """Every preset built once: its summary and the methods that run on it (for the problem step of the GUI)."""
+    """Every preset built once: its summary and the methods that run on it (for the problem step of the GUI).
+    Building all presets takes a few minutes (molecule Hamiltonians, a 10-city TSP), so the result is cached on disk
+    under a key of the preset specs and the methods' run conditions; large problems are not kept in memory."""
+    if _PRESET_COMPAT is None:
+        with _PRESET_LOCK:  # the warm-up thread and the first page ask at the same time: build once
+            return _build_preset_compat()
+    return _PRESET_COMPAT
+
+
+def _build_preset_compat() -> dict:
     global _PRESET_COMPAT
     if _PRESET_COMPAT is None:
+        import hashlib
+
+        from hpcqc.methods.registry import load_methods
+        from hpcqc.problems.molecules import cache_dir
         from hpcqc.problems.presets import PRESETS
 
-        out = {}
+        meths = sorted((s.name, sorted(s.applies_to), sorted(s.needs)) for s in load_methods().values())
+        sig = hashlib.sha1(json.dumps([_PRESET_INFO_VERSION, PRESETS, meths], sort_keys=True, default=str).encode())
+        path = os.path.join(cache_dir(), f"gui_presets_{sig.hexdigest()[:12]}.json")
+        if os.path.exists(path):
+            with open(path) as f:
+                _PRESET_COMPAT = json.load(f)
+            return _PRESET_COMPAT
+        out, failed = {}, False
         for k in PRESETS:
             try:
-                r = compat({"preset": k})
+                r = compat({"preset": k}, keep=False)
                 out[k] = {"info": r["problem"], "ok": sorted(m for m, v in r["methods"].items() if v["ok"]),
                           "why": {m: v["why"] for m, v in r["methods"].items() if not v["ok"]}}
             except Exception as e:  # noqa: BLE001
                 out[k] = {"info": {"error": f"{type(e).__name__}: {e}"}, "ok": [], "why": {}}
+                failed = True
         _PRESET_COMPAT = out
+        if not failed:  # an error may be transient (memory): do not cache it
+            with open(path, "w") as f:
+                json.dump(out, f)
     return _PRESET_COMPAT
 
 
@@ -196,7 +283,7 @@ def to_yaml(cfg: dict) -> str:
 
 def validate_cfg(raw: dict) -> dict:
     from hpcqc.experiments.config import ConfigError, expand, load_config, output_dir, validate
-    from hpcqc.experiments.runner import estimate_runs
+    from hpcqc.experiments.runner import GPU_PARALLEL, estimate_runs, uses_gpu
 
     errs = validate(raw)
     if errs:
@@ -217,6 +304,7 @@ def validate_cfg(raw: dict) -> dict:
             "optimizer": r["optimizer"]["name"],
             "est_s": est.get(r["run_id"]),
             **det.get(r["run_id"], {}),
+            "uses_gpu": uses_gpu(r, cfg),
         }
         for r in runs
     ]
@@ -224,6 +312,7 @@ def validate_cfg(raw: dict) -> dict:
         "ok": True,
         "errors": [],
         "runs": rows,
+        "gpu_parallel": 1 if cfg["backend"].get("sequential", True) else GPU_PARALLEL,
         "skipped": [str(s) for s in skipped],
         "est_total_s": sum(v for v in est.values() if v),
         "est_total_nodla_s": sum(d.get("t_nodla") or 0 for d in det.values()),
@@ -341,7 +430,10 @@ def molecules() -> list[dict]:
         orbitals = ao if ao else sum(1 if a in ("H", "He") else 5 for a in sym)
         electrons = ae if ae else sum(Z.get(a, 0) for a in sym)
         note = {"LiH": "active space: 2 electrons in 5 orbitals", "LiH_full": "all orbitals active",
-                "H8": "bond fixed near 1.0 Å: at 1.5 Å the built-in SCF does not converge"}.get(name, "")  # fmt: skip
+                "H8": "bond fixed near 1.0 Å: at 1.5 Å the built-in SCF does not converge",
+                "H2O": "water at the experimental angle 104.5°; the bond is the O–H length",
+                "N2_cas": "active space: 6 electrons in 6 orbitals (the triple bond); stay near 1.1 Å",
+                }.get(name, "")  # fmt: skip
         out.append({"name": name, "atoms": list(sym), "bond": bond, "qubits": 2 * orbitals, "electrons": electrons,
                     "note": note})  # fmt: skip
     return sorted(out, key=lambda m: (m["qubits"], m["name"]))
@@ -421,11 +513,15 @@ class Job:
             subprocess.Popen([sys.executable, "-m", "hpcqc.gui.jobwrap", self.base, *argv], cwd=str(paths.ROOT),
                              env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                              creationflags=flags, close_fds=True)  # fmt: skip
+        elif shutil.which("setsid") is None:  # macOS has no setsid command: the same wrapper in its own session
+            subprocess.Popen([sys.executable, "-m", "hpcqc.gui.jobwrap", self.base, *argv], cwd=str(paths.ROOT),
+                             env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL, start_new_session=True)  # fmt: skip
         else:
             subprocess.Popen(["setsid", "--fork", "sh", "-c", _WRAP, self.base, *argv], cwd=str(paths.ROOT),
                              env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                              stderr=subprocess.DEVNULL).wait()  # fmt: skip
-        for _ in range(50):  # the wrapper writes its pid at once
+        for _ in range(400):  # the sh wrapper writes its pid at once, the Python one after its start-up
             self.pid = self._read_int(".pid")
             if self.pid:
                 break
@@ -508,6 +604,7 @@ JOBS: dict[str, Job] = {}
 
 def start_job(body: dict) -> dict:
     from hpcqc.experiments.config import load_config, output_dir, safe_id
+    from hpcqc.experiments.runner import default_jobs
 
     raw = _cfg_from(body)
     v = validate_cfg(raw)
@@ -520,7 +617,7 @@ def start_job(body: dict) -> dict:
         f.write(f"# written by `hpcqc gui` {time.strftime('%Y-%m-%d %H:%M:%S')}; rerun: hpcqc run {_rel(cfg_path)}\n")
         f.write(to_yaml(raw))
     out_dir = output_dir(load_config(raw))
-    argv = [sys.executable, "-m", "hpcqc.cli", "run", cfg_path, "--jobs", str(int(body.get("jobs") or 1))]
+    argv = [sys.executable, "-m", "hpcqc.cli", "run", cfg_path, "--jobs", str(int(body.get("jobs") or default_jobs()))]
     if body.get("force"):
         argv.append("--force")
     if body.get("resume"):
@@ -535,7 +632,7 @@ def start_job(body: dict) -> dict:
 # --------------------------------------------------------------------------------------------- results and live
 
 
-_SKIP_DIRS = ("traces", "figures", "__pycache__", "live")
+_SKIP_DIRS = ("traces", "figures", "__pycache__", "live", "_deleted")
 _NOT_RUNS = ("status.json", "walls.json", "gui_job.json")
 _DIR_CACHE: dict = {}  # path -> (mtime of the folder, mtime of its live/ folder, entry, subfolders)
 _DIR_LOCK = threading.Lock()
@@ -577,9 +674,13 @@ def _scan_dir(d: str):
     return entry, subs
 
 
-def experiments() -> list[dict]:
-    """Result directories (any folder under results/ holding run JSONs or live event files), newest first.
-    Cached per folder (see _scan_dir): a refresh costs one stat per folder, not one per run file."""
+_EXP: dict = {"t": 0.0, "rows": None, "busy": False}
+EXP_MAX_AGE_S = 3.0
+
+
+def _scan_experiments() -> dict:
+    """{folder: entry} for every result folder. Cached per folder (see _scan_dir): one stat per folder, not one per
+    run file; still about 1.5 s for 240 folders on the Windows drive."""
     out = {}
     with _DIR_LOCK:
         todo = [(str(paths.RESULTS), 0)]
@@ -590,6 +691,27 @@ def experiments() -> list[dict]:
                 out[d] = entry
             if depth < 3:
                 todo.extend((x, depth + 1) for x in subs)
+        _EXP.update(t=time.monotonic(), rows=out)
+    return out
+
+
+def _refresh_experiments():
+    try:
+        _scan_experiments()
+    finally:
+        _EXP["busy"] = False
+
+
+def experiments(cached: bool = False) -> list[dict]:
+    """Result directories (any folder under results/ holding run JSONs or live event files), newest first, from a new
+    scan. cached=True (the page's periodic refresh) returns the last scan at once and renews it in the background when
+    it is older than EXP_MAX_AGE_S."""
+    out = _EXP["rows"]
+    if out is None or not cached:
+        out = _scan_experiments()
+    elif time.monotonic() - _EXP["t"] > EXP_MAX_AGE_S and not _EXP["busy"]:
+        _EXP["busy"] = True
+        threading.Thread(target=_refresh_experiments, daemon=True).start()
     running = {os.path.realpath(j.out_dir) for j in JOBS.values() if j.alive()}
     rows = [{"dir": _rel(d), **v, "running": os.path.realpath(d) in running} for d, v in out.items()]
     return sorted(rows, key=lambda r: -r["mtime"])
@@ -603,21 +725,66 @@ def _first_line_sig(path: str) -> str:
     return head.decode("utf-8", "replace") if b"\n" in head or len(head) == 120 else ""
 
 
-def live(body: dict) -> dict:
-    """New events of every run in a result directory since the offsets the page already has."""
-    from hpcqc.experiments.live import events_from_json, read_events
+LIVE_CHUNK_S = 2.0  # a large folder is answered in pieces of about this long ("more" = runs still to come)
+LIVE_BATCH = 64  # files read side by side; the time is checked between batches
+_IO = None  # threads that read run files: on the Windows drive 8 readers are about 4x faster than one
+_SLIM_SAVED: dict[str, float] = {}
 
+
+def _first_read(path: str, kind: str):
+    """A run file read for the first time: (signature, events, bytes used) of a live file, events of a run JSON."""
+    from hpcqc.experiments.live import parse_events
+    from hpcqc.gui import overview as ov
+
+    if kind == "json":
+        return ov.load_json_events(path)
+    try:
+        with open(path, "rb") as f:
+            data = f.read()
+    except OSError:
+        return None
+    head = data[:120]
+    sig = head.decode("utf-8", "replace") if b"\n" in head or len(head) == 120 else ""  # = _first_line_sig
+    return (sig, *parse_events(data))
+
+
+def live(body: dict) -> dict:
+    """New events of every run in a result directory since the offsets the page already has. With slim: true (the
+    page), finished runs come as light overviews (gui/overview.py) and a large folder arrives in pieces: "more" says
+    how many runs are still missing, the page asks again at once."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    from hpcqc.experiments.live import read_events
+    from hpcqc.gui import overview as ov
+
+    global _IO
+    _IO = _IO or ThreadPoolExecutor(8, thread_name_prefix="hpcqc-read")
     d = _inside_root(body["dir"])
     offsets = body.get("offsets") or {}
     sigs = body.get("sigs") or {}
-    out = {}
-    have_live = set()
-    for f in sorted(glob.glob(os.path.join(d, "live", "*.jsonl"))):
-        rid = os.path.basename(f)[: -len(".jsonl")]
+    want_slim = bool(body.get("slim"))
+    store = ov.folder(d)
+    out, have_live, todo = {}, set(), []
+    t0 = time.monotonic()
+    ldir = os.path.join(d, "live")
+    for name, (mt, size) in ov.listing(ldir, ".jsonl", pool=_IO).items():
+        rid = name[: -len(".jsonl")]
         have_live.add(rid)
         off = int(offsets.get(rid, 0))
         if off < 0:
             continue
+        hit = store.get(name)
+        if hit and (hit[0], hit[1]) != (mt, size):
+            hit = None
+        if hit and rid in offsets and off == size and sigs.get(rid, hit[2]) == hit[2]:
+            continue  # finished, unchanged, and the page has it: no need to open the file
+        if want_slim and rid not in offsets and hit and hit[3]:
+            out[rid] = {"events": hit[3], "offset": size, "source": "live", "reset": False, "sig": hit[2], "slim": True}
+            continue
+        if want_slim and off == 0:
+            todo.append((ldir, name, rid, mt, size, "live"))  # read below, several files at once
+            continue
+        f = os.path.join(ldir, name)
         # A rerun truncates and rewrites the file. Its first line (the start event, with time and pid) identifies
         # one launch: if it differs from what the page has, or the offset is past the end, read again from 0.
         try:
@@ -630,19 +797,58 @@ def live(body: dict) -> dict:
         ev, new = read_events(f, off)
         if ev or reset or rid not in offsets:
             out[rid] = {"events": ev, "offset": new, "source": "live", "reset": reset, "sig": sig}
-    for f in sorted(glob.glob(os.path.join(d, "*.json"))):
-        rid = os.path.basename(f)[: -len(".json")]
-        if rid in have_live or rid in offsets or os.path.basename(f) in ("status.json", "walls.json"):
+    for name, (mt, size) in ov.listing(d, ".json", skip=have_live | offsets.keys(), pool=_IO).items():
+        rid = name[: -len(".json")]
+        if name in _NOT_RUNS:
             continue
-        try:
-            js = json.load(open(f, encoding="utf-8"))
-        except Exception:  # noqa: BLE001
+        hit = store.get(name)
+        if hit and (hit[0], hit[1]) == (mt, size) and (want_slim or hit[3] is None):
+            if hit[3] is not None:
+                out[rid] = {"events": hit[3], "offset": -1, "source": "json", "slim": True}
             continue
-        if isinstance(js, dict) and "steps" in js and "method" in js:
-            out[js.get("run_id", rid)] = {"events": events_from_json(js), "offset": -1, "source": "json"}
+        todo.append((d, name, rid, mt, size, "json"))
+    done = 0
+    if todo:
+        while done < len(todo) and not (done and time.monotonic() - t0 > LIVE_CHUNK_S):
+            batch = todo[done : done + LIVE_BATCH]
+            done += len(batch)
+            got = _IO.map(lambda t: _first_read(os.path.join(t[0], t[1]), t[5]), batch)
+            for (_, name, rid, mt, size, kind), res in zip(batch, got):
+                if kind == "live":
+                    if res is None:
+                        continue
+                    sig, ev, used = res
+                    light = ov.slim(ev)
+                    if light and used == size:  # finished: keep the overview
+                        store[name] = (mt, size, sig, light)
+                        out[rid] = {"events": light, "offset": used, "source": "live", "reset": False, "sig": sig,
+                                    "slim": True}  # fmt: skip
+                    else:
+                        out[rid] = {"events": ev, "offset": used, "source": "live", "reset": False, "sig": sig}
+                    continue
+                if not want_slim and res is not None:
+                    out[rid] = {"events": res, "offset": -1, "source": "json"}
+                    continue
+                light = None if res is None else (ov.slim(res) or res)
+                store[name] = (mt, size, "", light)  # None: not a run file, do not parse it again at every poll
+                if light is not None:
+                    out[rid] = {"events": light, "offset": -1, "source": "json", "slim": True}
+    more = len(todo) - done
+    # keep the overviews on disk: at the end, and every 15 s on the way (a page closed half-way keeps what it read)
+    if done and (not more or time.monotonic() - _SLIM_SAVED.get(d, 0) > 15):
+        ov.save(d)
+        _SLIM_SAVED[d] = time.monotonic()
     # server clock: the page measures "time in phase" against it (WSL and Windows clocks drift)
     return {"runs": out, "jobs": [j.status() for j in JOBS.values() if os.path.realpath(j.out_dir) == d],
-            "now": time.time()}
+            "more": more, "now": time.time()}
+
+
+def live_run(body: dict) -> dict:
+    """The full events of one run (candidates, narration, pictures): the page asks when a run is selected."""
+    from hpcqc.gui import overview as ov
+
+    r = ov.full_events(_inside_root(body["dir"]), str(body.get("run") or ""))
+    return r if r is not None else {"error": "this run is no longer in the folder"}
 
 
 def results(body: dict) -> dict:
@@ -668,6 +874,41 @@ def results(body: dict) -> dict:
     }
 
 
+def explore(body: dict) -> dict | bytes:
+    from hpcqc.analysis.explore import explore_data, explore_json
+
+    dirs = [_inside_root(x) for x in body.get("dirs") or []]
+    if not dirs:
+        return {"error": "tick at least one result folder"}
+    if body.get("packed") and not body.get("where"):
+        return explore_json(dirs)
+    return explore_data(dirs, body.get("where") or None)
+
+
+def delete_experiment(body: dict) -> dict:
+    """Move a result folder to results/_deleted/<name>-<time> (not erased: restore by moving it back, empty the
+    folder by hand). Only folders inside results/, never one a running job writes to."""
+    import shutil
+
+    d = _inside_root(body["dir"])
+    res = os.path.realpath(str(paths.RESULTS))
+    if not d.startswith(res + os.sep) or os.path.basename(os.path.dirname(d)) == "_deleted":
+        raise PermissionError("only result folders under results/ can be deleted")
+    running = {os.path.realpath(j.out_dir) for j in JOBS.values() if j.alive()}
+    if any(r == d or r.startswith(d + os.sep) for r in running):
+        raise PermissionError("a run is still writing to this folder: stop it first")
+    trash = os.path.join(res, "_deleted")
+    os.makedirs(trash, exist_ok=True)
+    rel = os.path.relpath(d, res).replace(os.sep, "__")
+    dest = os.path.join(trash, f"{rel}-{time.strftime('%Y%m%d-%H%M%S')}")
+    shutil.move(d, dest)
+    with _DIR_LOCK:
+        for k in [k for k in _DIR_CACHE if k == d or k.startswith(d + os.sep)]:
+            _DIR_CACHE.pop(k, None)
+        _DIR_CACHE.pop(os.path.dirname(d), None)
+    return {"ok": True, "moved_to": _rel(dest)}
+
+
 def make_figures(body: dict) -> dict:
     from hpcqc.analysis.figures import make_figures as mk
 
@@ -688,15 +929,18 @@ class Handler(BaseHTTPRequestHandler):
             super().log_message(fmt, *args)
 
     def _send(self, code, body: bytes, ctype="application/json"):
-        self.send_response(code)
-        self.send_header("Content-Type", ctype)
-        self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-store")
-        self.end_headers()
-        self.wfile.write(body)
+        try:
+            self.send_response(code)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError):
+            self.close_connection = True  # the page was closed or reloaded before the reply: nobody to answer
 
     def _json(self, obj, code=200):
-        self._send(code, json.dumps(_jsonable(obj)).encode())
+        self._send(code, obj if isinstance(obj, bytes) else dumps(obj))
 
     def _body(self):
         n = int(self.headers.get("Content-Length") or 0)
@@ -756,7 +1000,7 @@ class Handler(BaseHTTPRequestHandler):
             if u.path == "/api/jobs":
                 return self._json([j.status() for j in JOBS.values()])
             if u.path == "/api/experiments":
-                return self._json(experiments())
+                return self._json(experiments(cached=q.get("cached") == "1"))
             if u.path == "/api/configs":
                 return self._json(config_files())
             if u.path == "/api/config":
@@ -787,10 +1031,16 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(instance(body["problem"]))
             if u.path == "/api/live":
                 return self._json(live(body))
+            if u.path == "/api/live_run":
+                return self._json(live_run(body))
             if u.path == "/api/results":
                 return self._json(results(body))
             if u.path == "/api/figures":
                 return self._json(make_figures(body))
+            if u.path == "/api/explore":
+                return self._json(explore(body))
+            if u.path == "/api/delete_experiment":
+                return self._json(delete_experiment(body))
             return self._send(404, b"not found", "text/plain")
         except Exception as e:  # noqa: BLE001
             return self._json({"error": f"{type(e).__name__}: {e}", "trace": traceback.format_exc()}, 500)
@@ -801,7 +1051,8 @@ def serve(host="127.0.0.1", port=8765, open_browser=False):
 
     Handler.sampler = SystemSampler().start()
     attach_running()
-    threading.Thread(target=lambda: (catalog(), preset_compat()), daemon=True).start()  # warm while the page loads
+    warm = lambda: (_scan_experiments(), catalog(), preset_compat())  # noqa: E731 - while the page loads
+    threading.Thread(target=warm, daemon=True).start()
     httpd = ThreadingHTTPServer((host, port), Handler)
     httpd.daemon_threads = True
     url = f"http://{host}:{port}/"

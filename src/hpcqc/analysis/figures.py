@@ -20,6 +20,15 @@ Per problem (one dashboard per --facet value) the panels that have data:
   (i) measurements to target   one dot per run (hollow = never reached; plotted at its final budget)
   (j) saturation vs convergence  step where dim g stops growing vs step where the target is reached, per run
   (k) gradient variance  when the runs logged it (E2, `gradvar`)
+  (l) gradient split     ADAPT-type runs: |g_j| = 2 dH ||G_j|| s_j (FINDINGS 3.12). x = dH / dH_0, the energy spread
+                         at the scoring state relative to the first one (-> 0: converging to an eigenstate); y = s of
+                         the chosen operator in [0, 1] (-> 0 with large dH: the pool no longer sees the slope = stall)
+  (m) energy gain per step   E_{k-1} - E_k (log; steps that did not lower E are not drawn): diminishing returns
+  (n) selection margin   (|score_1| - |score_2|) / |score_1| of the chosen operator: near 0 = a near tie, the costly
+                         selection measurement decided little
+  (o) why the runs stopped   share of runs per stop class (target, converged, stalled, limits, budget, ...); with
+                         --stalls (or a stalls.json from scripts/bench/stall_diagnostic.py next to the runs) the
+                         non-target runs are split by wall class (eigenstate, algebra, trapped, pool, visible)
 Each group (default method + pool) is the median over its runs (seeds, instances) with the 25-75 % band.
 Written next to the figures: steps.csv and runs.csv (the merged data), so every figure can be rebuilt.
 """
@@ -49,7 +58,7 @@ def _has(df, c):
     return v is not None and v.notna().any()
 
 
-def run_table(df):
+def run_table(df, stalls=None):
     """One row per run from the step rows: target step and budget, final values, dim g saturation step."""
     import pandas as pd
 
@@ -72,7 +81,14 @@ def run_table(df):
             "target_budget": float(_num(reached, "budget").iloc[0]) if len(reached) else None,
             "final_n_params": float(_num(r, "n_params").iloc[-1]) if _has(r, "n_params") else None,
             "final_cnots": float(_num(r, "cnots").iloc[-1]) if _has(r, "cnots") else None,
+            "stop_reason": r["stop_reason"].iloc[0] if "stop_reason" in r else None,
         }
+        wall = r["stall"].iloc[0] if "stall" in r else None
+        if stalls and rid in stalls:
+            wall = stalls[rid]
+        if "stop_reason" in r or wall is not None:
+            out["stop_class"] = stop_class(out["stop_reason"], bool(len(reached)), wall)
+            out["stall"] = wall
         if _has(r, "dla_dim"):
             d = _num(r, "dla_dim")
             st = r["dla_status"].astype(str) if "dla_status" in r else None
@@ -169,6 +185,14 @@ def dashboard(df, runs, colour, facet_value, out, title=None, adapter_hist=None)
         panels.append("satconv")
     if _has(sub, "gradvar") or _has(sub, "m_gradvar"):
         panels.append("gradvar")
+    if _has(sub, "s_chosen") and _has(sub, "sel_dH"):
+        panels.append("split")
+    if _has(sub, "dE") and (_num(sub, "dE") > 0).any():
+        panels.append("dE")
+    if _has(sub, "sel_margin"):
+        panels.append("margin")
+    if len(runs) and "stop_class" in runs and runs["stop_class"].notna().any():
+        panels.append("stops")
     cols = 3
     rows_n = (len(panels) + cols - 1) // cols
     fig, axs = plt.subplots(rows_n, cols, figsize=(15, 3.7 * rows_n + 0.6), squeeze=False)
@@ -320,10 +344,94 @@ def _draw(ax, p, sub, runs, colour, qcol, mol, E0, adapter_hist):
                 "step where dim g stops growing",
                 "step where the target is reached",
             )
+        elif p == "split":
+            _panel_split(ax, sub, colour)
+        elif p == "dE":
+            s2 = sub.copy()
+            s2["_dE"] = _num(s2, "dE").where(_num(s2, "dE") > 0)
+            _panel_curves(ax, s2, "_dE", colour, logy=True)
+            _style(ax, "(m) energy gain per step", "step", "E_{k-1} − E_k" + (" (Ha)" if mol else "") + "  (log)")
+        elif p == "margin":
+            _panel_curves(ax, sub, "sel_margin", colour)
+            ax.set_ylim(-0.02, 1.02)
+            _style(ax, "(n) selection margin (0 = near tie)", "step", "(|best| − |2nd|) / |best|")
+        elif p == "stops":
+            _panel_stops(ax, runs, colour)
         elif p == "gradvar":
             c = "gradvar" if _has(sub, "gradvar") else "m_gradvar"
             _panel_curves(ax, sub, c, colour, logy=True)
             _style(ax, "(k) gradient variance", "step", "Var[∂E/∂θ]")
+
+
+def _panel_split(ax, sub, colour):
+    """(l) one line per run through (dH / dH_0, s_chosen), step by step."""
+    for _rid, r in sub.sort_values("step").groupby("run_id"):
+        dh, sc = _num(r, "sel_dH"), _num(r, "s_chosen")
+        ok = dh.notna() & sc.notna() & (dh > 0) & (sc > 0)
+        if ok.sum() == 0:
+            continue
+        x = (dh[ok] / dh[ok].iloc[0]).to_numpy()
+        y = sc[ok].to_numpy()
+        c = colour[r["_group"].iloc[0]]
+        ax.plot(x, y, color=c, lw=1, alpha=0.55)
+        ax.plot(x[-1:], y[-1:], "o", color=c, ms=4)
+    ax.set_xscale("log")
+    ax.set_yscale("log")
+    ax.invert_xaxis()
+    ax.text(0.02, 0.04, "← converging", transform=ax.transAxes, fontsize=7.5, color=MUTED)
+    ax.text(0.98, 0.04, "stall: s → 0 at large dH", transform=ax.transAxes, fontsize=7.5, color=MUTED, ha="right")
+    _style(ax, "(l) gradient split |g| = 2·dH·||G||·s  (dot = last step)", "dH / dH_0 (log, reversed)",
+           "s of the chosen operator")
+
+
+STOP_ORDER = ["target", "converged", "stalled", "eigenstate", "algebra", "trapped", "stationary", "pool", "visible",
+              "step limit", "budget", "fixed ansatz", "algebra cap", "other"]
+
+
+def stop_class(reason, reached, wall=None) -> str:
+    """Coarse class of a run's stop reason (or its wall class from the stall diagnosis, when known)."""
+    if reached is True or str(reached).lower() in ("true", "1"):
+        return "target"
+    if wall and str(wall) not in ("nan", "None", "target"):
+        return str(wall)
+    r = str(reason or "").lower()
+    if "stalled" in r:
+        return "stalled"
+    if "algebra cap" in r:
+        return "algebra cap"
+    if "budget" in r:
+        return "budget"
+    if any(k in r for k in ("layers=", "p_max", "max_steps", "k_max", "iterations", "time_limit", "max steps")):
+        return "step limit"
+    if any(k in r for k in ("max|g|", "nu||", "max|nu|", "energy gain", "converged", "error <", "<")):
+        return "converged"
+    if "optimised" in r or "optimized" in r:
+        return "fixed ansatz"
+    return "other"
+
+
+def _panel_stops(ax, runs, colour):
+    gs = sorted(runs["_group"].unique())
+    classes = [c for c in STOP_ORDER if c in set(runs["stop_class"])]
+    cmap = {c: COLORS[i % len(COLORS)] for i, c in enumerate(classes)}
+    for i, g in enumerate(gs):
+        rg = runs[runs["_group"] == g]
+        left = 0.0
+        for c in classes:
+            f = float((rg["stop_class"] == c).mean())
+            if f > 0:
+                ax.barh(i, f, left=left, color=cmap[c], edgecolor="white", height=0.7)
+                if f >= 0.12:
+                    ax.text(left + f / 2, i, c, ha="center", va="center", fontsize=6.5, color="white")
+                left += f
+    ax.set_yticks(range(len(gs)))
+    ax.set_yticklabels([f"{g} (n={int((runs['_group'] == g).sum())})" for g in gs], fontsize=7.5)
+    ax.set_xlim(0, 1)
+    ax.set_ylim(-0.6, len(gs) - 0.4)
+    handles = [__import__("matplotlib").patches.Patch(color=cmap[c], label=c) for c in classes]
+    ax.legend(handles=handles, fontsize=6.5, frameon=False, loc="upper center", bbox_to_anchor=(0.5, -0.16),
+              ncol=min(5, len(handles)))  # fmt: skip
+    _style(ax, "(o) why the runs stopped", "share of runs", "")
 
 
 def _finish_fig(fig, plt, sub, runs, colour, title, facet_value, out):
@@ -374,11 +482,69 @@ def _adapter_histories(paths, df):
     return out
 
 
-def make_figures(paths, out_dir=None, where=None, group=("method", "pool"), facet="problem", title=None, name=None):
+def load_stalls(paths, out_dir=None, compute=False, time_cap_s=60.0, run_ids=None):
+    """{run_id: wall class} from stalls.json files (scripts/bench/stall_diagnostic.py, or a previous --stalls) in the
+    given folders; with compute=True the missing pool-based runs are diagnosed (diagnostics/stalls.py) and the result
+    is written to <out_dir>/stalls.json. Derived data: rebuilt from the run JSONs at any time."""
+    import glob
+    import json
+
+    from hpcqc.analysis.export import _load, find_runs
+
+    out, recs = {}, []
+    for p in paths:
+        d = p if os.path.isdir(p) else os.path.dirname(p)
+        for f in glob.glob(os.path.join(d, "**", "stalls.json"), recursive=True) + (
+            [os.path.join(out_dir, "stalls.json")] if out_dir else []
+        ):
+            try:
+                for r in json.load(open(f, encoding="utf-8")):
+                    if isinstance(r, dict) and r.get("run_id") and r.get("wall"):
+                        out[r["run_id"]] = r["wall"]
+                        recs.append(r)
+            except Exception:  # noqa: BLE001
+                continue
+    if not compute:
+        return out
+    from hpcqc.diagnostics.stalls import diagnose
+
+    new = 0
+    for p in paths:
+        if p.endswith(".csv"):
+            continue
+        for f in find_runs([p]):
+            js = _load(f)
+            if js is None or js.get("run_id") in out or (run_ids is not None and js.get("run_id") not in run_ids):
+                continue
+            if "pool" not in (js["method"].get("params") or {}) or not js.get("circuit"):
+                continue  # only pool-based growth can be classified
+            if (js.get("final") or {}).get("reached"):  # nothing to diagnose: the run reached its target
+                out[js["run_id"]] = "target"
+                recs.append({"run_id": js["run_id"], "wall": "target"})
+                new += 1
+                continue
+            try:
+                r = diagnose(js, time_cap_s=time_cap_s)
+            except Exception as e:  # noqa: BLE001 - one run must not stop the figures
+                print(f"stalls: {js.get('run_id')}: {type(e).__name__}: {e}")
+                continue
+            out[r["run_id"]] = r["wall"]
+            recs.append(r)
+            new += 1
+    if new and out_dir:
+        os.makedirs(out_dir, exist_ok=True)
+        json.dump(recs, open(os.path.join(out_dir, "stalls.json"), "w", encoding="utf-8"), indent=1, default=str)
+        print(f"stalls: {new} runs diagnosed -> {os.path.join(out_dir, 'stalls.json')}")
+    return out
+
+
+def make_figures(paths, out_dir=None, where=None, group=("method", "pool"), facet="problem", title=None, name=None,
+                 stalls=False):  # fmt: skip
     df, group = load(paths, where, group)
     out_dir = out_dir or (paths[0] if os.path.isdir(paths[0]) else os.path.dirname(paths[0]) or ".")
     os.makedirs(out_dir, exist_ok=True)
-    runs = run_table(df)
+    walls = load_stalls(paths, out_dir, compute=stalls, run_ids=set(df["run_id"]))
+    runs = run_table(df, walls)
     df.drop(columns=["_group"]).to_csv(os.path.join(out_dir, "steps.csv"), index=False)
     runs.to_csv(os.path.join(out_dir, "runs.csv"), index=False)
     groups = sorted(df["_group"].unique())
@@ -404,7 +570,9 @@ def _safe(s):
 
 
 def figures_main(a):
-    outs = make_figures(a.paths, a.out, a.where, a.group.split(","), None if a.facet == "none" else a.facet, a.title)
+    outs = make_figures(
+        a.paths, a.out, a.where, a.group.split(","), None if a.facet == "none" else a.facet, a.title, stalls=a.stalls
+    )
     for o in outs:
         print("figure:", o)
     d = a.out or (a.paths[0] if os.path.isdir(a.paths[0]) else os.path.dirname(a.paths[0]))
@@ -424,5 +592,7 @@ def add_parser(sub):
     p.add_argument("--facet", default="problem", help="one dashboard per value ('none' for one)")
     p.add_argument("--where", action="append", help="filter col=a,b or col~text (repeatable)")
     p.add_argument("--title")
+    p.add_argument("--stalls", action="store_true",
+                   help="classify why pool-based runs stopped (wall class, diagnostics/stalls.py; slow on big runs)")
     p.set_defaults(f=figures_main)
     return p

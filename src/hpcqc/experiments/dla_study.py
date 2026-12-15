@@ -18,12 +18,12 @@ Output: CSV rows family,size,set,rung,dim,status,seconds,peak_mb (+ per-step sec
 from __future__ import annotations
 
 import csv
-import multiprocessing as mp
 import os
 import time
 
 import numpy as np
 
+from hpcqc.core import procs
 from hpcqc.problems import make_problem
 from hpcqc.problems import pools as P
 
@@ -217,7 +217,7 @@ def _allpairs(pr, gens, deadline, mem_cap_gb):
 
 
 def measure(rung, pr, gens, time_cap=3600, mem_cap_gb=12):
-    ctx = mp.get_context("fork" if hasattr(os, "fork") else "spawn")
+    ctx = procs.context()
     q = ctx.Queue()
     proc = ctx.Process(target=_measure, args=(rung, pr, gens, time_cap, mem_cap_gb, q))
     t0 = time.time()

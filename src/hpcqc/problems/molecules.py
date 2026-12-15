@@ -9,6 +9,7 @@ Hamiltonians are cached on disk (~/.cache/hpcqc or $HPCQC_CACHE).
 from __future__ import annotations
 
 import itertools
+import math
 import os
 import pickle
 from functools import lru_cache
@@ -21,6 +22,7 @@ from hpcqc.core.generators import Antisym, PauliSum
 from hpcqc.problems import pools as P
 from hpcqc.problems.base import Problem, register
 
+_SH, _CH = math.sin(math.radians(104.5 / 2)), math.cos(math.radians(104.5 / 2))  # water: half the H-O-H angle
 GEOM = {  # angstrom: symbols, coordinates(bond), active electrons, active orbitals
     "H2": (["H", "H"], lambda r: [[0, 0, 0], [0, 0, r]], 0.74, None, None),
     "H4": (["H"] * 4, lambda r: [[0, 0, r * k] for k in range(4)], 1.5, None, None),
@@ -36,7 +38,18 @@ GEOM = {  # angstrom: symbols, coordinates(bond), active electrons, active orbit
     # STO-3G, all orbitals active (14 electrons in 10 spatial orbitals)
     "H10": (["H"] * 10, lambda r: [[0, 0, r * k] for k in range(10)], 1.0, None, None),
     "N2": (["N", "N"], lambda r: [[0, 0, 0], [0, 0, r]], 1.10, None, None),
+    # harder problems (2026-12-14, presets *_stretched, h2o, n2): water at the experimental angle 104.5 deg, bond = the
+    # O-H length (all orbitals: 14 qubits); N2 in a CAS(6e, 6o) = the triple bond (12 qubits). Stretched N2 (>= 1.3 A)
+    # is not offered: PennyLane's SCF lands in a state whose determinant has weight 0.001 in the exact ground state.
+    "H2O": (["O", "H", "H"], lambda r: [[0, 0, 0], [r * _SH, r * _CH, 0], [-r * _SH, r * _CH, 0]], 0.96, None, None),
+    "N2_cas": (["N", "N"], lambda r: [[0, 0, 0], [0, 0, r]], 1.10, 6, 6),
 }
+
+
+def n_qubits(name: str) -> int:
+    """Qubits (spin orbitals, STO-3G) of a molecule of GEOM, without building it."""
+    sym, _, _, _, orbitals = GEOM[name]
+    return 2 * (orbitals or sum(1 if a in ("H", "He") else 5 for a in sym))
 
 
 def cache_dir():
@@ -153,9 +166,11 @@ def sector_block(H, sec):
     sec = np.asarray(sec, dtype=np.int64)
     pos = np.full(H.d, -1, dtype=np.int64)
     pos[sec] = np.arange(len(sec))
-    rows, cols, vals = [], [], []
+    n = len(sec)
     b = sec.astype(np.uint64)
-    for c, x, z in H.terms:
+    M = sp.csr_matrix((n, n), dtype=complex)
+    rows, cols, vals, held = [], [], [], 0
+    for k, (c, x, z) in enumerate(H.terms):
         j = (b ^ np.uint64(x)).astype(np.int64)  # P|b> = phase |b ^ x>
         keep = pos[j] >= 0
         ph = (1j) ** (int(x & z).bit_count() % 4)
@@ -163,18 +178,22 @@ def sector_block(H, sec):
         rows.append(pos[j[keep]])
         cols.append(np.flatnonzero(keep))
         vals.append(c * ph * sgn[keep])
-    M = sp.csr_matrix((np.concatenate(vals), (np.concatenate(rows), np.concatenate(cols))), shape=(len(sec), len(sec)))
+        held += len(rows[-1])
+        # add up in chunks: many terms land on the same entry, so the summed matrix is far smaller than the pieces
+        # (H10, 20 qubits: 7150 terms x 63504 states would need 14.5 GB at once)
+        if held > 2e7 or k == len(H.terms) - 1:
+            M = M + sp.csr_matrix((np.concatenate(vals), (np.concatenate(rows), np.concatenate(cols))), shape=(n, n))
+            rows, cols, vals, held = [], [], [], 0
     return M
 
 
 def sector(nq, nel):
     """Basis indices with N = nel, S_z = 0 (wires alternate alpha, beta)."""
-    out = []
-    for b in range(2**nq):
-        occ = [w for w in range(nq) if (b >> (nq - 1 - w)) & 1]
-        if len(occ) == nel and sum(1 if w % 2 == 0 else -1 for w in occ) == 0:
-            out.append(b)
-    return np.array(out)
+    b = np.arange(2**nq, dtype=np.uint64)
+    even = sum(1 << (nq - 1 - w) for w in range(0, nq, 2))  # wires 0, 2, 4, ... (alpha)
+    na = np.bitwise_count(b & np.uint64(even)).astype(np.int64)
+    nb = np.bitwise_count(b & np.uint64(((1 << nq) - 1) ^ even)).astype(np.int64)
+    return np.flatnonzero((na + nb == nel) & (na == nb))
 
 
 def _sentence_matrix(terms, nq):
@@ -390,12 +409,18 @@ def molecule(name="H2", geometry=None, bond=None, name_override=None, start="hf"
     sec = sector(nq, nel)
     Hs = sector_block(H, sec)
     if len(sec) <= 4000:
-        E_fci = float(np.linalg.eigvalsh(Hs.toarray()).min()) + const
+        from scipy.linalg import eigh
+
+        w, v = eigh(Hs.toarray(), subset_by_index=[0, 0])
     else:  # large sectors (H8: 4900 states with fixed N, S_z): Lanczos for the lowest eigenvalue
         from scipy.sparse.linalg import eigsh
 
-        E_fci = float(eigsh(Hs.tocsc(), k=1, which="SA", tol=1e-12)[0][0]) + const
+        w, v = eigsh(Hs.tocsc(), k=1, which="SA", tol=1e-12)
+    E_fci = float(w[0]) + const
     hf = hf_index(nq, nel)
+    # how much of the exact ground state is the HF determinant: near 1 = weakly correlated (easy for ADAPT from HF),
+    # below about 0.6 = strongly correlated (stretched bonds)
+    hf_weight = float(abs(v[int(np.searchsorted(sec, hf)), 0]) ** 2)
     psi0 = np.zeros(1 << nq, dtype=complex)
     psi0[hf] = 1
     E_hf = float(H.diag[hf] if H.diag is not None else np.real(H.matvec(psi0)[hf])) + const
@@ -442,6 +467,8 @@ def molecule(name="H2", geometry=None, bond=None, name_override=None, start="hf"
             "electrons": nel,
             "E_HF": E_hf,
             "E_FCI": E_fci,
+            "E_corr": E_hf - E_fci,
+            "HF_weight": hf_weight,
             "const": const,
         },
     )

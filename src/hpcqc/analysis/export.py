@@ -31,10 +31,16 @@ RUN_COLS = [
     "dim_space",
     "E_exact",
     "device",
+    "stop_reason",
+    "stall",
 ]
 STEP_COLS = [
     "step",
     "E",
+    "dE",
+    "dH",
+    "sel_dH",
+    "s_chosen",
     "n_params",
     "n_layers",
     "n_cost_layers",
@@ -46,6 +52,7 @@ STEP_COLS = [
     "chosen",
     "score_top",
     "score_2nd",
+    "sel_margin",
     "dla_dim",
     "dla_lower_bound",
     "dla_status",
@@ -106,14 +113,21 @@ def run_info(js):
         "dim_space": pr.get("d"),
         "E_exact": pr.get("E0"),
         "device": (js.get("backend") or {}).get("device_used") or (js.get("backend") or {}).get("device"),
+        "stop_reason": (js.get("final") or {}).get("stop_reason"),
+        "stall": ((js.get("final") or {}).get("stall") or {}).get("wall"),
     }
 
 
 def step_rows(js):
     base = run_info(js)
     rows = []
+    E_prev = None
     for s in js["steps"]:
-        sel = (s.get("selection") or {}).get("top") or []
+        selinfo = s.get("selection") or {}
+        sel = selinfo.get("top") or []
+        t1 = abs(sel[0][1]) if sel and sel[0][1] is not None else None
+        t2 = abs(sel[1][1]) if len(sel) > 1 and sel[1][1] is not None else None
+        E = s.get("E")
         dla = s.get("dla") or {}
         fb = s.get("feedback") or {}
         beta = fb.get("beta_next")
@@ -121,7 +135,11 @@ def step_rows(js):
         r.update(
             {
                 "step": s.get("step"),
-                "E": s.get("E"),
+                "E": E,
+                "dE": (E_prev - E) if (E_prev is not None and E is not None) else None,
+                "dH": s.get("dH"),
+                "sel_dH": selinfo.get("dH"),
+                "s_chosen": selinfo.get("s_chosen"),
                 "n_params": s.get("n_params"),
                 "n_layers": s.get("n_layers"),
                 "cnots": s.get("cnots"),
@@ -133,6 +151,7 @@ def step_rows(js):
                 "chosen": " ".join(map(str, s.get("chosen") or [])),
                 "score_top": sel[0][1] if sel else None,
                 "score_2nd": sel[1][1] if len(sel) > 1 else None,
+                "sel_margin": (t1 - t2) / t1 if (t1 and t2 is not None) else None,
                 "dla_dim": dla.get("dim"),
                 "dla_lower_bound": dla.get("lower_bound"),
                 "dla_status": dla.get("status"),
@@ -150,6 +169,7 @@ def step_rows(js):
             if not isinstance(v, (list, dict)):
                 r[f"m_{k}"] = v
         rows.append(r)
+        E_prev = E if E is not None else E_prev
     return rows
 
 

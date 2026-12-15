@@ -126,6 +126,11 @@ class Generator:
             raise ValueError(f"{self.name}: generic generator needs a gfp_fn")
         return to_gfp(self.dense(), p)
 
+    def gfp_sub(self, idx, p: int = P_DEFAULT, draw: int = 0):
+        """The rows and columns `idx` of gfp(p, draw) as a sparse int64 matrix. Overridden where it can be built
+        without the d x d table (32 GB at 16 qubits)."""
+        return sp.csr_matrix(self.gfp(p, draw)[np.ix_(idx, idx)].astype(np.int64))
+
     def sentence(self, p: int = P_DEFAULT, draw: int = 0):
         return None
 
@@ -262,6 +267,27 @@ class PauliSum(Generator):
 
         return sentence_dense(self.sentence(p, draw), self.n, p)
 
+    def gfp_sub(self, idx, p=P_DEFAULT, draw=0):
+        if self.gfp_fn is not None:
+            return super().gfp_sub(idx, p, draw)
+        from hpcqc.dla.gfp import sqrt_minus_one
+
+        idx = np.asarray(idx, dtype=np.int64)
+        m, b, s = len(idx), idx.astype(np.uint64), self.sentence(p, draw)
+        pos = np.full(self.d, -1, dtype=np.int64)
+        pos[idx] = np.arange(m)
+        iota = sqrt_minus_one(p)
+        M = sp.csr_matrix((m, m), dtype=np.int64)
+        for x, z, c in zip(s.x.tolist(), s.z.tolist(), s.c.tolist()):
+            row = pos[(b ^ np.uint64(x)).astype(np.int64)]  # P|b> = i^{#Y} (-1)^{|b & z|} |b ^ x>
+            keep = np.flatnonzero(row >= 0)
+            v = c * pow(iota, (x & z).bit_count() % 4, p) % p
+            sgn = 1 - 2 * (_pc(b[keep] & np.uint64(z)).astype(np.int64) & 1)
+            M = M + sp.csr_matrix((v * sgn % p, (row[keep], keep)), shape=(m, m))
+        M.data %= p
+        M.eliminate_zeros()
+        return M
+
     def int_coeffs(self, p, draw):
         if self.generic:
             if self.by_value:
@@ -373,10 +399,32 @@ class Antisym(Generator):
         A = sp.csr_matrix(A, dtype=float)
         super().__init__(name, A.shape[0], n, support, False, meta)
         self.A = A
-        A2 = A @ A
-        self.A2 = A2
-        self._cubic = abs((A2 @ A + A)).max() < 1e-12 if A.nnz else True
-        self._sq = abs(A2 + sp.eye(A.shape[0])).max() < 1e-12 if A.nnz else False
+        self._A2 = self._flags = None
+
+    # A^2 and the two structure flags are computed on first use: the CEO pool of H8 has 2 464 operators and only the
+    # selected ones are ever exponentiated (storing every A^2 took 1.8 GB; H8 runs started at 8 GB of RAM).
+    @property
+    def A2(self):
+        if self._A2 is None:
+            self._A2 = self.A @ self.A
+        return self._A2
+
+    def _structure(self):
+        if self._flags is None:
+            A = self.A
+            A2 = A @ A if self._A2 is None else self._A2
+            cubic = bool(abs(A2 @ A + A).max() < 1e-12) if A.nnz else True
+            sq = bool(abs(A2 + sp.eye(A.shape[0])).max() < 1e-12) if A.nnz else False
+            self._flags = (cubic, sq)
+        return self._flags
+
+    @property
+    def _cubic(self):  # A^3 = -A
+        return self._structure()[0]
+
+    @property
+    def _sq(self):  # A^2 = -I
+        return self._structure()[1]
 
     def matvec(self, psi):
         if on_gpu(psi):
@@ -407,6 +455,15 @@ class Antisym(Generator):
 
         return (to_gfp(self.A.toarray(), p) * sqrt_minus_one(p)) % p
 
+    def gfp_sub(self, idx, p=P_DEFAULT, draw=0):
+        from hpcqc.dla.gfp import sqrt_minus_one, to_gfp
+
+        M = self.A[idx][:, idx].tocsr()
+        v = to_gfp(M.data, p).astype(np.int64) * sqrt_minus_one(p) % p
+        M = sp.csr_matrix((v, M.indices, M.indptr), shape=M.shape)
+        M.eliminate_zeros()
+        return M
+
 
 class SparseHermitian(Generator):
     kind = "sparse"
@@ -434,6 +491,23 @@ class SparseHermitian(Generator):
 
     def dense(self):
         return self.H.toarray().astype(DTYPE)
+
+
+class LazySparseHermitian(SparseHermitian):
+    """A SparseHermitian whose matrix is built on first use. The TSP swap mixer H_M has C(n-1, 2) entries per tour
+    (163 M at 11 cities, about 2 GB), and only fixed-mixer methods (QAOA, FALQON, dropout, PECT) apply it; growth
+    from a pool never does."""
+
+    def __init__(self, name, d, build, n=None, meta=None, generic=False, support=()):
+        Generator.__init__(self, name, d, n, support, generic, meta)
+        self._build, self._H, self._eig = build, None, None
+
+    @property
+    def H(self):
+        if self._H is None:
+            self._H = sp.csr_matrix(self._build())
+            self._build = None
+        return self._H
 
 
 # ---------------------------------------------------------------- helpers

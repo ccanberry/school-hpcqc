@@ -2156,3 +2156,70 @@ V(i,i+1) = T(i,i+1), gate-by-gate on 17 qubits, CNOT formula).
 
 **Reproduce:** `uv run --no-sync hpcqc run configs/learn/visibility_maxcut.yaml --jobs 8`;
 `uv run --no-sync hpcqc run configs/learn/tsp_pools_2opt.yaml --jobs 8`.
+
+## 20. Harder problems for the GUI and E-runs: molecule correlation and the TSP memory wall (2026-12-14)
+
+**Question.** Which larger or harder problems can be offered as presets on the laptop (author: "MaxCut up to 20,
+TSP up to 12 cities, harder molecules")?
+
+**Molecules: method.** For each geometry: correlation energy E_HF − E_FCI, and the weight of the HF determinant in
+the exact ground state of the N, S_z sector (|⟨HF|ψ_FCI⟩|²; near 1 = weakly correlated, below about 0.6 = strongly
+correlated, i.e. growth from HF needs many operators), plus the SCF check of 9.4. STO-3G, PennyLane built-in SCF.
+
+| molecule | bond (Å) | qubits | E_corr (mHa) | HF weight | SCF check | offered as |
+|---|---|---|---|---|---|---|
+| H₄ chain | 2.0 | 8 | 322 | 0.48 | 1.3e-5 (ok) | `h4_stretched` |
+| H₄ chain | 2.25 | 8 | 919 | 0.05 | 0.40 (fails) | – |
+| H₄ square | 1.5 | 8 | 328 | **0.000** | ok | – (see below) |
+| H₆ chain | 1.75 / 1.9 | 12 | 357 / 430 | 0.46 / **0.37** | ok | `h6_stretched` (1.9) |
+| H₆ chain | 2.0 | 12 | 1865 | 0.00 | 0.45 (fails) | – |
+| LiH (2e, 5o) | 3.0 | 10 | 88 | 0.72 | ok | `lih_stretched` |
+| BeH₂ | 2.5 | 14 | 189 | 0.54 | ok | `beh2_stretched` |
+| H₈ chain | 1.25 | 16 | 209 | 0.73 | ok | `h8_stretched` |
+| H₂O | 0.96 / 1.5 | 14 | 50 / 169 | 0.97 / 0.81 | ok | `h2o`, `h2o_stretched` |
+| H₂O | 1.75 / 2.0 | 14 | 769 / 1418 | 0.26 / 0.01 | fails | – |
+| N₂ CAS(6e, 6o) | 1.1 | 12 | 127 | 0.93 | ok | `n2` |
+| N₂ CAS(6e, 6o) | 1.3 / 1.6 | 12 | 694 / 568 | **0.001** | gradient exactly 0 | – |
+
+For comparison, the existing presets: H₂ 0.99, LiH 0.98, BeH₂ 0.97, H₈ (1.0 Å) 0.87, H₄ (1.5 Å) 0.75, H₆ (1.5 Å) 0.64.
+
+**Reading.**
+- The SCF check alone is not enough. For square H₄ and for N₂ CAS(6, 6) at 1.3–1.6 Å it passes (for N₂ the
+  single-excitation gradients are exactly 0, by symmetry), but the HF determinant has weight ≈ 0 in the lowest state
+  of the N, S_z sector. Either the SCF converged to a determinant of another spatial symmetry, or the lowest state of
+  the sector is not the one the HF state connects to. Growth from that HF state with symmetry-conserving excitations
+  cannot reach it, so these geometries are not offered. The SCF guard of 9.4 is kept as is. An HF-weight check
+  is now logged with every molecule (`HF_weight`, `E_corr` in the problem meta) but does not refuse.
+- The stretched presets keep the SCF converged (≤ 1.6e-9 Ha, H₄ 2.0 Å: 1.3e-5 as in 9.4) and lower the HF weight to
+  0.37–0.81. The GUI marks HF weight < 0.6 as "hard".
+
+**TSP memory wall.** The tour space stores (n−1)! tours, a permutation table per pool operator, and the swap mixer
+H_M as a sparse matrix with C(n−1, 2) entries per row. The peak memory to build it, measured:
+
+| cities | tours | peak RSS |
+|---|---|---|
+| 9 | 40 320 | 0.15 GB |
+| 10 | 362 880 | 0.92 GB |
+| 11 | 3 628 800 | > 7.4 GB after 64 s, still building (stopped by the guard script) |
+| 12 | 39 916 800 | ≈ 90 GB extrapolated |
+
+Fix (same day): the tour table is now an int8 array built directly in lexicographic order (no Python tuple list),
+the rank and length computations run in blocks, and H_M is built only when a fixed-mixer method applies it (pool
+methods never do), directly in CSR form. Outputs are identical for 4–9 cities (tour order, ranks, lengths, every
+pool table, H_M, G_all, labels, one-hot embedding: 74 of 74 fields). Peak memory after the fix: 10 cities 0.20 GB
+(was 0.92), 11 cities 1.61 GB with the 45-operator city pool (build 2.7 s, pool 49 s).
+
+Decision: the presets go up to 10 cities (`tsp7f`–`tsp10f`); 11–12 cities are left to the A100 nodes (author).
+`problems/tsp.py` refuses a tour space that needs more than 80 % of the free RAM (500 bytes per tour = problem plus
+one pool, measured; 12 cities ≈ 19 GB), with a message, instead of letting WSL run out of memory
+(`HPCQC_TSP_MEMORY_OK=1` skips the check); the estimator uses the same model. A 12-city ADAPT run is still estimated
+at months of CPU time (linear in the 40 M tours).
+
+DLA on large tour spaces: the tracker turned every generator into a dense F × F matrix (9 cities: 13–26 GB per
+generator). It now skips dim g above 5 040 tours (8 cities; status "skipped" with the reason,
+`HPCQC_DLA_FEASIBLE_MAX_D` changes the limit); the exact closure does not finish there anyway. MaxCut up to 20 qubits builds
+in under a second (pool of 1 752 operators: 1.7 GB peak); the exact dim(DLA) does not finish there.
+
+**Reproduce:** `cd scripts/bench && uv run --no-sync --project ../.. python molecule_hardness.py`;
+TSP: `python -c "from hpcqc.problems import make_problem; make_problem({'type': 'tsp', 'cities': 10})"` under
+`/usr/bin/time -v`.

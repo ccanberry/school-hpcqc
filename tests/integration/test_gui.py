@@ -163,3 +163,105 @@ def test_api_refuses_paths_outside_the_project(server):
 def test_api_system(server):
     s = server("/api/system")
     assert 0 <= s["cpu"] <= 100 and len(s["cpu_per_core"]) >= 1 and s["mem_total_gb"] > 0
+
+
+def test_catalog_method_types():
+    """The problem step offers the problems a method is made for: VQE type -> molecules and spin models,
+    QAOA type -> MaxCut / TSP / chains, general -> both."""
+    from hpcqc.gui.server import catalog
+
+    task = {m["name"]: m["task"] for m in catalog()["methods"]}
+    assert set(task.values()) <= {"vqe", "qaoa", "general"}
+    for name in ("adapt_vqe", "qubit_adapt", "ceo_adapt", "hea_vqe", "fqa", "geo_adapt", "nova_adapt", "rl_qas"):
+        assert task[name] == "vqe", name
+    for name in ("qaoa", "adapt_qaoa", "dynamic_adapt_qaoa", "ahwo_qaoa", "falqon", "quantum_dropout"):
+        assert task[name] == "qaoa", name
+    assert task["random_adapt"] == "general"
+
+
+# ------------------------------------------------------------------------------------------ fast Live / safe replies
+def test_api_live_slim_and_full_run(server, finished_run):
+    """The page asks with slim: true. A finished run then comes as a light overview (the chart numbers only), and
+    /api/live_run gives its full events when it is selected. Nothing new: nothing is sent, the file is not read."""
+    out, run = finished_run
+    from hpcqc import paths
+
+    rel, rid = str(out.relative_to(paths.ROOT)), run["run_id"]
+    full, off = read_events(live_path(str(out), rid))
+    r = server("/api/live", {"dir": rel, "offsets": {}, "slim": True})["runs"][rid]
+    assert r["slim"] and r["offset"] == off and r["sig"]
+    ev = r["events"]
+    assert [e["type"] for e in ev] == ["start"] + ["step"] * len(run["steps"]) + ["end"]
+    for a, b in zip([e["rec"] for e in ev[1:-1]], run["steps"]):
+        assert a["step"] == b["step"] and a["E"] == b["E"] and a["budget"] == b["budget"]
+        assert a["metrics"]["r"] == b["metrics"]["r"]
+        assert "selection" not in a and "views" not in a  # candidate scores and pictures only in the full run
+        if b.get("dla", {}).get("dim") is not None:
+            assert a["dla"]["dim"] == b["dla"]["dim"]
+    assert ev[0]["header"]["problem"]["name"] == run["problem"]["name"]
+    assert ev[-1]["final"]["stop_reason"] == run["final"]["stop_reason"]
+    got = server("/api/live_run", {"dir": rel, "run": rid})
+    assert got["events"] == json.loads(json.dumps(full)) and got["offset"] == off
+    again = server("/api/live", {"dir": rel, "offsets": {rid: off}, "sigs": {rid: r["sig"]}, "slim": True})
+    assert again["runs"] == {} and again["more"] == 0
+    assert "error" in server("/api/live_run", {"dir": rel, "run": "../../etc/passwd"})
+
+
+def test_api_live_slim_json_runs_and_pieces(server, finished_run, monkeypatch):
+    """Runs without a live file (from before the GUI) come from their JSON; JSON files that are not runs are skipped
+    (and not read again). A folder that takes longer than LIVE_CHUNK_S arrives in pieces: "more" counts what is
+    still to come, and the next call brings it."""
+    import shutil
+
+    from hpcqc import paths
+    from hpcqc.gui import server as S
+
+    out, run = finished_run
+    d = paths.RESULTS / "_pytest_gui_json"
+    d.mkdir(exist_ok=True)
+    try:
+        for i in range(3):
+            (d / f"old-{i}.json").write_text(json.dumps({**run, "run_id": f"old-{i}"}))
+        (d / "notes.json").write_text('{"just": "a note"}')
+        monkeypatch.setattr(S, "LIVE_CHUNK_S", 0.0)
+        monkeypatch.setattr(S, "LIVE_BATCH", 1)
+        rel, seen, more = str(d.relative_to(paths.ROOT)), {}, []
+        for _ in range(5):
+            r = server("/api/live", {"dir": rel, "offsets": {k: -1 for k in seen}, "slim": True})
+            seen.update(r["runs"])
+            more.append(r["more"])
+            if not r["more"]:
+                break
+        assert more[0] > 0 and more[-1] == 0, more  # in pieces
+        assert sorted(seen) == ["old-0", "old-1", "old-2"]
+        assert all(v["slim"] and v["source"] == "json" and v["offset"] == -1 for v in seen.values())
+        assert server("/api/live", {"dir": rel, "offsets": {}, "slim": True})["more"] == 0  # all known now
+        assert any(e["dir"] == rel for e in server("/api/experiments"))
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+
+
+def test_replies_never_contain_nan():
+    """NaN / inf are not JSON: one of them makes the browser refuse the whole reply. dumps() sends null instead."""
+    import numpy as np
+
+    from hpcqc.gui.server import dumps
+
+    out = json.loads(dumps({"a": float("nan"), "b": [1.5, float("inf"), np.float64(2.0)], 3: {"c": -float("inf")}}))
+    assert out == {"a": None, "b": [1.5, None, 2.0], "3": {"c": None}}
+    assert json.loads(dumps({"x": [1, "y"]})) == {"x": [1, "y"]}
+
+
+def test_slim_keeps_the_first_last_and_target_steps():
+    from hpcqc.gui.overview import MAX_STEPS, slim
+
+    recs = [{"step": k, "E": -k / 1000, "budget": k, "reached": k >= 537, "metrics": {"r": k / 1000, "x": float("nan")},
+             "selection": {"top": [["X0", 1.0, 1.0]]}} for k in range(1000)]  # fmt: skip
+    ev = [{"type": "start", "header": {"problem": {"name": "p"}}}] + [{"type": "step", "rec": r} for r in recs]
+    assert slim(ev) is None  # not finished: never slimmed
+    out = slim(ev + [{"type": "end", "final": {"stop_reason": "target reached", "reached": True, "steps": 999}}])
+    steps = [e["rec"]["step"] for e in out if e["type"] == "step"]
+    assert len(steps) <= MAX_STEPS + 1 and steps == sorted(set(steps))
+    assert {0, 537, 999} <= set(steps)  # first, first target hit, last
+    rec = next(e["rec"] for e in out if e["type"] == "step" and e["rec"]["step"] == 537)
+    assert rec["metrics"] == {"r": 0.537, "x": None} and "selection" not in rec

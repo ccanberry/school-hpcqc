@@ -14,12 +14,21 @@ Positions in operator names are 1-based (spec): T(i,j) swaps positions i and j, 
 from __future__ import annotations
 
 import itertools
+import math
+import os
 from collections import defaultdict
 
 import numpy as np
 
 from hpcqc.core.conventions import wire_bit
-from hpcqc.core.generators import Antisym, Diagonal, PauliSum, PermInvolution, SparseHermitian, generic_ints
+from hpcqc.core.generators import (
+    Antisym,
+    Diagonal,
+    LazySparseHermitian,
+    PauliSum,
+    PermInvolution,
+    generic_ints,
+)
 from hpcqc.problems import pools as P
 from hpcqc.problems.base import Problem, register
 
@@ -33,14 +42,33 @@ def coords_distances(n, seed):
     return xy, D / D.max()
 
 
+CHUNK = 1 << 19  # rows per block in the tour-table computations (bounds the temporaries at 11 cities)
+
+
 def tour_lengths(D, tours):
-    t = np.array(tours, dtype=np.int64)
+    """Length of every tour (rows: cities at positions 1..n-1, city 0 fixed at position 0), in blocks of rows."""
+    t = np.asarray(tours)
     if t.size == 0:
-        return np.zeros(len(tours))
-    L = D[0, t[:, 0]] + D[t[:, -1], 0]
-    for q in range(t.shape[1] - 1):
-        L = L + D[t[:, q], t[:, q + 1]]
+        return np.zeros(len(t))
+    L = np.empty(len(t))
+    for a in range(0, len(t), CHUNK):
+        b = t[a : a + CHUNK].astype(np.intp)
+        x = D[0, b[:, 0]] + D[b[:, -1], 0]
+        for q in range(b.shape[1] - 1):
+            x = x + D[b[:, q], b[:, q + 1]]
+        L[a : a + len(b)] = x
     return L
+
+
+def lex_permutations(m):
+    """All permutations of 0..m-1 in lexicographic order as an (m!, m) int8 array, the order of
+    itertools.permutations(range(m)), without Python tuples (11 cities: 36 MB instead of about 1 GB). Built from the
+    permutations of m-1 values: first value f, then those permutations mapped onto the remaining values (order kept)."""
+    P = np.zeros((1, 0), dtype=np.int8)
+    for k in range(1, m + 1):
+        P = np.vstack([np.hstack([np.full((len(P), 1), f, dtype=np.int8), (P + (P >= f)).astype(np.int8)])
+                       for f in range(k)])  # fmt: skip
+    return P
 
 
 def int_distances(n, draw, p, squared=False):
@@ -58,22 +86,29 @@ class FeasibleSpace:
 
     Tours are listed in lexicographic order (itertools.permutations of sorted cities), so the index of a tour is
     its lexicographic rank: every permutation table is computed with array operations (10 cities, 362 880 tours:
-    well under a second per table, instead of minutes of Python loops)."""
+    well under a second per table, instead of minutes of Python loops). The tour table T is an int8 array (F x m);
+    the list of tuples `tours` is made only on request (small problems: DLA integers, one-hot embedding)."""
 
     def __init__(self, n):
         self.n = n
         self.m = n - 1
         self.cities = list(range(1, n))
-        self.tours = list(itertools.permutations(self.cities))
-        self.F = len(self.tours)
-        T = np.array(self.tours, dtype=np.int64).reshape(self.F, self.m)
-        self.T = T
+        self.T = lex_permutations(self.m) + np.int8(1)  # cities 1..m, the order of itertools.permutations(cities)
+        self.F = len(self.T)
+        self._tours = None
         f = [1] * (self.m + 1)
         for k in range(1, self.m + 1):
             f[k] = f[k - 1] * k
         self._fact = np.array([f[self.m - 1 - k] for k in range(self.m)], dtype=np.int64)
-        self.R = self.rank(T[:, ::-1])
+        self.R = self.rank(self.T[:, ::-1])
         self._idx = None
+
+    @property
+    def tours(self):
+        """The tours as tuples (lexicographic order). Built on first use; avoid for large n."""
+        if self._tours is None:
+            self._tours = [tuple(r) for r in self.T.tolist()]
+        return self._tours
 
     @property
     def idx(self):
@@ -84,11 +119,13 @@ class FeasibleSpace:
 
     def rank(self, A):
         """Lexicographic rank of each row of A (rows: permutations of the cities 1..n-1) = its tour index."""
-        A = np.asarray(A, dtype=np.int64)
+        A = np.asarray(A)
         r = np.zeros(len(A), dtype=np.int64)
-        for k in range(self.m - 1):
-            smaller = (A[:, k + 1 :] < A[:, k : k + 1]).sum(axis=1)
-            r += smaller * self._fact[k]
+        for a in range(0, len(A), CHUNK):
+            B = A[a : a + CHUNK]
+            rr = r[a : a + CHUNK]
+            for k in range(self.m - 1):
+                rr += (B[:, k + 1 :] < B[:, k : k + 1]).sum(axis=1) * self._fact[k]
         return r
 
     def city_swap(self, u, v):
@@ -186,18 +223,23 @@ def feasible_pools(S: FeasibleSpace):
 
 
 def hm_generator(S: FeasibleSpace):
+    """The swap mixer H_M = sum of all city swaps, as a sparse matrix built on first use (LazySparseHermitian):
+    every row has exactly C(n-1, 2) ones, so the CSR arrays are written directly (sorted columns, no COO step)."""
     import scipy.sparse as sp
 
-    rows, cols = [], []
-    for u, v in itertools.combinations(S.cities, 2):
-        perm = S.city_swap(u, v)
-        rows.append(np.arange(S.F))
-        cols.append(perm)
-    H = sp.csr_matrix(
-        (np.ones(sum(len(r) for r in rows)), (np.concatenate(rows), np.concatenate(cols))), shape=(S.F, S.F)
-    )
-    g = SparseHermitian("HM", H, meta={"type": "mixer"})
-    g.gfp_fn = lambda p, draw: np.rint(H.toarray()).astype(np.float64) % p
+    pairs = list(itertools.combinations(S.cities, 2))
+
+    def build():
+        K = len(pairs)
+        idx = np.empty((S.F, K), dtype=np.int32 if S.F * K < 2**31 else np.int64)
+        for j, (u, v) in enumerate(pairs):
+            idx[:, j] = S.city_swap(u, v)
+        idx.sort(axis=1)
+        indptr = np.arange(0, S.F * K + 1, K, dtype=idx.dtype)
+        return sp.csr_matrix((np.ones(S.F * K), idx.ravel(), indptr), shape=(S.F, S.F))
+
+    g = LazySparseHermitian("HM", S.F, build, meta={"type": "mixer"})
+    g.gfp_fn = lambda p, draw: np.rint(g.H.toarray()).astype(np.float64) % p
     return g
 
 
@@ -218,6 +260,38 @@ def _tsp_metrics(L, opt_mask, p1_mask, feas_idx=None, Lopt=None):
         }
 
     return metrics
+
+
+TOUR_BYTES = 500  # peak per tour: the problem plus one pool of C(n-1, 2) permutation tables (measured 2026-12-14:
+#                   11 cities 1.61 GB for 3 628 800 tours = 444 B; 10 cities 0.20 GB). The swap mixer H_M adds about
+#                   20 B x C(n-1, 2) per tour when a fixed-mixer method builds it (11 cities: + 3.3 GB)
+
+
+def _check_tour_memory(n):
+    """Refuse a tour space that cannot fit in RAM before building it: a 12-city TSP has 39.9 M tours (about 100 GB),
+    and running out of memory takes the whole WSL machine down. HPCQC_TSP_MEMORY_OK=1 skips the check."""
+    if os.environ.get("HPCQC_TSP_MEMORY_OK"):
+        return
+    F = math.factorial(n - 1)
+    need = (200 * 2**20 + TOUR_BYTES * F) / 2**30
+    try:
+        import psutil
+
+        avail = psutil.virtual_memory().available / 2**30
+    except Exception:  # noqa: BLE001
+        return
+    if need > 0.8 * avail:
+        raise ValueError(
+            f"a TSP with {n} cities has {F:,} tours and needs about {need:.0f} GB of RAM to build; this machine has "
+            f"{avail:.0f} GB free. Use at most {_max_cities(avail)} cities here, or a machine with more memory."
+        )
+
+
+def _max_cities(avail_gb):
+    n = 3
+    while (200 * 2**20 + TOUR_BYTES * math.factorial(n)) / 2**30 <= 0.8 * avail_gb:
+        n += 1
+    return n
 
 
 @register("tsp")
@@ -257,8 +331,9 @@ def tsp(
         n = cities
         xy, D = coords_distances(n, seed)
     D = D * float(cost_scale)
+    _check_tour_memory(n)
     S = FeasibleSpace(n)
-    L = tour_lengths(D, S.tours)
+    L = tour_lengths(D, S.T)
     if squared:
         L = L**2
     Lopt = float(L.min())
@@ -268,7 +343,7 @@ def tsp(
     p1 = L <= 1.01 * Lopt + 1e-12
     meta = {"cities": n, "seed": seed, "encoding": encoding, "L_opt": Lopt, "F": S.F, "coords": xy.tolist(),
             "cost_scale": float(cost_scale), **custom}  # fmt: skip
-    labels = lambda k: "0-" + "-".join(map(str, S.tours[k])) if k < S.F else str(k)  # noqa: E731
+    labels = lambda k: "0-" + "-".join(map(str, S.T[k].tolist())) if k < S.F else str(k)  # noqa: E731
     if encoding == "feasible":
         HC = Diagonal("HC", L, generic=True)
         HC.gfp_fn = lambda p, draw: np.diag(S.int_lengths(draw, p, squared).astype(np.float64))

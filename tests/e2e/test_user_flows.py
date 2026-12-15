@@ -37,6 +37,13 @@ def _next(page):
     page.wait_for_timeout(300)
 
 
+def _builder(page, fam):
+    """Open the folded "Build your own problem" box and choose the problem type (already chosen when the selected
+    methods allow only one type)."""
+    page.evaluate("document.querySelector('#b-box').open = true")
+    page.click(f'[data-fam="{fam}"]')
+
+
 # ------------------------------------------------------------------------------------------ the main flow
 def test_wizard_build_run_and_watch(page):
     S = page.shots
@@ -57,7 +64,7 @@ def test_wizard_build_run_and_watch(page):
 
     # step 2: QAOA builder: set the parameters, Create, the classical optimum is drawn in red, add
     _next(page)
-    page.click('[data-fam="qaoa"]')
+    _builder(page, "qaoa")
     page.click('#b-mode button[data-v="maxcut"]')
     page.fill("#b-n", "8")
     page.select_option("#b-kind", "3regular")
@@ -206,7 +213,7 @@ def test_builder_create_shows_the_classical_optimum(page):
     page.wait_for_selector('[data-m="adapt_qaoa"]')
     page.click('[data-m="adapt_qaoa"]')
     _next(page)
-    page.click('[data-fam="qaoa"]')
+    _builder(page, "qaoa")
     page.click('#b-mode button[data-v="maxcut"]')
     expect(page.locator("#b-add")).to_be_disabled()
     info = page.locator(".b-info")
@@ -263,7 +270,7 @@ def test_vqe_builder_and_method_panel(page):
     expect(page.locator("#m-selected [data-adv]")).to_contain_text("paper defaults")  # settings collapsed
     S("ceo_adapt_selected")
     _next(page)
-    page.click('[data-fam="vqe"]')
+    _builder(page, "vqe")
     page.wait_for_selector('[data-mol="H2"]')
     page.click('[data-mol="H6"]')
     expect(page.locator(".b-info")).to_contain_text("12 qubits")

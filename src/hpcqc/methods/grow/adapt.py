@@ -402,9 +402,14 @@ class AdaptPolicy(Policy):
         <= 2 dH ||G||), with dH the energy standard deviation at the state the gradients were taken at. Invariant under
         H -> aH and G -> bG. Charge: free for a diagonal H (same samples as <H>), else one expectation (<H^2>)."""
         self._rel = None
-        if self.p["stop_rule"] != "relative":
-            return
         pr = ctx.problem
+        if self.p["stop_rule"] != "relative":
+            # diagnostic only (not charged, no effect on the run): dH at the scoring state, for the gradient split
+            try:
+                self._dH_diag = float(np.sqrt(max(energy_var(pr.H, psi)[1], 0.0)))
+            except Exception:  # noqa: BLE001
+                self._dH_diag = None
+            return
         _, var = energy_var(pr.H, psi)
         if not _diagonal(pr.H):
             ctx.budget.charge("expectation", 1)
@@ -415,6 +420,20 @@ class AdaptPolicy(Policy):
         self._dH = dH
         if self._dH0 is None:
             self._dH0 = dH
+
+    def _log_split(self, s, cands, j, g):
+        """Gradient split of the chosen operator, |g_j| = 2 dH ||G_j|| s_j (FINDINGS 3.12), as a diagnostic:
+        dH = energy spread at the scoring state, s_j in [0, 1] = how much of the possible slope operator j sees."""
+        dH = self._dH if self._rel is not None else getattr(self, "_dH_diag", None)
+        if dH is None:
+            return
+        try:
+            c = cands[int(j)]
+            nrm = self._norms.setdefault(c.name, c.gens[0].op_norm())
+            den = 2.0 * dH * nrm
+            s.info["selection"].update(dH=dH, s_chosen=float(abs(g[int(j)]) / den) if den > 1e-300 else 0.0)
+        except Exception:  # noqa: BLE001 - diagnostic only
+            pass
 
     def select(self, s, cands, scores, ctx):
         if not cands:
@@ -467,6 +486,7 @@ class AdaptPolicy(Policy):
                                "grad_norm": float(np.linalg.norm(g))}
         if self._rel is not None:
             s.info["selection"].update(max_rel=float(np.max(self._rel)), dH=self._dH, dH0=self._dH0)
+        self._log_split(s, cands, order[0], g)
         if sel == "visibility" and getattr(self, "_geo_info", None):
             gi = self._geo_info
             s.info["selection"].update(c_max=gi["c_max"], argmax_g=gi["argmax_g"], agree=gi["agree_with_gradient"])

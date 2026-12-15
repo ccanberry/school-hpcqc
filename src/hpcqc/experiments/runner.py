@@ -153,27 +153,78 @@ def _worker(args):
         return run["run_id"], traceback.format_exc()
 
 
+def _child(q, args, shares_gpu):
+    """Body of one run process (module level: spawned children on Windows and macOS import it by name)."""
+    if shares_gpu:  # cap each memory pool (8 GB card)
+        os.environ.setdefault("CUPY_GPU_MEMORY_LIMIT", str(3 * 2**30))
+    q.put(_worker(args))
+
+
+DEFAULT_JOBS = 16  # runs at a time on the laptop (22 cores): leaves 6 cores for the desktop and the DLA workers
+GPU_PARALLEL = 2  # GPU runs at a time with backend.sequential: false; 6 at once crashed the laptop's GPU driver
+
+
+def default_jobs() -> int:
+    return max(1, min(DEFAULT_JOBS, os.cpu_count() or 1))
+
+
+def uses_gpu(run, cfg) -> bool:
+    """Will this run open the GPU? Decided from the problem size, without touching CUDA: the runs are forked from
+    this process, and a child of a CUDA parent cannot use the card."""
+    import importlib.util
+
+    from hpcqc.experiments.estimate import estimate
+    from hpcqc.sim import device
+
+    if importlib.util.find_spec("cupy") is None:
+        return False
+    b, dla = cfg["backend"], cfg["diagnostics"]["dla"]
+    if dla.get("enabled", True) and dla.get("backend") == "gpu":
+        return True
+    if b.get("engine", "numpy") != "numpy":
+        return "gpu" in str(b.get("device", ""))
+    if b.get("device", "auto") != "auto":
+        return b["device"] == "gpu"
+    try:
+        e = estimate(run["method"]["name"], run["problem"], run["method"]["params"])
+    except Exception:  # noqa: BLE001 - unknown size: assume it does, so that the card is never shared by accident
+        return True
+    from hpcqc.methods.registry import get
+
+    if get(run["method"]["name"]).family == 4:  # outer search: trains on the GPU unless told otherwise
+        return bool(e.get("gpu"))
+    return (e.get("d") or 0) >= (b.get("gpu_min_dim") or device._MIN_DIM)
+
+
 def _parallel(runs, cfg, out_dir, jobs):
-    """Run up to `jobs` runs at a time, each in its own NON-daemonic forked process.
+    """Run up to `jobs` runs at a time, each in its own NON-daemonic forked process. Runs that use the GPU go one
+    at a time (backend.sequential, the default) or at most GPU_PARALLEL at a time; CPU runs fill the other slots.
 
     multiprocessing.Pool workers are daemonic and may not start children, so every run with the DLA worker process
     (diagnostics.dla.worker: true) failed under --jobs > 1 ("daemonic processes are not allowed to have children";
     found in probe P3). A child that dies without reporting (OOM kill, segfault) is reported as a failure."""
-    import multiprocessing as mp
     import queue as _q
 
-    ctx = mp.get_context("fork" if hasattr(os, "fork") else "spawn")  # Windows: spawn (no fork)
+    from hpcqc.core import procs
+
+    ctx = procs.context()
     q = ctx.Queue()
     pending = list(runs)
     active = {}
+    gpu = {r["run_id"] for r in runs if uses_gpu(r, cfg)}
+    gpu_max = 1 if cfg["backend"].get("sequential", True) else GPU_PARALLEL
 
-    def target(r):
-        q.put(_worker((r, cfg, out_dir)))
+    def next_run():
+        """The first waiting run that may start now (a GPU run waits for the card, CPU runs overtake it)."""
+        free = sum(rid in gpu for rid in active) < gpu_max
+        return next((i for i, r in enumerate(pending) if free or r["run_id"] not in gpu), None)
 
     while pending or active:
-        while pending and len(active) < jobs:
-            r = pending.pop(0)
-            p = ctx.Process(target=target, args=(r,), daemon=False)
+        while pending and len(active) < jobs and (i := next_run()) is not None:
+            r = pending.pop(i)
+            p = ctx.Process(
+                target=_child, args=(q, (r, cfg, out_dir), gpu_max > 1 and r["run_id"] in gpu), daemon=False
+            )
             p.start()
             active[r["run_id"]] = p
         try:
@@ -239,6 +290,7 @@ def run_config(
     out_dir = output_dir(cfg)
     if resume:
         runs = [r for r in runs if not os.path.exists(os.path.join(out_dir, r["run_id"] + ".json"))]
+    jobs = max(1, min(jobs or default_jobs(), len(runs)))
     est = estimate_runs(runs, cfg)
     tot = sum(v for v in est.values() if v)
     print(
@@ -263,6 +315,8 @@ def run_config(
     os.makedirs(out_dir, exist_ok=True)
     errors = []
     if jobs > 1:
+        how = "one after another" if cfg["backend"].get("sequential", True) else f"up to {GPU_PARALLEL} at a time"
+        print(f"up to {jobs} runs at a time; GPU runs {how}", flush=True)
         for rid, err in _parallel(runs, cfg, out_dir, jobs):
             print(("FAIL " if err else "done ") + rid, flush=True)
             if err:

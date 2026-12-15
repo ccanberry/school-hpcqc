@@ -79,9 +79,19 @@
       ? `<span class="badge acc" data-tip="${amps}: from 2^15 = 32 768 amplitudes the GPU is faster than the CPU (measured on this laptop: 2–20× for qubit problems; 1.7× for 9 cities, 2.2× for 10 cities in the tour encoding)">GPU recommended</span>`
       : `<span class="badge" data-tip="${amps}: below 2^15 = 32 768 amplitudes the CPU is faster (GPU kernel-launch overhead)">CPU recommended</span>`;
   };
+  let allowed = null;  // the kinds the selected methods are made for (null = both)
+  window.builderTasks = function (fams) {
+    const a = fams && fams.length ? fams.slice().sort() : null;
+    if (same(a, allowed)) return;
+    allowed = a;
+    if (allowed && B.family && !allowed.includes(B.family)) B.family = null;
+    if (allowed && allowed.length === 1 && !B.family) B.family = allowed[0];
+    render();
+  };
   function famBar() {
     const card = (v, t, d) => `<button class="tile b-fam ${B.family === v ? "sel" : ""}" data-fam="${v}"><span class="tt"><span class="nm sans">${t}</span><span class="tick">✓</span></span><span class="ds">${d}</span></button>`;
-    return `<div class="b-fams">${card("vqe", "VQE — ground-state energy", "molecules (H₂ … H₈, LiH, BeH₂) and spin chains (TFIM, Heisenberg). Pick one; qubits follow from it.")}${card("qaoa", "QAOA — combinatorial", "MaxCut graphs and travelling-salesman tours. Set the size, press Create; the classical optimum is drawn in red.")}</div>`;
+    const show = (v) => !allowed || allowed.includes(v);
+    return `<div class="b-fams">${!show("vqe") ? "" : card("vqe", "VQE — ground-state energy", "molecules (H₂ … H₈, LiH, BeH₂) and spin chains (TFIM, Heisenberg). Pick one; qubits follow from it.")}${!show("qaoa") ? "" : card("qaoa", "QAOA — combinatorial", "MaxCut graphs and travelling-salesman tours. Set the size, press Create; the classical optimum is drawn in red.")}</div>`;
   }
   function render() {
     const host = document.getElementById("b-body"); if (!host) return;

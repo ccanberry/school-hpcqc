@@ -57,12 +57,23 @@ F_TOL = 1e-6
 # ------------------------------------------------------------------ rebuilding a run
 def rebuild(run: dict):
     """Problem, pool generators, cost generator (or None) and final state of a run JSON."""
+    pr, ops, params, pool, cost, pool_name = rebuild_circuit(run)
+    return pr, pool, cost, SV.run(ops, params, pr.psi0), pool_name
+
+
+def rebuild_circuit(run: dict):
+    """Problem, circuit ops, final parameters, pool generators, cost generator (or None) and pool name of a run."""
     spec = run["problem_spec"]
     pr = make_problem(dict(spec))
     params = run["method"]["params"]
-    pool_name = params.get("pool")
+    pool_name = params.get("pool") or (getattr(pr, "default_pool", None) if "pool" in params else None)
     pool = pr.pool(pool_name) if pool_name else []
-    cost = pr.HC if params.get("cost_layer") else None
+    cl = params.get("cost_layer")
+    if cl == "auto":  # as AdaptPolicy resolves it
+        from hpcqc.problems.base import default_cost_layer
+
+        cl = default_cost_layer(pr)
+    cost = pr.HC if cl else None
     names = {g.name: g for g in pool}
     names.setdefault("HC", pr.HC)
     names.setdefault(getattr(pr.HC, "name", "HC"), pr.HC)
@@ -74,8 +85,7 @@ def rebuild(run: dict):
         if g is None:
             raise KeyError(f"generator {o['gen']!r} not in pool {pool_name!r}")
         ops.append(Op(g, o["param"], o["scale"], o["angle"], o.get("tag", "")))
-    psi = SV.run(ops, np.asarray(run["circuit"]["params"], dtype=float), pr.psi0)
-    return pr, pool, cost, psi, pool_name
+    return pr, ops, np.asarray(run["circuit"]["params"], dtype=float), pool, cost, pool_name
 
 
 # ------------------------------------------------------------------ block and algebra

@@ -46,7 +46,7 @@ def _problem_view(pr) -> dict:
                "qubits_hw": meta.get("qubits_hw"), "F": meta.get("F")}  # fmt: skip
         if S is not None and L is not None:
             k = int(np.argmin(L))
-            out["opt_tour"] = [0] + [int(c) for c in S.tours[k]]
+            out["opt_tour"] = [0] + [int(c) for c in S.T[k]]
         return out
     if pr.kind == "molecule" or "molecule" in tags:
         from hpcqc.problems.molecules import GEOM
@@ -171,7 +171,7 @@ def _tsp(pr, p, view, memo):
         feas = float(pf.sum())
     tours = memo.get("_tours")
     if tours is None:
-        tours = memo["_tours"] = np.asarray(S.tours, dtype=np.int64)  # F x m, cities 1..m at positions 1..m
+        tours = memo["_tours"] = np.asarray(S.T, dtype=np.int64)  # F x m, cities 1..m at positions 1..m
     # city x position probability (feasible part); for one-hot states also the raw qubit marginals
     P = np.zeros((m, m))
     for i in range(m):

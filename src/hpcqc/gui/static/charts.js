@@ -90,17 +90,21 @@
       const svg = this.svg;
       while (svg.firstChild) svg.removeChild(svg.firstChild);
       svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
-      let xs = [], ys = [];
-      for (const s of this.series) for (const p of s.pts) if (this._ok(p[0], p[1])) { xs.push(p[0]); ys.push(p[1]); }
-      for (const r of this.refs) if (isFinite(r.y) && (!this.o.logY || r.y > 0)) ys.push(r.y);
-      if (!xs.length) {
+      let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+      for (const s of this.series) for (const p of s.pts) {
+        if (!this._ok(p[0], p[1])) continue;
+        if (p[0] < x0) x0 = p[0]; if (p[0] > x1) x1 = p[0];
+        if (p[1] < y0) y0 = p[1]; if (p[1] > y1) y1 = p[1];
+      }
+      const any = x1 >= x0;
+      for (const r of this.refs) if (r.y !== null && isFinite(r.y) && (!this.o.logY || r.y > 0)) { y0 = Math.min(y0, r.y); y1 = Math.max(y1, r.y); }
+      if (!any) {
         this.empty.textContent = this.o.emptyText || "no data yet";
         this.empty.classList.remove("hidden");
         this.scale = null;
         return;
       }
       this.empty.classList.add("hidden");
-      let x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
       const L = this.o.logX, LY = this.o.logY;
       if (x0 === x1) { if (L) { x0 /= 2; x1 *= 2; } else { x1 = x0 + 1; } }
       else if (L) { const f = Math.pow(x1 / x0, 0.04); x0 /= f; x1 *= f; }  // markers at the ends stay whole

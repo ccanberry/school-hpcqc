@@ -446,9 +446,20 @@ def _after_step(policy, s, ctx, gens_prev, initial=False):
         cnots = hw(s.ops())[0] if hw is not None else (circuit_cnots(s.ops()) if pr.kind != "feasible" else None)
     except Exception:
         cnots = None
+    dH = None
+    try:  # energy spread dH = sqrt(<H^2> - <H>^2): 0 exactly at an eigenstate (diagnostic, not charged)
+        from hpcqc.sim import device as _D
+
+        _xp = _D.xp_of(s.psi)
+        v = pr.H.matvec(s.psi)
+        e = float(_xp.vdot(s.psi, v).real)
+        dH = float(np.sqrt(max(float(_xp.vdot(v, v).real) - e * e, 0.0)))
+    except Exception:
+        dH = None
     rec = {
         "step": s.step,
         "E": m["E"],
+        "dH": dH,
         "metrics": m,
         "n_params": s.n_params,
         "n_layers": len(s.layers),

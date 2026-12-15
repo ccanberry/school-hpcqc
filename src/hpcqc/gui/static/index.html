@@ -17,6 +17,7 @@
     <button data-view="configure" class="active">New experiment</button>
     <button data-view="live">Live <span class="dot hidden" id="live-dot"></span></button>
     <button data-view="results">Results</button>
+    <button data-view="explore">Explore</button>
   </nav>
   <div class="spacer"></div>
   <div class="meters" id="meters" title="machine load: click for details">
@@ -33,6 +34,11 @@
 <main>
 <!-- ============================================================== CONFIGURE -->
 <section class="view active" id="view-configure">
+  <div class="sum-bar" id="w-sumbar">
+    <div class="sum-title">Your experiment</div>
+    <div class="sum-items" id="w-sum"></div>
+    <button class="btn sm ghost" id="w-reset" title="start over">reset</button>
+  </div>
   <ol class="stepper" id="w-steps">
     <li data-s="0"><span class="n">1</span><span class="t">Method</span><span class="v" id="ws-0"></span></li>
     <li data-s="1"><span class="n">2</span><span class="t">Problem</span><span class="v" id="ws-1"></span></li>
@@ -48,6 +54,7 @@
         <div class="wz-head"><h2>Which method do you want to run?</h2>
           <p class="muted">Pick one method, or several to compare them on the same problems. Its settings appear below once picked.</p></div>
         <div class="row wrap" style="gap:10px;margin-bottom:12px">
+          <div class="seg" id="m-task" data-tip="What the method is made for. VQE: the ground-state energy of molecules and spin models. QAOA: combinatorial problems (MaxCut, TSP). General methods (thesis variants, controls) appear under both."></div>
           <div class="seg" id="m-fams"></div>
           <div class="search" style="flex:1;min-width:220px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input class="input" id="m-search" placeholder="Search by name, paper or rule"></div>
           <label class="switch" title="show variants (DLA-in-the-loop, ablations)"><input type="checkbox" id="m-variants"><i></i>variants</label>
@@ -59,14 +66,14 @@
       <!-- ======================================== step 2: problem -->
       <div class="wz-page hidden" data-p="1">
         <div class="wz-head"><h2>On which problem?</h2>
-          <p class="muted" id="p-lead">Only problems every selected method can run on are shown.</p></div>
+          <p class="muted" id="p-lead">Pick a method first: the problems are then filtered to what it is made for.</p></div>
         <div class="row wrap" style="gap:10px;margin-bottom:12px">
           <div class="seg" id="p-kinds"></div>
           <div class="search" style="flex:1;min-width:200px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input class="input" id="p-search" placeholder="Search problems"></div>
-          <label class="switch" title="also show problems some selected method cannot run on"><input type="checkbox" id="p-all"><i></i>show all</label>
+          <label class="switch" data-tip="Also show problems of the other type (a VQE method on MaxCut, a QAOA method on a molecule) and problems a selected method cannot run on, dimmed with the reason."><input type="checkbox" id="p-all"><i></i>show all problems</label>
         </div>
         <div class="tiles" id="p-presets"></div>
-        <details class="custom-box" id="b-box" open><summary data-tip="Choose VQE or QAOA, then a molecule, a spin chain, a graph or a set of cities. The number of qubits follows from your choice; everything else keeps its default.">Build a problem: VQE (molecule, spin chain) or QAOA (MaxCut, TSP)</summary>
+        <details class="custom-box" id="b-box"><summary data-tip="A molecule, a spin chain, a graph or a set of cities of your choice. The number of qubits follows from your choice; everything else keeps its default.">Build your own problem: another molecule, size or seed</summary>
           <div id="b-body" style="margin-top:8px"></div>
         </details>
         <details class="custom-box"><summary>Custom problem (any size or seed)</summary>
@@ -87,9 +94,11 @@
               <div class="field full"><label>Device</label>
                 <div class="seg big" id="c-device"><button data-v="auto" class="on">auto</button><button data-v="cpu">CPU</button><button data-v="gpu">GPU</button></div>
                 <span class="hint">auto uses the GPU only for state vectors large enough to gain from it.</span></div>
-              <div class="field full"><label>Runs in parallel: <b id="c-jobs-v">1</b></label>
-                <input type="range" id="c-jobs" min="1" max="22" value="1">
+              <div class="field full"><label>Runs in parallel: <b id="c-jobs-v">16</b></label>
+                <input type="range" id="c-jobs" min="1" max="22" value="16">
                 <span class="hint" id="c-jobs-hint"></span></div>
+              <div class="field full"><label class="switch"><input type="checkbox" id="c-seq" checked><i></i>sequential GPU: one GPU run at a time</label>
+                <span class="hint">On (recommended): this machine has one GPU, so its runs go one after another; CPU runs still go in parallel. Off: up to 2 runs share the GPU.</span></div>
             </div></div>
           <div class="card"><div class="hd"><h2>Limits per run</h2></div>
             <div class="bd form-grid">
@@ -160,11 +169,6 @@
       </div>
     </div>
 
-    <!-- summary -->
-    <aside class="card wz-sum">
-      <div class="hd"><h2>Your experiment</h2><div class="spacer"></div><button class="btn sm ghost" id="w-reset" title="start over">reset</button></div>
-      <div class="bd" id="w-sum"></div>
-    </aside>
   </div>
 </section>
 
@@ -186,8 +190,8 @@
   <div class="row wrap" style="gap:8px;margin:-4px 0 12px"><span class="lbl-sm">Charts</span><div class="chips" id="l-chartpick"></div></div>
   <div class="card now" id="l-now"><div class="bd" id="l-now-body"><div class="empty">Choose a result folder above, or start an experiment from “New experiment”.</div></div></div>
   <div class="live-grid">
-    <div class="card">
-      <div class="hd"><h2>Runs</h2><span class="sub" id="l-runcount"></span></div>
+    <div class="card" id="l-runs-card">
+      <div class="hd"><button class="collapse-btn" data-collapse="l-runs-card"></button><h2>Runs</h2><span class="sub" id="l-runcount"></span></div>
       <div class="runs" id="l-runs"></div>
     </div>
     <div>
@@ -236,22 +240,65 @@
     <div class="stack">
       <div class="card">
         <div class="hd">
-          <h2>Compare</h2><span class="sub">medians over seeds; [q25, q75] for quality</span><div class="spacer"></div>
+          <h2>Compare</h2><span class="sub">medians over seeds; in brackets the middle half of the seeds (25 %–75 %)</span><div class="spacer"></div>
           <span class="lbl-sm">group by</span><div class="chips" id="r-by"></div>
-          <input class="input mono" id="r-where" placeholder="filter: method=adapt_qaoa" style="width:220px;min-height:28px">
-          <button class="btn sm primary" id="r-go">Compare</button>
+          <input class="input mono" id="r-where" placeholder="filter, e.g. method=adapt_qaoa" data-tip="Only runs that match, e.g. method=adapt_qaoa or seed=0,1 (press Enter)." style="width:230px;min-height:28px">
+          <button class="btn sm primary" id="r-go" data-tip="Read the ticked folders again (the table also updates by itself when you tick a folder or change the grouping)">Compare</button>
           <button class="btn sm" id="r-figs">Make figures</button>
           <button class="btn sm ghost" id="r-open-live">Open in Live</button>
         </div>
-        <div class="bd"><div class="tbl-wrap" id="r-cmp"><div class="empty">Tick result folders on the left, then Compare.</div></div></div>
+        <div class="bd"><div class="tbl-wrap" id="r-cmp"><div class="empty">Tick result folders on the left: the table appears here. Hover a column name for what it means.</div></div></div>
       </div>
-      <div class="card">
-        <div class="hd"><h2>Runs</h2><span class="sub" id="r-n"></span></div>
+      <div class="card" id="r-runs-card">
+        <div class="hd"><button class="collapse-btn" data-collapse="r-runs-card"></button><h2>Runs</h2><span class="sub" id="r-n"></span></div>
         <div class="bd"><div class="tbl-wrap" id="r-runs"></div></div>
       </div>
       <div class="card">
         <div class="hd"><h2>Figures</h2><span class="sub">the standard dashboards (<code>hpcqc figures</code>)</span></div>
         <div class="bd"><div class="figs" id="r-figures"><div class="empty">No figures yet.</div></div></div>
+      </div>
+    </div>
+  </div>
+</section>
+<!-- ============================================================== EXPLORE -->
+<section class="view" id="view-explore">
+  <div class="results-grid">
+    <div class="card">
+      <div class="hd"><h2>Experiments</h2><span class="sub" id="x-sel"></span><div class="spacer"></div><button class="btn sm ghost" id="x-clear" data-tip="untick all">clear</button></div>
+      <div class="bd">
+        <div class="x-chosen" id="x-chosen"></div>
+        <div class="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input class="input" id="x-search" placeholder="Find an experiment"></div>
+        <div class="x-tree" id="x-dirs"></div>
+        <div class="faint x-hint">Tick to plot; tick several to compare. The bin icon moves a folder to results/_deleted/ (restorable).</div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="hd">
+        <h2>Explore</h2><span class="sub" id="x-count"></span><div class="spacer"></div>
+        <button class="btn sm ghost" id="x-reload" data-tip="read the folders again (new runs)">reload</button>
+        <button class="btn sm ghost" id="x-csv" data-tip="download the points shown as CSV">CSV</button>
+        <button class="btn sm ghost" id="x-png" data-tip="download the plot as PNG">PNG</button>
+      </div>
+      <div class="bd">
+        <div class="x-controls">
+          <label class="field"><span class="lbl-sm">method</span><select class="input" id="x-method"></select></label>
+          <label class="field"><span class="lbl-sm">data</span><select class="input" id="x-level"><option value="steps">per step</option><option value="runs">per run (final values)</option></select></label>
+          <div class="field"><span class="lbl-sm">x axis <label><input type="checkbox" id="x-logx"> log</label></span><div class="x-multi" id="x-xs"></div></div>
+          <button class="btn sm ghost x-swap" id="x-swap" data-tip="swap x and y">⇄</button>
+          <div class="field"><span class="lbl-sm">y axis <label><input type="checkbox" id="x-logy"> log</label> <button class="btn sm ghost" id="x-all" data-tip="one chart per metric that has data">all metrics</button></span><div class="x-multi" id="x-ys"></div></div>
+          <label class="field"><span class="lbl-sm">colour by</span><select class="input" id="x-c"></select></label>
+        </div>
+        <div class="x-controls">
+          <label class="field"><span class="lbl-sm">filter</span><input class="input mono" id="x-filter" placeholder="e.g. problem=maxcut6; seed=0,1; step>2" data-tip="Only points that match: name=value (several values with commas), name~text (contains), name>number, name<number; separate conditions with ;"></label>
+          <div class="field x-opts"><span class="lbl-sm">options</span><span>
+            <label><input type="checkbox" id="x-lines" checked> connect steps of a run</label>
+            <label><input type="checkbox" id="x-median"> median per colour</label>
+            <label>dot <input type="range" id="x-size" min="1" max="7" value="3" style="width:70px;vertical-align:middle"></label></span></div>
+        </div>
+        <div class="x-panels" id="x-panels"></div>
+        <div class="x-tip hidden" id="x-tip"></div>
+        <div class="x-legend" id="x-legend"></div>
+        <div class="x-desc" id="x-desc"></div>
       </div>
     </div>
   </div>
@@ -269,5 +316,6 @@
 <script src="/static/problemview.js"></script>
 <script src="/static/builder.js"></script>
 <script src="/static/app.js"></script>
+<script src="/static/explorer.js"></script>
 </body>
 </html>

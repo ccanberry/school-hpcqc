@@ -43,7 +43,8 @@ A100_SPEEDUP = 6.0  # ASSUMED, not measured (see module docstring)
 RTX = {"name": "RTX 4070 Laptop", "gpu_gb": 8.0, "ram_gb": 15.0}
 A100 = {"name": "A100 80 GB", "gpu_gb": 80.0}
 GPU_FROM_QUBITS = 15  # device auto: the engine moves to the GPU from 2^15 amplitudes
-MOLECULE_QUBITS = {"H2": 4, "H4": 8, "LiH": 10, "LiH_full": 12, "H6": 12, "BeH2": 14, "H8": 16, "H10": 20, "N2": 20}
+MOLECULE_QUBITS = {"H2": 4, "H4": 8, "LiH": 10, "LiH_full": 12, "H6": 12, "BeH2": 14, "H8": 16, "H10": 20, "N2": 20,
+                   "H2O": 14, "N2_cas": 12}
 
 # Measured inputs (probe P1 / P2): reports/generated/estimate_calibration.json. Keys are converted back to ints.
 CALIBRATION = paths.generated("estimate_calibration.json")
@@ -422,6 +423,11 @@ def estimate(method, problem, params=None, dla=False, dla_cap=30.0):
         out.setdefault("mem_kind", "state vectors (rough)")
     out["mem_gb"] = max(mem_gb, (100 * 2**20 + 64.0 * d) / 2**30)  # floor: process + a few state vectors (fits can
     #                                                                  have a negative intercept at small sizes)
+    if lane == "tsp":  # the tour tables, not the state, set the memory of a feasible TSP (problems/tsp.py TOUR_BYTES)
+        from hpcqc.problems.tsp import TOUR_BYTES
+
+        out["mem_gb"] = max(out["mem_gb"], (200 * 2**20 + TOUR_BYTES * d) / 2**30)
+        out["mem_kind"] = "host RAM (tour tables)"
     # DLA (added seconds, P1); outside the measured sizes: up to rounds x cap
     if dla and T is not None:
         cal = calibration()

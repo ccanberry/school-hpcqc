@@ -296,6 +296,76 @@ zero-gradient operator; it now stops ("stalled").
   - GUI deep link `?dir=<result folder>`.
   - **Nothing is committed since 11dfbdd.**
 
+## 2026-12-15 (evening): scheduling, large molecules, exact DLA at 16 qubits
+
+- **Scheduling:** 16 runs at a time by default (GUI and `hpcqc run`; `-v` without `--jobs` and the SLURM script keep
+  1). New config key `backend.sequential` (default true; GUI switch): runs that use the GPU go one after another while
+  CPU runs go in parallel; false = 2 GPU runs at a time. It applies inside one experiment, not across experiments.
+- **Config check without building the molecule** (`problems/base.problem_traits`): H8 review 14 s → < 0.01 s; H10
+  no longer kills the GUI server. Cost: a bad geometry (SCF guard) of a molecule above 10 qubits is reported when the
+  run starts, not by the check.
+- **DLA of molecules without the 2^n x 2^n table** (`Generator.gfp_sub`): H8 runs died at step 1 asking for 32 GB.
+  Sectors above 1 500 states use the sparse CPU closure even with `dla.backend: gpu`. A closure that cannot fit in
+  memory is now logged as "skipped" and the run goes on. The block closure stops after 3 unfinished steps in a row
+  (last value kept as the lower bound) and may use mem_cap_gb / 4.
+- **Memory:** A^2 of the excitation operators is computed on first use: CEO pool of H8 4.3 → 2.3 GB, 14 → 2.5 s.
+- **Check run** (h8_stretched, 18 steps, GPU; not a thesis result): dim g in the N, S_z sector exact up to step 16 for
+  CEO-ADAPT (8 316), then above the cap of 20 000; exact at all 18 steps for Geo-ADAPT (11 388). Peak RAM of the whole
+  PC 8.5 GB.
+- **Other computers:** README has install steps for Windows, Linux and macOS. Child processes use fork on Linux and
+  spawn elsewhere (`core/procs.py`; `--jobs` > 1 could not start on Windows before: the run target was a nested
+  function); GUI jobs no longer need the `setsid` command, which macOS does not have. Both paths are tested on Linux
+  only.
+- **Not verified:** runs at 20 qubits (H10, N2); a run on a real Mac; an install from source on Windows.
+- **Tests:** unit + integration 311 passed; browser 14 passed, 2 (large folders) skipped; new
+  `tests/unit/test_scheduling_and_large_dla.py` and one browser test.
+
+## 2026-12-15: GUI speed, fixes and tests
+
+- **Faster on the Windows drive** (docs/gui.md "Speed"): disk cache of parsed result folders
+  (`analysis/cache.py`; also used by `hpcqc figures` / `compare`; checked equal to the uncached tables on
+  results/thesis/e1_maxcut, alone and with a second folder), packed Explore data (75 → 23 MB), light Live overviews
+  with the selected run loaded in full (`gui/overview.py`, `/api/live_run`), parallel reads, answers in pieces,
+  folder list from memory, less polling. Second opening of a 480-run folder: Live 6.5 → 0.7 s, Explore 6.2 → 0.9 s.
+- **Bugs fixed:** replies with NaN/inf were invalid JSON; charts spread every point into Math.min/max (stack overflow
+  from about 100 000 points); opening the page on #explore never listed the folders; the Compare picker and Explore
+  missed an experiment started moments before; joining folders turned some number columns into text (`plot.load_rows`);
+  the page showed the configure tab until the folder scan ended.
+- **Clearer pages:** Results compares by itself, readable column names with explanations, a note when the runs solve
+  different problems; Live legend "method · pool", chart subtitles without "spec 5.3"; clearer filter and empty texts.
+- **Tests:** browser suite 15/15 (`scripts/e2e.sh`; 3 tests repaired for the folded problem builder, 5 new in
+  `tests/e2e/test_new_features.py`); new integration tests for light Live runs, pieces, NaN-free replies, the cache
+  and packed Explore data.
+
+## 2026-12-14: Explore view, four diagnostic panels
+
+- **Logged per step (diagnostic, not charged, no effect on runs):** `dH` = energy spread of the state after every
+  step (all methods); for ADAPT-type selection `selection.dH` and `selection.s_chosen` = the gradient split
+  |g_j| = 2·dH·||G_j||·s_j of the chosen operator (FINDINGS 3.12), also under the default absolute stop rule.
+  Runs from before 2026-12-14 lack these fields.
+- **`hpcqc figures`:** four new panels: (l) gradient split dH/dH_0 vs s, (m) energy gain per step, (n) selection
+  margin, (o) why the runs stopped (stop class; with `--stalls` the wall class from `diagnostics/stalls.py`, written
+  to `stalls.json`; runs that reached the target are not diagnosed).
+- **Fix:** `diagnostics/stalls.rebuild` resolved a default pool (`pool: null`) to no pool and `cost_layer: auto` to
+  true on every problem; it now resolves both as AdaptPolicy does. Earlier stall reports used explicit pools, so their
+  numbers are unaffected.
+- **GUI Explore tab** (docs/gui.md): experiment tree, any metrics on x / y as small multiples, one-method and compare
+  modes, category x for per-run comparisons, delete to `results/_deleted/`. Tests: `tests/integration/test_explore.py`.
+- **GUI New experiment:** every method has a type (VQE / QAOA / general, `gui/server.py: method_task`); the problem
+  step shows only problems of the picked methods' type unless "show all problems" (so a VQE method is no longer
+  offered MaxCut, where it stops at step 0); readable problem names, group descriptions, ★ example problem; Live
+  quality charts name their metric (e.g. "Energy error |E − E₀| per step"). dim(DLA) on / off from the estimate card
+  (step 3); "Your experiment" is now a sticky bar under the main menu. Runs lists of Live and Results fold away;
+  bin icon on the Results folders.
+- **New presets (FINDINGS 20):** MaxCut 12–20 nodes, TSP 7–10 cities (feasible) and a 16-qubit one-hot TSP-5, eight
+  harder molecules (stretched H₄/H₆/LiH/BeH₂/H₈, H₂O, stretched H₂O, N₂ CAS(6,6); new GEOM entries `H2O`, `N2_cas`).
+  Molecules log `HF_weight` and `E_corr`. Leaner tour tables (identical outputs; 10 cities 0.2 GB), H_M built on
+  first use, dim g skipped above 8 cities, TSP above the free RAM refused; 11-12 cities left to the A100. The GUI
+  caches the preset summary on disk (`~/.cache/hpcqc/gui_presets_*.json`; first build ≈ 50 s).
+- Observation (one MaxCut-6 run, not yet a finding): ADAPT-QAOA's top two candidates are often the two directions of
+  the same edge (Z_iY_j vs Y_iZ_j) with |g| equal to 4 digits, so the selection margin is ≈ 0. Check on E1 data
+  before writing it up.
+
 ## 2026-12-13: simulation model, TSP circuits, builder (not committed)
 
 - **Simulation model written down** (`docs/SIMULATION_MODEL.md`, decisions D18/D19): exact noiseless simulation,

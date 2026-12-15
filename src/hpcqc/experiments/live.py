@@ -159,16 +159,23 @@ def read_events(path: str, offset: int = 0) -> tuple[list[dict], int]:
             data = f.read()
     except OSError:
         return out, offset
+    out, used = parse_events(data)
+    return out, offset + used
+
+
+def parse_events(data: bytes) -> tuple[list[dict], int]:
+    """The complete events (lines) in `data`, and the number of bytes they take; a half-written last line is left."""
+    out = []
     end = data.rfind(b"\n")
     if end < 0:
-        return out, offset
+        return out, 0
     for line in data[: end + 1].splitlines():
         if line.strip():
             try:
                 out.append(json.loads(line))
             except json.JSONDecodeError:
                 pass
-    return out, offset + end + 1
+    return out, end + 1
 
 
 def events_from_json(run: dict) -> list[dict]:

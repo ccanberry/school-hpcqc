@@ -17,7 +17,9 @@ const api = {
 const S = {
   cat: null, problems: [], methods: [], fam: null, compat: {}, uid: 0,
   yamlMode: false, device: "auto",
-  live: { dir: null, offsets: {}, sigs: {}, sigX: {}, focusPinned: false, runs: {}, order: [], focus: null, hidden: new Set(), step: null, colorBy: "group", metric: "auto", prob: "", jobs: [], dirty: true, extra: [], offX: {}, jobsX: {} },
+  // runs: every loaded run, keyed "<folder>::<run id>"; picked: the runs in the graphs (any folder), in the order added;
+  // feeds: per folder what the page has read so far; focus: the active run (the detail panels show it)
+  live: { dir: null, feeds: {}, runs: {}, order: [], picked: [], slots: {}, auto: null, dropped: new Set(), cleared: false, focus: null, focusPinned: false, step: null, metric: "auto", jobs: [], dirty: true },
   sys: { hist: [], last: 0, latest: null },
   results: { sel: new Set(), by: ["problem", "method", "pool"], dirs: [] },
 };
@@ -38,6 +40,19 @@ function fmtT(s) {
 }
 
 /* ------------------------------------------------------------------ values typed into the forms */
+/* the classical optimizers: [key, plain name, explanation, default] per setting (core/optim.py) */
+const _SLOPE = ["gtol", "Stop when the slope is below", "Smaller = more exact angles, more iterations.", 1e-5], _IT = (n) => ["maxiter", "Most iterations", "", n];
+const OPTIMIZER = {
+  bfgs: { title: "BFGS (recommended)", text: "Uses the exact gradient and learns the curvature. Fast and precise in a noiseless simulation.", fields: [_SLOPE, _IT(500)] },
+  lbfgsb: { title: "L-BFGS-B", text: "BFGS with little memory, for several hundred angles.", fields: [_SLOPE, _IT(500)] },
+  cg: { title: "Conjugate gradient", text: "Uses the gradient, without the curvature.", fields: [_SLOPE, _IT(500)] },
+  "nelder-mead": { title: "Nelder-Mead", text: "No gradients; slow from about ten angles up. Used by the ADAPT-QAOA paper.", fields: [_IT(2000)] },
+  cobyla: { title: "COBYLA", text: "No gradients; common on real quantum computers.", fields: [_IT(2000)] },
+  powell: { title: "Powell", text: "No gradients; optimises one direction after another.", fields: [_IT(2000)] },
+  adam: { title: "Adam", text: "Small gradient steps with adaptive size, known from neural networks.", fields: [["lr", "Step size (learning rate)", "", 0.05], ["epochs", "Number of steps", "", 200]] },
+  sgd: { title: "Gradient descent", text: "Plain steps along the gradient.", fields: [["lr", "Step size (learning rate)", "", 0.05], ["epochs", "Number of steps", "", 200]] },
+  spsa: { title: "SPSA", text: "Estimates the gradient from two energies; made for noisy quantum computers.", fields: [["a", "Step size", "", 0.1], ["c", "Size of the test shift", "", 0.1], ["epochs", "Number of steps", "", 200]] },
+};
 function parseVal(txt) {
   const t = String(txt).trim();
   if (t === "") return undefined;
@@ -75,18 +90,10 @@ function parseSeeds(t) {
   if (m) { const out = []; for (let i = +m[1]; i <= +m[2]; i++) out.push(i); return out; }
   return t.replace(/[\[\]]/g, "").split(/[ ,]+/).filter(Boolean).map(Number);
 }
-function parseKV(t) {
-  const out = {};
-  String(t || "").split(",").forEach((kv) => {
-    const i = kv.indexOf(":") >= 0 ? kv.indexOf(":") : kv.indexOf("=");
-    if (i > 0) { const v = parseVal(kv.slice(i + 1)); if (v !== undefined) out[kv.slice(0, i).trim()] = v; }
-  });
-  return out;
-}
 
 /* ================================================================== CONFIGURE: a five-step flow
    1 method → 2 problem → 3 resources → 4 plots & scope → 5 review & run.  A summary on the right shows the choices. */
-const STEPS = ["method", "problem", "resources", "scope", "review"];
+const STEPS = ["method", "problem", "hyper", "run", "review"];
 const KIND_GROUPS = [
   ["", "all"], ["maxcut", "MaxCut"], ["tsp", "TSP"], ["chain", "rings & paths"], ["spin", "spin models"], ["molecule", "molecules"],
 ];
@@ -105,7 +112,6 @@ const GROUP_DESC = {
   molecule: "the ground-state energy of a small molecule · quality: |E − E₀|, chemical accuracy 1.6 mHa",
 };
 const groupOfType = (t) => ({ maxcut: "maxcut", tsp: "tsp", ring: "chain", path: "chain", tfim: "spin", heisenberg: "spin", hubbard: "spin", molecule: "molecule" }[t] || t);
-const CHART_NEEDS = { dla: "c-dla", rank: "c-rank" };
 
 /* a short name of a problem spec for messages: "H8 molecule", "10-site Heisenberg chain", "12-city TSP", ... */
 function describeSpec(spec) {
@@ -123,6 +129,7 @@ async function initConfigure() {
   S.w = { step: 0, pfilter: "" };
   const saved = JSON.parse(localStorage.getItem("hpcqc-scope") || "null");
   S.scope = { charts: new Set(saved && saved.charts ? saved.charts : CHARTS.map((c) => c.id)), metric: (saved && saved.metric) || "auto" };
+  if (saved && saved.charts) CHARTS.forEach((c) => { if (!(saved.known || CHARTS.map((x) => x.id).filter((x) => !NEW_CHARTS.includes(x))).includes(c.id)) S.scope.charts.add(c.id); });
   // method step
   $("#m-task").innerHTML = [["", "any problem"], ["vqe", "molecules & spins (VQE)"], ["qaoa", "MaxCut & TSP (QAOA)"]].map(([k, v]) => `<button data-t="${k}" class="${k === "" ? "on" : ""}">${v}</button>`).join("");
   $$("#m-task button").forEach((c) => c.onclick = () => { S.mtask = c.dataset.t || null; $$("#m-task button").forEach((x) => x.classList.toggle("on", x === c)); renderMethodList(); });
@@ -137,19 +144,22 @@ async function initConfigure() {
   $("#p-add-custom").onclick = () => { const t = $("#p-type").value; if (t) addProblem({ type: t }); };
   if (window.initBuilder) initBuilder((spec) => { addProblem(spec); S.problems[S.problems.length - 1].open = false; renderProblems(); toast(`added ${describeSpec(spec)} to the problems`); });
   // resources step
-  $("#c-seeds").innerHTML = [...S.cat.seeds_policies, "null"].map((s) => `<option value="${s}" ${s === "learn" ? "selected" : ""}>${s === "null" ? "none (no check)" : s}</option>`).join("");
-  $("#c-opt").innerHTML = S.cat.optimizers.map((o) => `<option ${o === "bfgs" ? "selected" : ""}>${o}</option>`).join("");
-  $("#c-opt-args").value = "gtol: 1e-5, maxiter: 500";
+  $("#c-seeds").innerHTML = [...S.cat.seeds_policies, "null"].map((s) => `<option value="${s}" ${s === "learn" ? "selected" : ""}>${{ learn: "learning: 9000 and up", calib: "calibration: 1090 to 1099", test: "test: 2000 and up", null: "any (no check)" }[s] || s}</option>`).join("");
+  $("#c-opt").innerHTML = Object.entries(OPTIMIZER).map(([k, o]) => `<option value="${k}">${o.title}</option>`).join("");
+  S.opt = { name: "bfgs", edits: {} };
+  $("#c-opt").onchange = () => { S.opt = { name: $("#c-opt").value, edits: {} }; renderOptimizer(); changed(); };
+  $("#h-reset").onclick = () => { if (!confirm("Set every hyperparameter back to its default?")) return; S.methods.forEach((m) => { m.edits = {}; }); S.opt = { name: "bfgs", edits: {} }; $("#c-opt").value = "bfgs"; renderHyper(); changed(); };
   $$("#c-device button").forEach((b) => b.onclick = () => { S.device = b.dataset.v; $$("#c-device button").forEach((x) => x.classList.toggle("on", x === b)); changed(); });
   $("#c-seq").onchange = changed;
   $("#c-jobs").oninput = () => { S.jobsTouched = true; $("#c-jobs-v").textContent = $("#c-jobs").value; changed(); };
   // scope step
-  renderChartPick(); applyScopeToLive(); S.live.metric = S.scope.metric;
-  $$("#s-metric button").forEach((b) => { b.classList.toggle("on", b.dataset.v === S.scope.metric); b.onclick = () => { S.scope.metric = b.dataset.v; $$("#s-metric button").forEach((x) => x.classList.toggle("on", x === b)); saveScope(); changed(); }; });
-  $("#c-dla").addEventListener("change", () => { if ($("#c-dla").checked) S.scope.charts.add("dla"); else S.scope.charts.delete("dla"); renderChartPick(); saveScope(); });
-  $("#c-rank").addEventListener("change", () => { if (!$("#c-rank").checked) S.scope.charts.delete("rank"); renderChartPick(); saveScope(); });
+  applyScopeToLive();
+
+  $("#c-dla").addEventListener("change", () => { if ($("#c-dla").checked) S.scope.charts.add("dla"); else S.scope.charts.delete("dla"); $("#c-dla-more").classList.toggle("hidden", !$("#c-dla").checked); S.methods.forEach(dropUnused); saveScope(); });
+  $("#c-name").addEventListener("input", () => { S.nameTouched = !!$("#c-name").value.trim(); });
+  $("#c-rank").addEventListener("change", () => { if (!$("#c-rank").checked) S.scope.charts.delete("rank"); saveScope(); });
   // everything typed anywhere in the flow updates the summary and the YAML
-  $$("#view-configure input, #view-configure select").forEach((e) => { if (!e.closest("#p-selected, #m-selected")) e.addEventListener("input", changed); });
+  $$("#view-configure input, #view-configure select").forEach((e) => { if (!e.closest("#p-selected, #m-selected, #h-body, #o-fields")) e.addEventListener("input", changed); });
   // navigation
   $$("#w-steps li").forEach((li) => li.onclick = () => goStep(+li.dataset.s));
   $("#w-back").onclick = () => goStep(S.w.step - 1);
@@ -175,13 +185,15 @@ function goStep(i) {
   const why = stepBlock(i);
   if (why) { toast(why, true); return; }
   S.w.step = i;
+  if (i >= 2) S.methods.forEach(dropUnused);  // the problem may have changed
   $$(".wz-page").forEach((p) => p.classList.toggle("hidden", +p.dataset.p !== i));
   $$("#w-steps li").forEach((li) => { const s = +li.dataset.s; li.classList.toggle("on", s === i); li.classList.toggle("done", s < i); li.classList.toggle("locked", !!stepBlock(s)); });
   $("#w-back").disabled = i === 0;
   $("#w-next").classList.toggle("hidden", i === STEPS.length - 1);
   $("#btn-run").classList.toggle("hidden", i !== STEPS.length - 1);
   if (i === 1) renderPresets();
-  if (i === 2) renderMachineHint();
+  if (i === 2) renderHyper();
+  if (i === 3) renderMachineHint();
   if (i >= 2) estimate();
   if (i === 4) validate();
   updateNext();
@@ -218,7 +230,7 @@ function renderMethodList() {
     const fit = methodFits(m.name);
     html += `<button class="tile ${selected.has(m.name) ? "sel" : ""} ${fit.ok ? "" : "dim"}" data-m="${m.name}" title="${esc(fit.ok ? m.doc : fit.why)}">
       <span class="tt"><span class="nm">${esc(m.name)}</span>${m.variant ? `<span class="badge var">variant</span>` : ""}<span class="tick">✓</span></span>
-      <span class="ds">${esc(m.doc)}</span><span class="rf row"><span>${esc(m.reference)}</span><span class="spacer"></span><span class="badge t-${m.task}" title="${esc(taskOf(m).tip)}">${taskOf(m).badge}</span></span></button>`;
+      <span class="ds">${docHtml(m)}</span><span class="rf row"><span>${esc(refText(m.reference))}</span><span class="spacer"></span><span class="badge t-${m.task}" title="${esc(taskOf(m).tip)}">${taskOf(m).badge}</span></span></button>`;
   }
   $("#m-list").innerHTML = html || `<div class="empty">no method matches</div>`;
   $$("#m-list .tile").forEach((e) => e.onclick = () => toggleMethod(e.dataset.m));
@@ -226,64 +238,17 @@ function renderMethodList() {
 function toggleMethod(name) {
   const i = S.methods.findIndex((m) => m.name === name);
   if (i >= 0) S.methods.splice(i, 1);
-  else S.methods.push({ uid: ++S.uid, name, meta: S.cat.methods.find((m) => m.name === name), edits: {}, seeds: "", label: "", level: 0 });
+  else S.methods.push({ uid: ++S.uid, name, meta: S.cat.methods.find((m) => m.name === name), edits: {} });
   renderMethods(); renderMethodList(); changed();
 }
-const ESSENTIAL = new Set(["pool", "select", "p_max", "eps", "p", "layers", "dt", "gamma0", "seed", "step_rule", "prune", "reopt", "angle_rule", "geo_inner", "geo_stop", "stop_err", "n_layers", "drivers", "init", "stop_rule"]);
-function shownParams(m) {
-  const P = m.meta.params;
-  if (m.level === 2) return P;
-  if (m.level === 1) return P.filter((p) => p.relevant || p.name in m.edits);
-  return P.filter((p) => p.own || p.name in m.edits || (p.relevant && ESSENTIAL.has(p.name)));
-}
+/* the picked methods, as a reminder under the list */
 function renderMethods() {
-  if (!S.methods.length) { $("#m-selected").innerHTML = ""; updateNext(); return; }
-  $("#m-selected").innerHTML = `<div class="group-title">Settings of the selected method${S.methods.length > 1 ? "s" : ""} <span class="faint" style="text-transform:none;letter-spacing:0;font-weight:500">— defaults are the published ones; a list such as <code>[city, pos]</code> sweeps a value</span></div>` + S.methods.map((m) => {
-    m.level = m.level || 0;
-    const ps = shownParams(m);
-    const nRel = m.meta.params.filter((p) => p.relevant || p.name in m.edits).length;
-    const nAll = m.meta.params.length;
-    const rows = ps.map((p) => {
-      const v = p.name in m.edits ? m.edits[p.name] : p.default;
-      return `<label title="${p.own ? "set by this method" : "class default"}">${p.own ? `<span class="own"></span>` : ""}${esc(p.name)}</label>
-        <input class="input ${p.name in m.edits ? "changed" : ""}" data-u="${m.uid}" data-k="${esc(p.name)}" data-def="${esc(showVal(p.default))}" value="${esc(showVal(v))}" placeholder="null">`;
-    }).join("");
-    const more = m.level === 0 && nRel > ps.length ? `<button class="btn sm ghost" data-lv="${m.uid}:1">+ ${nRel - ps.length} more</button>` : "";
-    const all = m.level < 2 && nAll > Math.max(nRel, ps.length) ? `<button class="btn sm ghost" data-lv="${m.uid}:2">+ ${nAll - Math.max(nRel, ps.length)} unused by its rules</button>` : "";
-    const less = m.level > 0 ? `<button class="btn sm ghost" data-lv="${m.uid}:0">fewer</button>` : "";
-    return `<div class="sel-card"><div class="h"><span class="nm">${m.name}</span><span class="badge fam">${esc(S.cat.families[m.meta.family] || "")}</span>
-      <span class="faint" style="font-size:11.5px">${esc(m.meta.reference)}</span><div class="spacer"></div>
-      <button class="btn sm ghost" data-ex="${m.name}">how it works</button><button class="btn sm ghost" data-del="${m.name}" title="remove">✕</button></div>
-      <div class="b">${m.meta.look_for ? `<div class="hint" style="margin-bottom:8px">Look for: ${esc(m.meta.look_for)}</div>` : ""}
-      <button class="btn sm ghost" data-adv="${m.uid}" data-tip="The method runs with its paper's settings unless you change them here.">${m.open ? "▾ hide advanced settings" : `▸ advanced settings${Object.keys(m.edits).length ? ` (${Object.keys(m.edits).length} changed)` : " — paper defaults"}`}</button>
-      ${m.open ? `<div class="params two" style="margin-top:6px">${rows}
-        <label>seeds</label><input class="input" data-u="${m.uid}" data-x="seeds" value="${esc(m.seeds)}" placeholder="as in Resources">
-        <label>label</label><input class="input" data-u="${m.uid}" data-x="label" value="${esc(m.label)}" placeholder="optional name"></div>
-      <div class="row wrap" style="margin-top:4px">${more}${all}${less}</div>` : ""}</div></div>`;
-  }).join("");
+  $("#m-selected").innerHTML = S.methods.length ? `<div class="group-title">Picked</div>` + S.methods.map((m) => `<div class="sel-card"><div class="h"><span class="nm">${m.name}</span><span class="faint" style="font-size:11.5px">${esc(refText(m.meta.reference))}</span>${nEdits(m) ? `<span class="badge warn">${nEdits(m)} hyperparameter${nEdits(m) > 1 ? "s" : ""} changed</span>` : ""}<div class="spacer"></div>
+      <button class="btn sm ghost" data-ex="${m.name}">how it works</button><button class="btn sm ghost" data-del="${m.name}" title="remove">✕</button></div></div>`).join("") : "";
   $$("#m-selected [data-del]").forEach((b) => b.onclick = () => toggleMethod(b.dataset.del));
-  $$("#m-selected [data-adv]").forEach((b) => b.onclick = () => { const m = S.methods.find((x) => x.uid == b.dataset.adv); m.open = !m.open; renderMethods(); });
-  $$("#m-selected [data-lv]").forEach((b) => b.onclick = () => { const [u, lv] = b.dataset.lv.split(":"); S.methods.find((x) => x.uid == u).level = +lv; renderMethods(); });
-  $$("#m-selected [data-ex]").forEach((b) => b.onclick = () => explain(b.dataset.ex));
-  $$("#m-selected input[data-u]").forEach((inp) => inp.onchange = () => {
-    const m = S.methods.find((x) => x.uid == inp.dataset.u);
-    if (inp.dataset.x) { m[inp.dataset.x] = inp.value.trim(); changed(); return; }
-    const v = parseVal(inp.value);
-    const def = m.meta.params.find((p) => p.name === inp.dataset.k).default;
-    if (v === undefined && def !== null) { delete m.edits[inp.dataset.k]; inp.value = showVal(def); }
-    else if (same(v === undefined ? null : v, def)) delete m.edits[inp.dataset.k];
-    else m.edits[inp.dataset.k] = v === undefined ? null : v;
-    inp.classList.toggle("changed", inp.dataset.k in m.edits);
-    changed();
-  });
+  $$("#m-selected [data-ex]").forEach((b) => b.onclick = () => methodPanel(b.dataset.ex, "how"));
   updateNext();
 }
-async function explain(name) {
-  openDrawer(`how ${name} works`, `<div class="empty">loading…</div>`);
-  try { const r = await api.get(`/api/explain?method=${encodeURIComponent(name)}`); $("#drawer-body").innerHTML = `<pre>${esc(r.text)}</pre>`; }
-  catch (e) { $("#drawer-body").innerHTML = `<div class="alert bad">${esc(e.message)}</div>`; }
-}
-
 /* ---------------------------------------------------------------- right-click on a method: paper, summary, how it works */
 async function methodPanel(name, tab) {
   openDrawer(name, `<div class="empty">loading…</div>`, "method");
@@ -297,15 +262,15 @@ async function methodPanel(name, tab) {
     P.arxiv_url ? `<a class="btn sm ghost" href="${P.arxiv_url}" target="_blank" data-tip="the paper's arXiv page">arXiv ${esc(P.arxiv)}</a>` : "",
     !P.arxiv_url && !P.pdf_url ? `<a class="btn sm ghost" href="${P.search_url}" target="_blank">search the paper</a>` : ""].join(" ");
   const tabs = {
-    summary: `<div class="mp-doc">${esc(m.doc)}</div>
+    summary: `<div class="mp-doc">${docHtml(m)}</div>
       <dl class="facts"><dt>family</dt><dd>${esc(m.family_name)}</dd><dt>paper</dt><dd>${cite}</dd>
       <dt>runs on</dt><dd>${esc(m.applies.join(", "))}${m.needs.length ? ` <span class="faint">(needs ${esc(m.needs.join(", "))})</span>` : ""}</dd>
       <dt>code</dt><dd>${esc(m.code_source)}</dd>
       ${m.demo.problem ? `<dt>try it on</dt><dd>${esc(m.demo.problem)}${m.demo.look_for ? ` — look for: ${esc(m.demo.look_for)}` : ""}</dd>` : ""}
       ${m.variant ? `<dt>variant</dt><dd>the same loop as its base method with a different pool or rule</dd>` : ""}</dl>
-      ${m.how.length ? `<div class="pv-h">In one paragraph</div><p>${esc(m.how[0].text.split(/\n\s*\n/)[0])}</p>` : ""}
-      ${m.related.length ? `<div class="pv-h">Related methods (right-click to open)</div>${m.related.map((r) => `<div class="mp-rel" data-method="${esc(r.name)}"><span class="mono">${esc(r.name)}</span> <span class="faint">${esc(r.doc)}</span></div>`).join("")}` : ""}`,
-    how: m.how.map((h) => `<div class="pv-h">${esc(h.h)}</div><pre class="mp-pre">${esc(h.text)}</pre>`).join("") + `<p class="hint">Assembled from the docstrings of the code that runs this method, so it cannot drift from what runs. Equations and sections refer to the paper.</p>`,
+      ${m.how.length ? `<div class="pv-h">In one paragraph</div><p>${mathHtml(m.how[0].text.split(/\n\s*\n/)[0])}</p>` : ""}
+      ${m.related.length ? `<div class="pv-h">Related methods (right-click to open)</div>${m.related.map((r) => `<div class="mp-rel" data-method="${esc(r.name)}"><span class="mono">${esc(r.name)}</span> <span class="faint">${docHtml(r)}</span></div>`).join("")}` : ""}`,
+    how: m.how.map((h) => `<div class="pv-h">${esc(h.h)}</div><pre class="mp-pre">${mathHtml(h.text)}</pre>`).join("") + `<p class="hint">Assembled from the docstrings of the code that runs this method, so it cannot drift from what runs. Equations and sections refer to the paper.</p>`,
     params: `<table class="tbl"><tr><th>parameter</th><th>default</th><th></th></tr>${m.params.map((p) => `<tr><td class="mono">${esc(p.name)}</td><td class="mono">${esc(typeof p.value === "object" ? JSON.stringify(p.value) : String(p.value))}</td><td>${p.own ? `<span class="badge acc" data-tip="this method sets this value (its paper's setting)">set by method</span>` : ""}</td></tr>`).join("")}</table>${m.params_hidden ? `<p class="hint">${m.params_hidden} parameters of rules this method does not use are hidden.</p>` : ""}<p class="hint">Change any of them per method in step 1 of “New experiment”, or with params: in a config.</p>`,
     paper: `${cite}<div style="margin:8px 0">${links}</div>${P.pdf_url ? `<iframe class="mp-pdf" src="${P.pdf_url}#view=FitH"></iframe>` : `<p class="hint">No local PDF of this paper in the Thesis Papers folder${P.arxiv_url ? "; the arXiv link opens it." : "."}</p>`}`,
     code: `<dl class="facts"><dt>source</dt><dd>${esc(m.code_source)}</dd><dt>class</dt><dd class="mono">${esc(m.code.class)}</dd><dt>file</dt><dd class="mono">${esc(m.code.file)}</dd></dl>
@@ -319,25 +284,238 @@ async function methodPanel(name, tab) {
   $("#drawer-title").textContent = `${m.name} · ${m.reference}`;
   show(tab || "summary");
 }
-function methodMenu(ev, name) {
+/* one-line descriptions as the page shows them */
+const docHtml = (m) => (/^Family 4: /.test(m.doc) ? "search with the official code of the paper (needs its adapter)" : mathHtml(m.doc));
+const refText = (t) => (/^spec /.test(t) ? "this thesis" : t);
+/* A small menu at the mouse: items = [[label, action, "off" | "danger" | "sep"], ...] */
+function popupMenu(ev, title, items) {
   ev.preventDefault();
   let menu = $("#ctx-menu");
   if (!menu) {
     menu = document.createElement("div"); menu.id = "ctx-menu"; menu.className = "ctx-menu hidden"; document.body.appendChild(menu);
     document.addEventListener("click", () => menu.classList.add("hidden"));
-    document.addEventListener("scroll", () => menu.classList.add("hidden"), true);
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape") menu.classList.add("hidden"); });
+    document.addEventListener("wheel", () => menu.classList.add("hidden"), { passive: true });  // not "scroll": the page redraws lists by itself
   }
-  menu.innerHTML = `<div class="ctx-h mono">${esc(name)}</div>` + [["paper", "Paper"], ["summary", "Summary"], ["how", "How it works"], ["params", "Parameters"], ["code", "Code"]].map(([k, t]) => `<button data-t="${k}">${t}</button>`).join("");
+  menu.innerHTML = `<div class="ctx-h mono">${esc(title)}</div>` + items.map(([t, , cls, key], i) => (cls === "sep" ? `<div class="ctx-sep"></div>` : `<button data-i="${i}" ${key ? `data-t="${key}"` : ""} class="${cls || ""}" ${cls === "off" ? "disabled" : ""}>${esc(t)}</button>`)).join("");
   menu.classList.remove("hidden");
-  menu.style.left = Math.min(ev.clientX, innerWidth - 190) + "px"; menu.style.top = Math.min(ev.clientY, innerHeight - 220) + "px";
-  $$("button", menu).forEach((b) => b.onclick = (e) => { e.stopPropagation(); menu.classList.add("hidden"); methodPanel(name, b.dataset.t); });
+  menu.style.left = Math.min(ev.clientX, innerWidth - menu.offsetWidth - 8) + "px"; menu.style.top = Math.min(ev.clientY, innerHeight - menu.offsetHeight - 8) + "px";
+  $$("button", menu).forEach((b) => b.onclick = (e) => { e.stopPropagation(); menu.classList.add("hidden"); items[+b.dataset.i][1](); });
+}
+const METHOD_TABS = [["paper", "Paper"], ["summary", "Summary"], ["how", "How it works"], ["params", "Parameters"], ["code", "Code"]];
+function methodMenu(ev, name) { popupMenu(ev, name, METHOD_TABS.map(([k, t]) => [t, () => methodPanel(name, k), "", k])); }
+function runMenu(ev, id) {
+  const L = S.live, r = L.runs[id];
+  if (!r) return;
+  const lb = runLabel(r), on = L.picked.includes(id), busy = r.status === "running";
+  const known = S.cat && S.cat.methods.some((m) => m.name === lb.m);
+  popupMenu(ev, `${lb.m} · ${lb.p}`, [
+    on ? ["Remove from the graphs", () => unpickRun(id)] : ["Add to the graphs", () => pickRuns([id])],
+    ["Show its details", () => pickRuns([id], true)],
+    ["", null, "sep"],
+    [busy ? "Run again (still running)" : "Run again…", () => runAgain(r.dir, [r]), busy ? "off" : ""],
+    lacksDla(r) ? ["Run dim(DLA) now", () => addDla([r])] : [dlaState(r), null, "off"],
+    ["Open folder in file browser", () => openFolder(r.dir)],
+    [busy ? "Delete run (still running)" : "Delete run…", () => deleteRuns([id]), busy ? "off" : "danger"],
+    ...(known ? [["", null, "sep"], ...METHOD_TABS.map(([k, t]) => [`${t} (${lb.m})`, () => methodPanel(lb.m, k), "", k])] : []),
+  ]);
+}
+function folderMenu(ev, dir) {
+  const d = S.results.dirs.find((x) => x.dir === dir);
+  const busy = !!(d && d.running), run = (t, f) => (busy ? [t.replace("…", "") + " (still running)", null, "off"] : [t, f]);
+  const n = d ? Math.max(d.runs, d.live) : 0, here = S.live.dir === dir && $("#view-live").classList.contains("active");
+  popupMenu(ev, `Folder ${dir.replace(/^results\//, "")}${n ? ` · ${n} run${n === 1 ? "" : "s"}` : ""}`, [
+    ...(here ? [] : [["Open in Live", () => openLive(dir)]]),
+    ["Add all its runs to the graphs", () => { if (!S.live.dir) openLive(dir); else { switchView("live"); addFolder(dir); } }],
+    ["Show its table in Results", () => { S.results.sel = new Set([dir]); S.results.dirsKey = null; switchView("results"); renderDirList(); autoCompare(); }],
+    ["Open in file browser", () => openFolder(dir)],
+    ["Copy the folder path", () => navigator.clipboard.writeText(dir).then(() => toast(`copied ${dir}`), () => toast(dir))],
+    ["", null, "sep"],
+    run("Run dim(DLA) now (runs without it)", () => addDlaFolder(dir)),
+    run("Continue its unfinished runs…", () => runAgain(dir)),
+    run("Run all its runs again…", () => runAgain(dir, null, true)),
+    ["", null, "sep"],
+    d && d.running ? ["Delete folder (still running)", null, "off"] : ["Delete folder…", () => deleteExperiment(dir, d ? Math.max(d.runs, d.live) : 0), "danger"],
+  ]);
+}
+/* dim(DLA) for finished runs that were made without it (hpcqc add-dla): nothing is run again, only the dim(DLA) graph
+   fills, one step after the other, while it is computed. The server keeps a queue: some run, the others wait. */
+const dlaItems = (...st) => ((S.dla || {}).items || []).filter((x) => st.includes(x.state));
+const dlaItem = (r) => dlaItems("running", "waiting").find((x) => x.dir === r.dir && x.run === r.rid);
+const hasDla = (s) => !!(s.dla && s.dla.status);
+const lacksDla = (r) => !!(r && r.final && r.steps.length) && !r.hasDla && r.steps.some((s) => !hasDla(s)) && !dlaItem(r);
+function dlaState(r) {
+  const x = dlaItem(r);
+  return x ? `dim(DLA) is ${x.state === "running" ? "being computed" : "waiting in the queue"}` : r.final ? "dim(DLA) is already there" : "dim(DLA): only for finished runs";
+}
+async function addDlaFolder(dir) {
+  if (S.live.dir !== dir || !$("#view-live").classList.contains("active")) openLive(dir);
+  if (await queueDla({ [dir]: null })) {
+    const t = new Set(dlaItems("running", "waiting").filter((x) => x.dir === dir).map((x) => x.run));
+    const show = () => pickRuns(S.live.order.filter((id) => S.live.runs[id].dir === dir && t.has(S.live.runs[id].rid)).slice(0, Math.max(0, MANY_RUNS - S.live.picked.length)));
+    if (S.live.order.length) show(); else setTimeout(show, 1500);
+  }
+}
+async function addDla(runs) {
+  if (!runs.length) return;
+  const by = {};
+  runs.forEach((r) => (by[r.dir] = by[r.dir] || []).push(r.rid));
+  pickRuns(runs.map((r) => r.id));
+  await queueDla(by);
+}
+async function queueDla(by) {
+  let n = 0;
+  for (const [dir, rids] of Object.entries(by)) {
+    try { const r = await api.post("/api/add_dla", { dir, runs: rids }); S.dla = r; n += r.added.length; }
+    catch (e) { toast("dim(DLA) not started: " + e.message, true); }
+  }
+  if (!n) { toast("nothing to compute: these runs have dim(DLA) already"); return 0; }
+  S.scope.charts.add("dla"); saveScope();  // the graph switches itself on
+  toast(`${n} run${n === 1 ? "" : "s"} in the dim(DLA) queue: the graph fills step by step`);
+  $('#l-charts .chart-card[data-c="dla"]').scrollIntoView({ behavior: "smooth", block: "nearest" });
+  S.live.dirty = true; renderLive(); renderQueue();
+  return n;
+}
+async function setQueue(body) {
+  try { S.dla = await api.post("/api/dla_jobs", body); } catch (e) { toast("the queue did not change: " + e.message, true); return; }
+  S.live.dirty = true; renderLive(); renderQueue();
+}
+async function pollDla() {
+  const before = new Map(dlaItems("running", "waiting").map((x) => [x.id, x]));
+  let r;
+  try { r = await api.get("/api/dla_jobs"); } catch (e) { return; }
+  S.dla = r;
+  const L = S.live, over = r.items.filter((x) => before.has(x.id) && !["running", "waiting"].includes(x.state));
+  for (const x of over) {
+    const run = Object.values(L.runs).find((y) => y.dir === x.dir && y.rid === x.run);
+    if (x.state === "done" && run) run.hasDla = true;
+    if (x.state === "failed") toast(`dim(DLA) of ${x.method} on ${x.problem}: ${x.note}`, true);
+    if (run && run.source === "json") { delete feed(x.dir).offsets[x.run]; delete L.runs[run.id]; }  // no live file: read the JSON again
+  }
+  if (over.length) {
+    if (!dlaItems("running", "waiting").length) toast("dim(DLA): the queue is finished");
+    L.lastPoll = 0; L.dirty = true; renderLive();
+    if (window.refreshExploreDirs) window.refreshExploreDirs(true);
+  }
+  renderQueue();
+}
+/* what runs and what waits: the experiments of every folder and the dim(DLA) computations */
+function renderQueue() {
+  const jobs = (S.jobsAll || []).filter((j) => j.state === "running"), on = dlaItems("running"), wait = dlaItems("waiting"), exps = (S.dla || {}).experiments || [], L = S.live;
+  runButton();
+  $("#l-queue-card").classList.toggle("hidden", !(jobs.length + on.length + wait.length + exps.length));
+  if (S.dla && document.activeElement !== $("#q-exp")) $("#q-exp").value = String(S.dla.exp_parallel || 1);
+  $("#q-sub").textContent = [jobs.length && `${jobs.length} experiment${jobs.length === 1 ? "" : "s"} running`, on.length && `${on.length} dim(DLA) running`, wait.length + exps.length && `${wait.length + exps.length} waiting`].filter(Boolean).join(" · ");
+  $("#q-cancel").classList.toggle("hidden", !(wait.length + exps.length));
+  if (S.dla && document.activeElement !== $("#q-par")) $("#q-par").value = String(S.dla.parallel);
+  const bar = (n, of) => `${n} of ${of} steps<div class="q-bar"><i style="width:${(100 * n / Math.max(1, of)).toFixed(1)}%"></i></div>`;
+  const html = jobs.map((j) => `<div class="q-row"><span class="st running"><span class="pulse" style="display:inline-block;margin-right:4px"></span>running</span><span>experiment <a href="#" data-open="${esc(j.dir)}"><b>${esc(expName(j.dir))}</b></a></span><span class="faint">for ${fmtT(j.elapsed_s)}</span><button class="btn sm" data-stop="${esc(j.id)}">stop</button></div>`)
+    .concat(on.map((x) => { const r = Object.values(L.runs).find((y) => y.dir === x.dir && y.rid === x.run), n = Math.max(x.step ? x.step + 1 : 0, r ? r.steps.filter(hasDla).length : 0); return `<div class="q-row"><span class="st running"><span class="pulse" style="display:inline-block;margin-right:4px"></span>running</span><span>dim(DLA) of <b>${esc(x.method)}</b> on <b>${esc(x.problem)}</b> <span class="faint">${esc(expName(x.dir))}</span></span><span>${bar(Math.min(n, x.steps), x.steps)}</span><button class="btn sm" data-cancel="${esc(x.id)}">stop</button></div>`; }))
+    .concat(exps.map((x, i) => `<div class="q-row wait"><span>waiting ${i + 1}</span><span>experiment <b>${esc(expName(x.dir))}</b></span><span>${i ? `<a href="#" data-first="${esc(x.id)}">run it next</a>` : `<span class="faint">next</span>`}</span><button class="btn sm ghost" data-cancel="${esc(x.id)}">cancel</button></div>`))
+    .concat(wait.map((x, i) => `<div class="q-row wait"><span>waiting ${i + 1}</span><span>dim(DLA) of <b>${esc(x.method)}</b> on <b>${esc(x.problem)}</b> <span class="faint">${esc(expName(x.dir))}</span></span><span class="faint">${x.steps} steps</span><button class="btn sm ghost" data-cancel="${esc(x.id)}">cancel</button></div>`)).join("");
+  if (html === S.queueHtml) return;
+  S.queueHtml = html;
+  $("#l-queue").innerHTML = html;
+  $$("#l-queue [data-open]").forEach((a) => a.onclick = (e) => { e.preventDefault(); openLive(a.dataset.open); });
+  $$("#l-queue [data-first]").forEach((a) => a.onclick = (e) => { e.preventDefault(); setQueue({ first: a.dataset.first }); });
+  $$("#l-queue [data-cancel]").forEach((b) => b.onclick = () => setQueue({ cancel: [b.dataset.cancel] }));
+  $$("#l-queue [data-stop]").forEach((b) => b.onclick = async () => { if (confirm("Stop this experiment (all its runs)?")) { try { await api.post("/api/stop", { id: b.dataset.stop }); toast("stopping…"); pollJobs(); } catch (e) { toast("could not stop it: " + e.message, true); } } });
+}
+/* runs: just these, from the beginning; none: the unfinished ones; fresh: all from the beginning */
+async function runAgain(dir, runs, fresh) {
+  const what = runs ? `Run ${runs.map((r) => { const lb = runLabel(r); return `${lb.m} on ${lb.p}`; }).join(", ")} again?` : fresh ? `Run every run of ${expName(dir)} again from the beginning?` : `Run the unfinished runs of ${expName(dir)}?`;
+  if (!confirm(what + (runs || fresh ? "\n\nThe old results move to results/_deleted, so you can still get them back." : "\n\nFinished runs are kept."))) return;
+  const L = S.live, others = L.picked.filter((id) => !(L.runs[id] && L.runs[id].dir === dir));
+  let r;
+  try { r = await api.post("/api/run_again", { dir, runs: runs ? runs.map((x) => x.rid) : null, fresh: !!fresh }); }
+  catch (e) { toast("not started: " + e.message, true); return; }
+  if (r.queued) { queued(r); return; }
+  toast(`started again: ${r.job.config}`);
+  pollJobs().catch(() => {});
+  if (L.dir !== dir || !runs) { openLive(dir, true); return; }
+  // one run of the folder on the page: the other runs stay in the graphs
+  for (const x of runs) { forgetRun(x.id); L.dropped.delete(x.id); }
+  L.picked = [...others, ...L.picked.filter((id) => L.runs[id] && L.runs[id].dir === dir)];
+  L.auto = dir; for (const id of L.order) if (L.runs[id].dir === dir && !L.picked.includes(id)) L.dropped.add(id);
+  L.focusPinned = false; L.gen++; L.dirty = true; pollLive();
+}
+/* ------------------------------------------------ save graphs: files in <experiment>/graphs, white background, with the
+   title and the colour key, so that they can go into a document as they are */
+const chartTitle = (id) => $(`#l-charts .chart-card[data-c="${id}"] h2`).textContent;
+function chartMenu(ev, id) {
+  popupMenu(ev, chartTitle(id), [
+    ["Save as picture (PNG)", () => saveGraph(id, "png")],
+    ["Save as vector graphic (SVG)", () => saveGraph(id, "svg")],
+    ["Save the numbers (CSV)", () => saveGraph(id, "csv")],
+    ["", null, "sep"],
+    ["Save all graphs in one picture", () => saveAllGraphs()],
+  ]);
+}
+function chartSvg(id) {  // -> {text, w, h} or null without data
+  const ch = S.charts[id];
+  if (!ch || !ch.scale) return null;
+  const root = document.documentElement, was = root.dataset.theme;
+  root.dataset.theme = "light";  // read the light colours; nothing is painted in between
+  const cs = getComputedStyle(root), v = (s) => String(s).replace(/var\((--[\w-]+)\)/g, (_, k) => cs.getPropertyValue(k).trim() || "#000");
+  const ink = v("var(--ink-2)"), dark = v("var(--ink)"), line = v("var(--border)"), axis = v("var(--ink-3)");
+  root.dataset.theme = was;
+  const light = (c) => { const k = PALETTE.dark.indexOf(c); return k >= 0 ? PALETTE.light[k] : c === OTHER.dark ? OTHER.light : c; };
+  const { W, H } = ch.scale, key = ch.series.filter((s) => s.pts.some((p) => p[1] !== null && p[1] !== undefined) && !/ \(params\)$/.test(s.name));
+  const perRow = Math.max(1, Math.floor(W / 230)), rows = Math.ceil(key.length / perRow), top = 30, h = top + H + 12 + rows * 17 + 6;
+  const g = ch.svg.cloneNode(true);
+  $$("*", g).forEach((e) => {
+    for (const a of ["fill", "stroke"]) if (e.getAttribute(a)) e.setAttribute(a, light(v(e.getAttribute(a))));
+    e.removeAttribute("style");
+  });
+  $$("text", g).forEach((t) => { t.setAttribute("fill", ink); });
+  $$(".grid line", g).forEach((t) => t.setAttribute("stroke", line));
+  $$(".axis line", g).forEach((t) => t.setAttribute("stroke", axis));
+  const k = key.map((s, i) => { const x = 10 + (i % perRow) * ((W - 10) / perRow), y = top + H + 20 + Math.floor(i / perRow) * 17; return `<line x1="${x}" x2="${x + 20}" y1="${y - 4}" y2="${y - 4}" stroke="${light(s.color)}" stroke-width="3"${s.dash ? ` stroke-dasharray="${s.dash}"` : ""}/><text x="${x + 26}" y="${y}" fill="${ink}">${esc(s.name)}</text>`; }).join("");
+  const text = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${h}" viewBox="0 0 ${W} ${h}" font-family="Helvetica, Arial, sans-serif" font-size="11"><rect width="${W}" height="${h}" fill="#ffffff"/><text x="10" y="19" font-size="13.5" font-weight="bold" fill="${dark}">${esc(chartTitle(id))}</text><g transform="translate(0 ${top})">${new XMLSerializer().serializeToString(g).replace(/^<svg[^>]*>|<\/svg>$/g, "")}</g>${k}</svg>`;
+  return { text, w: W, h };
+}
+const svgImage = (text) => new Promise((ok, bad) => { const im = new Image(); im.onload = () => ok(im); im.onerror = () => bad(new Error("the browser could not draw the graph")); im.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(text); });
+async function toPng(parts, cols) {  // 3 pixels per screen pixel: sharp in print
+  const k = 3, w = Math.max(...parts.map((p) => p.w)), hs = [];
+  parts.forEach((p, i) => { const r = Math.floor(i / cols); hs[r] = Math.max(hs[r] || 0, p.h); });
+  const cv = document.createElement("canvas"); cv.width = w * cols * k; cv.height = hs.reduce((a, b) => a + b, 0) * k;
+  const c = cv.getContext("2d"); c.fillStyle = "#fff"; c.fillRect(0, 0, cv.width, cv.height);
+  for (let i = 0; i < parts.length; i++) c.drawImage(await svgImage(parts[i].text), (i % cols) * w * k, hs.slice(0, Math.floor(i / cols)).reduce((a, b) => a + b, 0) * k, parts[i].w * k, parts[i].h * k);
+  return cv.toDataURL("image/png").split(",")[1];
+}
+async function storeGraph(name, ext, body) {
+  const r = await api.post("/api/save_graph", { dir: S.live.dir || "results", name, ext, ...body });
+  toast(`saved: ${r.path}`);
+}
+async function saveGraph(id, ext) {
+  try {
+    const ch = S.charts[id], svg = chartSvg(id);
+    if (!svg) { toast("this graph has no data yet"); return; }
+    if (ext === "png") await storeGraph(chartTitle(id), ext, { base64: await toPng([svg], 1) });
+    else if (ext === "svg") await storeGraph(chartTitle(id), ext, { text: svg.text });
+    else {
+      const q = (x) => (/[",\n]/.test(String(x ?? "")) ? `"${String(x).replace(/"/g, '""')}"` : x ?? "");
+      const rows = [["experiment", "run_id", "line", CHARTS.find((c) => c.id === id).x, chartTitle(id), "only_lower_bound"]];
+      for (const s of ch.series) { const r = S.live.runs[s.run] || {}; s.pts.forEach((p, i) => { if (p[1] !== null && p[1] !== undefined) rows.push([expName(r.dir), r.rid, s.name, p[0], p[1], s.lower && s.lower.has(i) ? 1 : 0]); }); }
+      await storeGraph(chartTitle(id), ext, { text: rows.map((r) => r.map(q).join(",")).join("\n") + "\n" });
+    }
+  } catch (e) { toast("not saved: " + e.message, true); }
+}
+async function saveAllGraphs() {
+  const ids = CHARTS.map((c) => c.id).filter((id) => !$(`#l-charts .chart-card[data-c="${id}"]`).classList.contains("hidden")), parts = ids.map(chartSvg).filter(Boolean);
+  if (!parts.length) { toast("nothing to save: the graphs have no data yet"); return; }
+  try { await storeGraph("all graphs", "png", { base64: await toPng(parts, parts.length > 1 ? 2 : 1) }); } catch (e) { toast("not saved: " + e.message, true); }
+}
+async function openFolder(dir) {
+  try { const r = await api.post("/api/open_folder", { dir }); toast(`opening ${r.path}`); }
+  catch (e) { toast("could not open the file browser: " + e.message, true); }
 }
 // right-click on anything that names a method: method tiles, selected-method cards, runs in Live, related lists
 document.addEventListener("contextmenu", (ev) => {
-  const el = ev.target.closest("[data-m], [data-method], [data-ex], .run-row");
+  const el = ev.target.closest("[data-m], [data-method], [data-ex], .run-row, .pick");
   if (!el) return;
-  let name = el.dataset.m || el.dataset.method || el.dataset.ex;
-  if (!name && el.classList.contains("run-row")) { const r = S.live.runs[el.dataset.r]; name = r && r.header && r.header.method && r.header.method.name; }
+  if (el.matches(".run-row, .pick")) { runMenu(ev, el.dataset.r || el.dataset.p); return; }
+  const name = el.dataset.m || el.dataset.method || el.dataset.ex;
   if (!name || !S.cat || !S.cat.methods.some((m) => m.name === name)) return;
   methodMenu(ev, name);
 });
@@ -520,15 +698,167 @@ function renderProblems() {
   updateNext(); renderSummary();
 }
 
-/* ---------------------------------------------------------------- step 3: resources */
+/* ---------------------------------------------------------------- step 3: hyperparameters */
+const SRC = { paper: ["paper", "src-paper"], code: ["authors' code", "src-code"], ours: ["our choice", "src-ours"] };
+const srcBadge = (p) => `<span class="badge ${SRC[p.src][1]}" data-tip="${esc((p.src === "paper" ? "From the paper" : p.src === "code" ? "From the authors' code" : "Not a value of the paper") + (p.note ? ": " + p.note : "."))}">${SRC[p.src][0]}</span>`;
+/* "maxcut", "molecule", ... of a chosen problem; the one-hot TSP has other pools than the tour encoding */
+function problemKind(p) {
+  const s = Object.assign({}, p.spec.preset ? S.cat.presets.find((x) => x.preset === p.spec.preset) : {}, p.spec, p.edits);
+  return s.type === "tsp" && s.encoding && s.encoding !== "feasible" ? "onehot" : s.type;
+}
+const COST_KINDS = new Set(["maxcut", "tsp", "onehot", "ring", "path"]);
+const paramValue = (m, name) => (name in m.edits ? m.edits[name] : (m.meta.params.find((p) => p.name === name) || {}).default);
+function paramShown(m, p) {
+  if (p.name in m.edits) return true;
+  if (p.unused || p.name === "seed") return false;
+  const kinds = S.problems.map(problemKind), cl = paramValue(m, "cost_layer");
+  if (p.scope === "molecule" && kinds.length && !kinds.includes("molecule")) return false;
+  if (p.scope === "cost" && (cl === false || (kinds.length && !kinds.some((k) => COST_KINDS.has(k))))) return false;
+  return Object.entries(p.when || {}).every(([k, vs]) => vs.some((v) => same(v, paramValue(m, k))));
+}
+/* why a thesis experiment does not apply to this method with the chosen problems and settings (null: it does) */
+function blocked(m, p) {
+  if (p.na) return p.na;
+  const hit = (p.block || []).find((b) => Object.entries(b.if).every(([k, vs]) => vs.some((v) => same(v, paramValue(m, k)))));
+  if (hit) return hit.why;
+  const kinds = [...new Set(S.problems.map(problemKind))].filter((k) => S.cat.pools[k]);
+  const pool = (k) => paramValue(m, "pool") || S.cat.pools[k].default;
+  if (p.name === "gamma0_unit" && kinds.length && !kinds.some((k) => COST_KINDS.has(k))) return "Only for problems with a cost step (MaxCut, tours, rings).";
+  if (p.name === "sat_stop" && !$("#c-dla").checked) return "Switch on “dim(DLA) after every step” in Run settings first.";
+  if (p.name === "stall_escape" && kinds.length && !kinds.some((k) => S.cat.pools[k].escape.includes(pool(k)))) return "The energy drop has no simple formula for the operators of this pool.";
+  if (p.name === "pool_filter" && kinds.length) {
+    const r = kinds.map((k) => (S.cat.pools[k].filter || {})[pool(k)]);
+    if (!r.includes("some")) return r.includes("none") ? "It would remove every operator of this pool." : r.includes("all") ? "Every operator of this pool already has the symmetry: nothing to remove." : "No symmetry is built in for this kind of problem.";
+  }
+  return null;
+}
+/* a setting goes back to its default when the rule it belongs to is switched off, or when it no longer applies */
+function dropUnused(m) {
+  const off = m.meta.params.filter((p) => p.name in m.edits && (blocked(m, p) || Object.entries(p.when || {}).some(([k, vs]) => !vs.some((v) => same(v, paramValue(m, k))))));
+  off.forEach((p) => delete m.edits[p.name]);
+  if (off.length) dropUnused(m);
+}
+const nEdits = (m) => Object.keys(m.edits).length;
+function changedText() {
+  const n = S.methods.reduce((a, m) => a + nEdits(m), 0) + Object.keys(S.opt.edits).length + (S.opt.name !== "bfgs" ? 1 : 0);
+  return n ? `${n} changed` : "all at default";
+}
+/* the number behind "automatic" for the chosen problems (problems/base.py: default_pmax; grow/adapt.py: eps) */
+function autoValue(m, name) {
+  if (name !== "p_max" && name !== "eps") return null;
+  const vals = S.problems.map((p) => {
+    const k = problemKind(p), cl = paramValue(m, "cost_layer"), pool = paramValue(m, "pool");
+    if (name === "eps") return (cl === "auto" ? COST_KINDS.has(k) : cl) ? 0.001 : 0.0001;
+    if (k === "molecule") return pool === "qubit" ? 80 : 40;
+    if (k === "ring" || k === "path") return 3 * (Object.assign({}, p.spec.preset ? S.cat.presets.find((x) => x.preset === p.spec.preset) : {}, p.spec, p.edits).n || 6);
+    return k === "tsp" || k === "onehot" ? 60 : 40;
+  });
+  return vals.length && vals.every((v) => v === vals[0]) ? vals[0] : null;
+}
+function defaultText(p) {
+  if (p.kind === "choice") { const c = p.choices.find(([v]) => same(v, p.default)); return c ? c[1] : showVal(p.default); }
+  if (p.kind === "switch") return p.default ? "on" : "off";
+  return p.default === null ? (p.auto || "automatic") : showVal(p.default);
+}
+function paramInput(m, p) {
+  const v = paramValue(m, p.name), at = `data-k="${esc(p.name)}"`;
+  if (p.kind === "switch") return `<label class="switch"><input type="checkbox" ${at} ${v ? "checked" : ""}><i></i>${v ? "on" : "off"}</label>`;
+  if (p.kind === "choice") return `<select class="input" ${at}>${p.choices.map(([c, t], i) => `<option value="${i}" ${same(c, v) ? "selected" : ""}>${esc(t)}</option>`).join("")}${p.choices.some(([c]) => same(c, v)) ? "" : `<option value="x" selected>${esc(showVal(v))}</option>`}</select>`;
+  if (p.kind === "pool") {
+    const ks = [...new Set(S.problems.map(problemKind))], all = [...new Set(ks.flatMap((k) => (S.cat.pools[k] || { all: [] }).all))].sort();
+    return `<select class="input" ${at}><option value="">${esc(p.default === null ? "automatic" : showVal(p.default))}</option>${all.filter((x) => x !== p.default).map((x) => `<option ${x === v ? "selected" : ""}>${esc(x)}</option>`).join("")}</select>`;
+  }
+  const av = p.default === null ? autoValue(m, p.name) : null;
+  return `<input class="input" ${at} value="${p.name in m.edits ? esc(showVal(v)) : p.default === null ? "" : esc(showVal(p.default))}" placeholder="${esc(p.default === null ? (av === null ? "automatic" : `${av} (automatic)`) : showVal(p.default))}">`;
+}
+function paramRow(m, p) {
+  const ch = p.name in m.edits, why = p.group === "extra" || p.na ? blocked(m, p) : null;
+  if (why) return `<div class="hp off" data-row="${esc(p.name)}"><div class="hp-l"><b>${esc(p.label)}</b> <code>${esc(p.name)}</code>${p.help ? `<span class="hint">${esc(p.help)}</span>` : ""}</div>
+    <div><input class="input" disabled value="not available"></div><div class="hp-d"><span class="hp-n">${esc(why)}</span></div></div>`;
+  return `<div class="hp ${ch ? "changed" : ""}" data-row="${esc(p.name)}"><div class="hp-l"><b>${esc(p.label)}</b> <code data-tip="its name in config files and on the command line">${esc(p.name)}</code>${p.help ? `<span class="hint">${esc(p.help)}</span>` : ""}${p.default === null && p.auto && autoValue(m, p.name) === null ? `<span class="hint">${esc(p.auto)}</span>` : ""}</div>
+    <div>${paramInput(m, p)}</div>
+    <div class="hp-d">${ch ? `<a href="#" data-undo="${esc(p.name)}">back to ${esc(p.default === null && p.kind !== "choice" ? "automatic" : defaultText(p))}</a>` : srcBadge(p) + (p.note ? `<span class="hp-n">${esc(p.note)}</span>` : "")}</div></div>`;
+}
+function renderHyper() {
+  if (!S.methods.some((m) => m.uid === S.htab)) S.htab = S.htab === "opt" ? "opt" : (S.methods[0] || {}).uid;
+  const n = S.methods.reduce((a, m) => a + nEdits(m), 0) + Object.keys(S.opt.edits).length + (S.opt.name !== "bfgs" ? 1 : 0);
+  $("#h-tabs").innerHTML = S.methods.map((m) => `<button data-h="${m.uid}" class="${S.htab === m.uid ? "on" : ""}">${esc(m.name)}${nEdits(m) ? ` <span class="badge warn">${nEdits(m)}</span>` : ""}</button>`).join("") + `<button data-h="opt" class="${S.htab === "opt" ? "on" : ""}">Optimizer &amp; repeats</button>`;
+  $$("#h-tabs button").forEach((b) => b.onclick = () => { S.htab = b.dataset.h === "opt" ? "opt" : +b.dataset.h; renderHyper(); });
+  $("#h-reset").classList.toggle("hidden", !n);
+  $("#h-opt").classList.toggle("hidden", S.htab !== "opt");
+  $("#h-body").classList.toggle("hidden", S.htab === "opt");
+  if (S.htab === "opt") { renderOptimizer(); return; }
+  const m = S.methods.find((x) => x.uid === S.htab);
+  if (!m) return;
+  const G = S.cat.param_groups, rows = {};
+  dropUnused(m);
+  m.meta.params.filter((p) => paramShown(m, p)).forEach((p) => (rows[p.group] = rows[p.group] || []).push(p));
+  if (m.meta.not_for.length) rows.extra = [...(rows.extra || []), ...m.meta.not_for];
+  const open = new Set($$("#h-body details[open]").map((d) => d.dataset.g));
+  const main = Object.keys(G).filter((g) => rows[g] && g !== "extra" && g !== "rules");
+  const body = (g) => rows[g].map((p) => paramRow(m, p)).join("");
+  $("#h-body").innerHTML = `<div class="hp-top"><span><b class="mono">${esc(m.name)}</b> <span class="faint">${esc(refText(m.meta.reference))}</span></span><span class="spacer"></span><button class="btn sm ghost" id="h-how">how this method works</button></div>`
+    + (main.length ? main.map((g) => `<div class="card hp-card"><div class="hd"><h2>${esc(G[g].title)}</h2><span class="sub">${esc(G[g].text)}</span></div><div class="bd">${body(g)}</div></div>`).join("") : `<div class="empty">This method has nothing to set here.</div>`)
+    + ["extra", "rules"].filter((g) => rows[g]).map((g) => `<details class="card hp-card" data-g="${g}" ${open.has(g) || rows[g].some((p) => p.name in m.edits) ? "open" : ""}><summary class="hd"><h2>${esc(G[g].title)}</h2><span class="sub">${esc(G[g].text)}</span></summary><div class="bd">${body(g)}</div></details>`).join("")
+    + `<div class="hint">Several values in one field make one run each: <code>[0.1, 0.01]</code>.</div>`;
+  $("#h-how").onclick = () => methodPanel(m.name, "how");
+  const set = (name, v) => { const p = m.meta.params.find((x) => x.name === name); if (v === undefined || same(v, p.default)) delete m.edits[name]; else m.edits[name] = v; dropUnused(m); renderHyper(); changed(); };
+  $$("#h-body [data-k]").forEach((el) => el.onchange = () => {
+    const p = m.meta.params.find((x) => x.name === el.dataset.k);
+    if (p.kind === "switch") set(p.name, el.checked);
+    else if (p.kind === "choice") { if (el.value !== "x") set(p.name, p.choices[+el.value][0]); }
+    else if (p.kind === "pool") set(p.name, el.value || undefined);
+    else {
+      const v = parseVal(el.value), num = (x) => typeof x === "number" && (p.kind !== "int" || Number.isInteger(x));
+      if (v !== undefined && v !== null && p.kind !== "text" && !(Array.isArray(v) ? v.every(num) : num(v))) { toast(`${p.label}: ${p.kind === "int" ? "a whole number" : "a number"}, please`, true); el.classList.add("bad"); return; }
+      set(p.name, v === null ? undefined : v);
+    }
+  });
+  $$("#h-body [data-undo]").forEach((a) => a.onclick = (e) => { e.preventDefault(); set(a.dataset.undo, undefined); });
+}
+/* methods that set their angles themselves */
+function ownAngles(m) {
+  if (m.meta.family === 3 || m.meta.family === 4 || paramValue(m, "reopt") === "none") return true;
+  return String(paramValue(m, "select") || "").startsWith("geometric") && paramValue(m, "geo_inner") === "qngd";
+}
+function renderOptimizer() {
+  const o = OPTIMIZER[S.opt.name];
+  $("#o-text").textContent = o.text;
+  $("#o-src").innerHTML = S.opt.name === "bfgs" ? srcBadge({ src: "paper", note: "" }) + `<span class="hp-n">ADAPT-VQE, TETRIS and HA-ADAPT use BFGS; ADAPT-QAOA uses Nelder-Mead.</span>` : "";
+  $("#o-fields").innerHTML = o.fields.map(([k, label, help, d]) => `<div class="hp ${k in S.opt.edits ? "changed" : ""}"><div class="hp-l"><b>${esc(label)}</b> <code>${k}</code>${help ? `<span class="hint">${esc(help)}</span>` : ""}</div><div><input class="input" data-o="${k}" value="${esc(showVal(k in S.opt.edits ? S.opt.edits[k] : d))}"></div><div class="hp-d">${k in S.opt.edits ? `<a href="#" data-oundo="${k}">back to ${esc(showVal(d))}</a>` : srcBadge({ src: "ours", note: "" }) + `<span class="hp-n">The papers use other limits or name none.</span>`}</div></div>`).join("");
+  const own = S.methods.filter(ownAngles).map((m) => m.name);
+  $("#o-uses").textContent = own.length ? `Not used by ${own.join(", ")}: ${own.length > 1 ? "they set" : "it sets"} the angles by ${own.length > 1 ? "their" : "its"} own rule.` : "";
+  $$("#o-fields [data-o]").forEach((el) => el.onchange = () => {
+    const v = parseVal(el.value), d = o.fields.find((f) => f[0] === el.dataset.o)[3];
+    if (v !== undefined && typeof v !== "number") { toast("a number, please", true); el.classList.add("bad"); return; }
+    if (v === undefined || v === d) delete S.opt.edits[el.dataset.o]; else S.opt.edits[el.dataset.o] = v;
+    renderHyper(); changed();
+  });
+  $$("#o-fields [data-oundo]").forEach((a) => a.onclick = (e) => { e.preventDefault(); delete S.opt.edits[a.dataset.oundo]; renderHyper(); changed(); });
+}
+/* a name from the choices that is not taken yet, until the user types one */
+function autoName() {
+  const part = (xs) => (xs.length > 2 ? `${xs[0]}-and-${xs.length - 1}-more` : xs.join("-"));
+  const base = `${part(S.methods.map((m) => m.name))}_${part(S.problems.map((p) => String(p.spec.preset || p.spec.name || p.spec.type)))}`.replace(/[^\w.-]+/g, "-").slice(0, 60) || "lab";
+  const taken = new Set(S.results.dirs.map((d) => d.dir.toLowerCase()));
+  let name = base, k = 2;
+  while (taken.has(`results/${name}`.toLowerCase())) name = `${base}_${k++}`;
+  return name;
+}
+function nameHint() {
+  const n = $("#c-name").value.trim(), there = S.results.dirs.some((d) => d.dir.toLowerCase() === `results/${n}`.toLowerCase());
+  $("#c-out-hint").innerHTML = n ? (there ? `<span class="warn-text">This name exists already: runs with the same settings replace the old ones. Choose another name to keep both.</span>` : `Results go to <code>results/${esc(n)}</code>.`) : "";
+}
+
+/* ---------------------------------------------------------------- step 4: run settings */
 function renderMachineHint() {
   const r = S.sys.latest;
   if (!r) { setTimeout(renderMachineHint, 800); return; }
   const cores = r.cpu_per_core.length, g = (r.gpus || [])[0];
   $("#c-jobs").max = cores;
-  if (!S.jobsTouched) { $("#c-jobs").value = Math.min(16, cores); $("#c-jobs-v").textContent = $("#c-jobs").value; }
+  if (!S.jobsTouched) { $("#c-jobs").value = Math.min(20, cores); $("#c-jobs-v").textContent = $("#c-jobs").value; }
   $("#r-machine").textContent = `${cores} cores · ${r.mem_total_gb.toFixed(0)} GB RAM${g ? " · " + g.name.replace("NVIDIA GeForce ", "") : " · no GPU"}`;
-  $("#c-jobs-hint").textContent = `One run uses one core; default ${Math.min(16, cores)} of ${cores}. Runs on the GPU follow the switch below.`;
+  $("#c-jobs-hint").textContent = `Each run uses one of your ${cores} cores. Fewer runs leave more room for other programs.`;
   if (!g) { const b = $$("#c-device button").find((x) => x.dataset.v === "gpu"); if (b) { b.disabled = true; b.title = "no NVIDIA GPU visible"; } }
 }
 /* dim(DLA) logging on / off (the checkbox in Plots & scope › Advanced; the estimate card sets the same box) */
@@ -558,10 +888,10 @@ const estimate = debounce(async () => {
   try { v = await api.post("/api/validate", payload()); } catch (e) { $("#r-est").innerHTML = `<div class="alert bad">${esc(e.message)}</div>`; return; }
   S.w.est = v; renderSummary();
   if (!v.ok) { $("#r-est").innerHTML = `<div class="alert bad">${v.errors.map(esc).join("<br>")}</div>`; return; }
-  const recs = v.runs.map((r) => r.device_rec).filter(Boolean), nGpu = recs.filter((x) => x === "gpu").length;
+
   const jobs = +$("#c-jobs").value || 1, how = howParallel(v, jobs);
   const dlaOn = $("#c-dla").checked;
-  const recTxt = !recs.length ? "" : nGpu === recs.length ? "GPU" : nGpu === 0 ? "CPU" : `auto (${nGpu} of ${recs.length} runs on the GPU)`;
+
   const tip = "Worst case = every run goes to its step limit (p_max / layers) without the stop rule firing; a run that converges or reaches its target stops earlier. Laptop basis (measured wall study), treat as ±2x.";
   const rows = v.runs.slice(0, 40).map((r) => `<tr><td class="mono" data-tip="${esc(r.run_id)}">${esc(r.method)}</td><td>${esc(r.problem)}</td>
       <td class="r" data-tip="${r.qubits_hw ? `on a quantum computer: ${r.qubits_hw} qubits ((n−1)² one-hot + 1 ancilla). Simulated exactly with ${r.dim} tour amplitudes: every other amplitude of that circuit stays exactly 0. ` : ""}${r.qubits ? r.qubits + " qubits, " : ""}state of ${r.dim ?? "?"} amplitudes${r.mem_gb ? `, about ${fmt(r.mem_gb)} GB` : ""}${r.fits === false ? " — does NOT fit the laptop" : ""}">${r.qubits_hw ? `${r.qubits_hw} <span class="faint">(tours ${r.dim})</span>` : r.qubits ?? (r.dim ? "d " + r.dim : "–")}</td>
@@ -569,31 +899,19 @@ const estimate = debounce(async () => {
       <td class="r" data-tip="worst case without logging dim(DLA): ${r.rounds ?? "?"} steps">${r.t_nodla ? (r.est_label || "≈") + " " + fmtT(r.t_nodla) : "?"}</td>
       <td class="r" data-tip="${esc(r.dla_note || "worst case with the exact Lie-algebra logging on")}">${r.t_dla ? (r.est_label || "≈") + " " + fmtT(r.t_dla) : "?"}</td></tr>`).join("");
   $("#r-est").innerHTML = `<div class="big-num">${v.runs.length}<span> run${v.runs.length === 1 ? "" : "s"}</span></div>
-    <div class="row" style="gap:10px;margin-top:6px"><label class="switch" data-tip="Log the exact dimension of the Lie algebra (dim g) after every step. It costs classical time only (no measurements), capped per step; off = faster runs and an empty dim g chart."><input type="checkbox" id="r-dla" ${dlaOn ? "checked" : ""}><i></i>log dim(DLA) at every step</label><span class="hint">or click one of the two estimates</span></div>
     <div class="est-pair">
       <button class="est-opt ${dlaOn ? "" : "on"}" data-dla="0" data-tip="${esc(tip)}"><div class="lbl-sm"><span class="radio"></span>dim(DLA) off · worst case</div><b>${fmtT(wallTime(v, jobs, "t_nodla"))}</b><span class="faint"> ${how}</span></button>
-      <button class="est-opt ${dlaOn ? "on" : ""}" data-dla="1" data-tip="${esc(tip + ($("#c-dla-gpu").checked ? " The exact Lie-algebra closure runs on the GPU (R8) and is capped per step by the time cap." : " The exact Lie-algebra closure runs on the CPU and is capped per step by the time cap."))}"><div class="lbl-sm"><span class="radio"></span>dim(DLA) on · worst case</div><b>${fmtT(wallTime(v, jobs, "t_dla"))}</b><span class="faint"> ${how}</span></button>
+      <button class="est-opt ${dlaOn ? "on" : ""}" data-dla="1" data-tip="${esc(tip + ({ auto: " The exact Lie-algebra closure starts on the CPU and moves to the GPU when a step takes longer than 3 s.", cpu: " The exact Lie-algebra closure runs on the CPU.", gpu: " The exact Lie-algebra closure runs on the GPU." }[$("#c-dla-dev").value]) + " It is capped per step by the time cap.")}"><div class="lbl-sm"><span class="radio"></span>dim(DLA) on · worst case</div><b>${fmtT(wallTime(v, jobs, "t_dla"))}</b><span class="faint"> ${how}</span></button>
     </div>
-    <div class="est-rec" data-tip="${S.jobsTouched ? "you set this in Advanced settings" : "default: 16 runs at a time, one core each"}">Runs in parallel: <b>${jobs}</b>${S.jobsTouched ? ` <span class="badge warn">set by you</span>` : " (default)"}${v.runs.some((r) => r.uses_gpu) ? ` · GPU runs <b>${v.gpu_parallel > 1 ? `${v.gpu_parallel} at a time` : "one after another"}</b>` : ""} · optimizer <b>${esc($("#c-opt").value || "bfgs")}</b> · ${$("#c-budget").value || $("#c-wall").value ? `limits: ${esc([$("#c-budget").value && "B " + $("#c-budget").value, $("#c-wall").value && "≤ " + $("#c-wall").value + " s"].filter(Boolean).join(", "))}` : "no limits"} · dim g ${dlaOn ? "on" : "off"}</div>
-    ${recTxt ? `<div class="est-rec" data-tip="Device auto already follows this: GPU from 15 qubits (2^15 amplitudes) up, CPU below, where GPU kernel-launch overhead makes it slower. The Lie-algebra logging always runs on the CPU.">Recommended device: <b>${recTxt}</b>${S.device !== "auto" && recs.length && ((S.device === "gpu") !== (nGpu === recs.length)) ? ` <span class="badge warn">you chose ${S.device.toUpperCase()}</span>` : ""}</div>` : ""}
     <table class="tbl est-tbl"><tr><th>method</th><th>problem</th><th class="r">qubits</th><th>device</th><th class="r">no DLA</th><th class="r">with DLA</th></tr>${rows}</table>
     ${v.runs.length > 40 ? `<div class="hint">first 40 of ${v.runs.length} runs shown</div>` : ""}
-    <div class="hint">Worst case: every run goes to its step limit; hitting the stop rule or the target ends it earlier.</div>
+    <div class="hint">Click one of the two to choose. This is the longest it can take (every run goes to its last step); most runs stop earlier.</div>
     ${v.skipped.length ? `<div class="hint" style="margin-top:6px">${v.skipped.length} method × problem pair(s) skipped: the method cannot run on that problem.</div>` : ""}`;
-  $("#r-dla").onchange = (e) => setDla(e.target.checked);
+
   $$("#r-est .est-opt").forEach((b) => b.onclick = () => setDla(b.dataset.dla === "1"));
 }, 300);
 
-/* ---------------------------------------------------------------- step 4: plots and scope */
-function renderChartPick() {
-  $("#s-charts").innerHTML = CHARTS.map((c) => `<button class="tile sm ${S.scope.charts.has(c.id) ? "sel" : ""}" data-c="${c.id}"><span class="tt"><span class="nm sans">${esc(c.title)}</span><span class="tick">✓</span></span><span class="ds">${esc(c.sub)}${CHART_NEEDS[c.id] ? ` · needs ${c.id === "dla" ? "the exact Lie algebra" : "the metric rank"}` : ""}</span></button>`).join("");
-  $$("#s-charts .tile").forEach((t) => t.onclick = () => {
-    const id = t.dataset.c;
-    if (S.scope.charts.has(id)) S.scope.charts.delete(id); else { S.scope.charts.add(id); if (CHART_NEEDS[id]) $("#" + CHART_NEEDS[id]).checked = true; }
-    renderChartPick(); saveScope(); changed();
-  });
-}
-function saveScope() { localStorage.setItem("hpcqc-scope", JSON.stringify({ charts: [...S.scope.charts], metric: S.scope.metric })); applyScopeToLive(); }
+function saveScope() { localStorage.setItem("hpcqc-scope", JSON.stringify({ charts: [...S.scope.charts], known: CHARTS.map((c) => c.id) })); applyScopeToLive(); }
 
 /* ---------------------------------------------------------------- summary */
 function renderSummary() {
@@ -604,23 +922,23 @@ function renderSummary() {
   const rows = [
     ["Method", S.methods.length ? chips(S.methods.map((m) => m.name + (Object.keys(m.edits).length ? " *" : ""))) : `<span class="faint">not chosen</span>`, 0],
     ["Problem", S.problems.length ? chips(S.problems.map((p) => (p.spec.preset || p.spec.type) + (Object.keys(p.edits).length ? " *" : ""))) : `<span class="faint">not chosen</span>`, 1],
-    ["Resources", `${S.device === "auto" ? "auto device" : S.device.toUpperCase()} · ${jobs} parallel${$("#c-budget").value ? " · B " + esc($("#c-budget").value) : ""}${$("#c-wall").value ? " · ≤ " + esc($("#c-wall").value) + " s" : ""} · ${esc($("#c-opt").value)}`, 2],
-    ["Scope", `${S.scope.charts.size} chart${S.scope.charts.size === 1 ? "" : "s"} · ${[$("#c-dla").checked ? "DLA" : null, $("#c-rank").checked ? "metric rank" : null].filter(Boolean).join(", ") || "no diagnostics"}`, 3],
+    ["Hyperparameters", S.methods.length ? (changedText() === "all at default" ? `<span class="faint">all at default</span>` : `<span class="chip static">${changedText()}</span>`) : `<span class="faint">–</span>`, 2],
+    ["Run settings", `${S.device === "auto" ? "automatic" : S.device.toUpperCase()} · ${jobs} at a time${$("#c-wall").value ? " · at most " + esc($("#c-wall").value) + " s each" : ""}${$("#c-budget").value ? " · budget " + esc($("#c-budget").value) : ""} · ${[$("#c-dla").checked ? "dim(DLA)" : null, $("#c-rank").checked ? "metric rank" : null].filter(Boolean).join(", ") || "no extra measurements"}`, 3],
   ];
   $("#w-sum").innerHTML = rows.map(([k, v, s]) => `<div class="sum-row" data-s="${s}"><div class="k">${k}</div><div class="v">${v}</div></div>`).join("") +
     `<div class="sum-est">${est && est.ok ? `<div class="big-num">${est.runs.length}<span> run${est.runs.length === 1 ? "" : "s"}</span></div><div class="muted">≈ ${fmtT(wallTime(est, jobs, "est_s"))} wall time</div>` : est && !est.ok ? `<div class="alert bad" title="${esc(est.errors[0] || "")}">${esc(est.errors[0] || "")}</div>` : `<div class="hint">run count and time appear once a method and a problem are chosen</div>`}</div>`;
   $$("#w-sum .sum-row").forEach((r) => r.onclick = () => goStep(+r.dataset.s));
   $("#ws-0").textContent = S.methods.map((m) => m.name).join(", ");
   $("#ws-1").textContent = S.problems.map((p) => p.spec.preset || p.spec.type).join(", ");
-  $("#ws-2").textContent = S.methods.length && S.problems.length ? `${S.device}, ${jobs}×` : "";
-  $("#ws-3").textContent = S.methods.length && S.problems.length ? `${S.scope.charts.size} charts` : "";
+  $("#ws-2").textContent = S.methods.length && S.problems.length ? changedText() : "";
+  $("#ws-3").textContent = S.methods.length && S.problems.length ? `${S.device === "auto" ? "automatic" : S.device.toUpperCase()}, ${jobs} at a time` : "";
   $("#ws-4").textContent = est && est.ok ? `${est.runs.length} runs` : "";
 }
 
 /* ---------------------------------------------------------------- config, validation, run */
 function buildCfg() {
   const num = (id) => { const v = parseVal($(id).value); return typeof v === "number" ? v : null; };
-  const cfg = { name: $("#c-name").value.trim() || "lab" };
+  const cfg = { name: $("#c-name").value.trim() || autoName() };
   const sp = $("#c-seeds").value;
   cfg.seeds_policy = sp === "null" ? null : sp;
   cfg.problems = S.problems.map(problemSpec);
@@ -628,16 +946,14 @@ function buildCfg() {
   cfg.methods = S.methods.map((m) => {
     const e = { name: m.name };
     if (Object.keys(m.edits).length) e.params = Object.assign({}, m.edits);
-    const seeds = parseSeeds(m.seeds) || gseeds;
-    if (seeds) e.seeds = seeds;
-    if (m.label) e.label = m.label;
+    if (gseeds) e.seeds = gseeds;
     return e;
   });
-  cfg.optimizers = [Object.assign({ name: $("#c-opt").value }, parseKV($("#c-opt-args").value))];
+  cfg.optimizers = [{ name: S.opt.name, ...Object.fromEntries(OPTIMIZER[S.opt.name].fields.map(([k, , , d]) => [k, k in S.opt.edits ? S.opt.edits[k] : d])) }];
   cfg.backend = { engine: "numpy", device: S.device, sequential: $("#c-seq").checked };
   cfg.budget = { B: num("#c-budget"), max_wall_s: num("#c-wall") };
   cfg.diagnostics = {
-    dla: { enabled: $("#c-dla").checked, worker: $("#c-dla-worker").checked, time_cap_s: num("#c-dla-cap") ?? 30, ...($("#c-dla-gpu").checked ? { backend: "gpu" } : {}) },
+    dla: { enabled: $("#c-dla").checked, worker: $("#c-dla-worker").checked, time_cap_s: num("#c-dla-cap") ?? 30, ...($("#c-dla-dev").value !== "auto" ? { backend: $("#c-dla-dev").value } : {}) },
     metric_rank: $("#c-rank").checked,
     monitor: { enabled: $("#c-monitor").checked, interval_s: 0.5 },
   };
@@ -645,13 +961,14 @@ function buildCfg() {
   return cfg;
 }
 function payload() {
-  const base = { jobs: +$("#c-jobs").value || 1, force: $("#c-force").checked, resume: $("#c-resume").checked };
+  const base = { jobs: +$("#c-jobs").value || 1, force: true, resume: false };  // force: the estimate was shown; a long run is started, not skipped
   return S.yamlMode ? Object.assign(base, { yaml: $("#y-text").value }) : Object.assign(base, { cfg: buildCfg() });
 }
 const changed = debounce(async () => {
+  if (!S.nameTouched) $("#c-name").value = S.methods.length && S.problems.length ? autoName() : "";
   renderSummary();
   if (S.w && S.w.step >= 2) estimate();
-  $("#c-out-hint").textContent = `results go to results/${$("#c-name").value.trim() || "lab"}/`;
+  nameHint();
   if (S.yamlMode) return;
   try { const r = await api.post("/api/yaml", { cfg: buildCfg() }); $("#y-preview").textContent = r.yaml; }
   catch (e) { $("#y-preview").textContent = `# not up to date: the GUI server did not answer (${e.message}). Is it still running?`; }
@@ -690,13 +1007,26 @@ function renderValidation(v) {
     ${v.runs.map((r) => `<tr><td class="mono">${esc(r.method)}</td><td>${esc(r.problem)}</td><td class="mono faint">${esc(Object.entries(r.params).map(([k, x]) => `${k}=${showVal(x)}`).join(" "))}</td><td class="r">${fmtT(r.est_s)}</td></tr>`).join("")}</table></div>
     ${v.skipped.length ? `<details style="margin-top:6px"><summary class="hint">skipped pairs</summary><pre class="code">${esc(v.skipped.join("\n"))}</pre></details>` : ""}`;
 }
+/* it waits: show the queue, leave the graphs and the open folder as they are */
+function queued(r) {
+  S.dla = r; switchView("live"); renderQueue();
+  $("#l-queue-card").scrollIntoView({ behavior: "smooth", block: "nearest" });
+  toast(`${r.name} is number ${r.queued} in the queue: it starts by itself`);
+}
+/* the Run button says what it will do */
+function runButton() {
+  const b = $("#btn-run"), full = (S.jobsAll || []).filter((j) => j.state === "running").length >= ((S.dla || {}).exp_parallel || 1);
+  const t = full ? " Add to queue" : " Run experiment";
+  if (b.lastChild.textContent !== t) b.lastChild.textContent = t;
+  b.title = full ? "an experiment is running: this one starts when it is done" : "";
+}
 async function run() {
   const btn = $("#btn-run"); btn.disabled = true;
   try {
     const r = await api.post("/api/run", payload());
     if (!r.ok) { renderValidation({ ok: false, errors: r.errors }); return; }
+    if (r.queued) { queued(r); return; }
     toast(`started: ${r.job.config}`);
-    S.live.metric = S.scope.metric;
     await refreshDirs();
     openLive(r.job.dir, true);  // force: a rerun into the same folder must drop the old runs and offsets
     toast(`watching ${r.job.dir} — the runs appear here as they start`);
@@ -706,14 +1036,16 @@ async function run() {
 
 /* ================================================================== LIVE */
 const CHARTS = [
-  { id: "q_step", title: "Quality per step", sub: "click a line to select its run", x: "step" },
+  { id: "q_step", title: "Quality per step", sub: "click a line to select its run · band: flat · ◆ stuck · ■ stuck from the start", x: "step" },
   { id: "q_budget", title: "Quality against measurement cost", sub: "cost in budget units (an energy estimate = 1, a gradient component = 2), log axis", x: "budget", logX: true },
-  { id: "E", title: "Energy ⟨H⟩", sub: "dashed: exact ground energy E₀", x: "step" },
+  { id: "E", title: "Energy ⟨H⟩", sub: "dashed: exact ground energy E₀ · band: flat · ◆ stuck", x: "step" },
   { id: "dla", title: "dim of the Lie algebra", sub: "▲ = lower bound (closure capped / timed out)", x: "step" },
   { id: "rank", title: "Metric rank vs parameters", sub: "solid: rank · dashed: parameters", x: "step" },
   { id: "q_cnots", title: "Quality against circuit CNOTs", sub: "CNOTs of the circuit on hardware (all-to-all, no routing)", x: "CNOTs" },
   { id: "cnots", title: "Circuit cost", sub: "CNOTs on hardware per step (all-to-all, no routing)", x: "step" },
+  { id: "opt", title: "Optimizer per step", sub: "iterations of the classical optimizer inside each step · ✕ = it hit its iteration limit or its line search failed", x: "step" },
 ];
+const NEW_CHARTS = ["opt"];  // added after people saved their chart choice: shown once, then remembered
 function applyScopeToLive() {
   const sc = S.scope || { charts: new Set(CHARTS.map((c) => c.id)) };
   $$("#l-charts .chart-card").forEach((c) => c.classList.toggle("hidden", !sc.charts.has(c.dataset.c)));
@@ -723,13 +1055,13 @@ function applyScopeToLive() {
   $$("#l-chartpick .chip").forEach((ch) => ch.onclick = () => {
     if (!S.scope) return;
     S.scope.charts.has(ch.dataset.c) ? S.scope.charts.delete(ch.dataset.c) : S.scope.charts.add(ch.dataset.c);
-    saveScope(); if (typeof renderChartPick === "function" && S.cat) renderChartPick();
+    saveScope();
     S.live.dirty = true; renderLive();
   });
 }
 function initLive() {
   const host = $("#l-charts");
-  host.innerHTML = `<div class="legend" id="l-legend" style="grid-column:1/-1"></div>` + CHARTS.map((c) => `<div class="card chart-card" data-c="${c.id}"><div class="hd"><h2>${c.title}</h2><span class="sub">${c.sub}</span></div><div class="bd"><div class="chart" id="ch-${c.id}"></div></div></div>`).join("");
+  host.innerHTML = `` + CHARTS.map((c) => `<div class="card chart-card" data-c="${c.id}"><div class="hd"><h2>${c.title}</h2><span class="sub">${c.sub}</span><button class="btn sm ghost save-chart" data-save="${c.id}" title="save this graph">save</button></div><div class="bd"><div class="chart" id="ch-${c.id}"></div></div></div>`).join("");
   S.charts = {};
   for (const c of CHARTS) {
     S.charts[c.id] = new LineChart($("#ch-" + c.id), {
@@ -738,12 +1070,26 @@ function initLive() {
     });
   }
   applyScopeToLive();
-  S.mc = new LineChart($("#mc-chart"), { xLabel: "s ago", yFmt: (v) => fmt(v) + "%", xFmt: (v) => fmt(-v) });
+  $$("#l-charts .chart-card").forEach((el) => {
+    el.oncontextmenu = (e) => chartMenu(e, el.dataset.c);
+    $(".save-chart", el).onclick = (e) => { e.stopPropagation(); chartMenu(e, el.dataset.c); };
+  });
+  $("#l-save-all").onclick = () => saveAllGraphs();
+
   $("#l-dir").onchange = () => openLive($("#l-dir").value);
-  $("#l-compare").onclick = comparePicker;
-  $("#l-prob").onchange = () => { S.live.prob = $("#l-prob").value; S.live.dirty = true; renderLive(); };
   $("#l-metric").onchange = () => { S.live.metric = $("#l-metric").value; S.live.dirty = true; renderLive(); };
-  $$("#l-colorby button").forEach((b) => b.onclick = () => { S.live.colorBy = b.dataset.v; $$("#l-colorby button").forEach((x) => x.classList.toggle("on", x === b)); S.live.dirty = true; renderLive(); });
+  $("#l-plateau").checked = localStorage.getItem("hpcqc-plateau") !== "0";
+  $("#l-plateau").onchange = () => { localStorage.setItem("hpcqc-plateau", $("#l-plateau").checked ? "1" : "0"); S.live.dirty = true; renderLive(); };
+
+  $("#l-dla").onclick = () => addDla(S.live.picked.map((id) => S.live.runs[id]).filter(lacksDla));
+  $("#q-par").onchange = () => setQueue({ parallel: +$("#q-par").value });
+  $("#q-exp").onchange = () => setQueue({ exp_parallel: +$("#q-exp").value });
+  $("#q-cancel").onclick = () => setQueue({ cancel: [...dlaItems("waiting"), ...((S.dla || {}).experiments || [])].map((x) => x.id) });
+  $("#l-open-dir").onclick = () => openFolder(S.live.dir || "results");
+  $("#l-dir").oncontextmenu = (e) => { if (S.live.dir) folderMenu(e, S.live.dir); };
+  $("#r-open-dir").onclick = () => openFolder("results");
+  $("#l-add-all").onclick = () => pickRuns(S.live.order.filter((id) => S.live.runs[id].dir === S.live.dir));
+  $("#l-clear").onclick = () => { const L = S.live; L.picked.forEach((id) => L.dropped.add(id)); L.picked = []; L.focus = null; L.focusPinned = false; L.cleared = true; L.dirty = true; renderLive(); renderNow(); };
   $("#i-follow").onchange = () => { if ($("#i-follow").checked) S.live.step = null; renderLive(); };
 }
 /* fresh: wait for a new scan of results/; otherwise the server answers at once from its last scan */
@@ -759,22 +1105,66 @@ async function refreshDirs(fresh) {
   $("#l-dir").innerHTML = `<option value="">choose a result folder…</option>` + S.results.dirs.map((d) => `<option value="${esc(d.dir)}" ${d.dir === cur ? "selected" : ""}>${d.running ? "● " : ""}${esc(d.dir)}  (${Math.max(d.runs, d.live)} run${Math.max(d.runs, d.live) === 1 ? "" : "s"})</option>`).join("");
   renderDirList();
 }
+/* Browse a folder. The runs in the graphs stay. force = an experiment was just started into this folder: the graphs
+   show that experiment, and its runs join them as they start. */
 function openLive(dir, force) {
-  if (dir !== S.live.dir || force) Object.assign(S.live, { gen: (S.live.gen || 0) + 1, more: 0, jobs: [], lastPoll: 0, dir, offsets: {}, sigs: {}, sigX: {}, focusPinned: false, runs: {}, order: [], focus: null, hidden: new Set(), step: null, prob: S.live.extra.length ? "__all" : "", dirty: true, extra: S.live.extra.filter((d) => d !== dir), offX: {}, jobsX: {} });
-  renderExtra();
+  const L = S.live;
+  if (dir !== L.dir || force) {
+    if (force) { L.picked = []; for (const id of Object.keys(L.runs)) if (L.runs[id].dir === dir) forgetRun(id); delete L.feeds[dir]; }
+    const keep = new Set(L.picked);
+    for (const id of Object.keys(L.runs)) if (!keep.has(id)) forgetRun(id);
+    if (!L.runs[L.focus]) { L.focus = null; L.focusPinned = false; L.step = null; }
+    Object.assign(L, { gen: (L.gen || 0) + 1, more: 0, jobs: [], lastPoll: 0, dir, auto: force ? dir : null, dropped: new Set(), cleared: false, dirty: true });
+  }
   $("#l-dir").value = dir || "";
   if (dir && $("#l-dir").value !== dir) { const o = document.createElement("option"); o.value = dir; o.textContent = `● ${dir}  (starting…)`; $("#l-dir").prepend(o); $("#l-dir").value = dir; }
   switchView("live");
   pollLive();
 }
-const newRun = (id, rid, dir, source) => ({ id, rid, dir, header: null, steps: [], narr: {}, views: {}, view0: null, phase: null, intro: [], final: null, error: null, source, tLast: 0 });
-/* Merge one /api/live reply into the runs. Runs of compared folders are keyed "<folder>::<run id>". */
-function mergeLive(r, dir, offsets, sigs, main) {
+const feed = (dir) => (S.live.feeds[dir] = S.live.feeds[dir] || { offsets: {}, sigs: {}, jobs: [], t: 0 });
+function forgetRun(id) {
+  const L = S.live, r = L.runs[id];
+  if (r && L.feeds[r.dir]) { delete L.feeds[r.dir].offsets[r.rid]; delete L.feeds[r.dir].sigs[r.rid]; }
+  delete L.runs[id]; delete L.slots[id];
+  L.order = L.order.filter((x) => x !== id);
+}
+/* Put runs into the graphs / take them out. The active run is the last one clicked. */
+function pickRuns(ids, activate) {
   const L = S.live;
+  for (const id of ids) { if (!L.picked.includes(id)) L.picked.push(id); L.dropped.delete(id); }
+  if (activate && ids.length) activateRun(ids[ids.length - 1]);
+  if (!L.focus) L.focus = L.picked[0] || null;
+  L.cleared = false; L.dirty = true; renderLive(); renderNow();
+}
+function unpickRun(id) {
+  const L = S.live, k = L.picked.indexOf(id);
+  if (k < 0) return;
+  L.picked.splice(k, 1); L.dropped.add(id);
+  if (L.focus === id) { L.focus = L.picked[Math.min(k, L.picked.length - 1)] || null; L.focusPinned = false; L.step = null; }
+  if (!L.picked.length) L.cleared = true;
+  if (L.runs[id] && L.runs[id].dir !== L.dir) forgetRun(id);
+  L.dirty = true; renderLive(); renderNow();
+}
+/* ?cmp=: every run of another folder (up to MANY_RUNS in all) into the graphs */
+async function addFolder(dir) {
+  const L = S.live;
+  try { mergeLive(await api.post("/api/live", { dir, offsets: {}, sigs: {}, slim: true }), dir); } catch (e) { toast(`could not read ${dir}: ${e.message}`, true); return; }
+  pickRuns(L.order.filter((id) => L.runs[id].dir === dir).slice(0, Math.max(0, MANY_RUNS - L.picked.length)));
+}
+function activateRun(id) {
+  const L = S.live;
+  if (L.focus !== id) { L.step = null; $("#i-follow").checked = true; }
+  L.focus = id; L.focusPinned = true;
+}
+const newRun = (id, rid, dir, source) => ({ id, rid, dir, header: null, steps: [], narr: {}, views: {}, view0: null, phase: null, intro: [], final: null, error: null, source, tLast: 0 });
+/* Merge one /api/live reply of folder `dir` into the runs. */
+function mergeLive(r, dir) {
+  const L = S.live, f = feed(dir);
+  f.jobs = r.jobs || []; f.t = Date.now();
   for (const [rid, upd] of Object.entries(r.runs)) {
-    offsets[rid] = upd.offset;
-    if (upd.sig !== undefined) sigs[rid] = upd.sig;
-    const key = main ? rid : dir + "::" + rid;
+    f.offsets[rid] = upd.offset;
+    if (upd.sig !== undefined) f.sigs[rid] = upd.sig;
+    const key = dir + "::" + rid;
     if (upd.reset) { delete L.runs[key]; L.dirty = true; }  // the run was started again
     let run = L.runs[key];
     if (!run) { run = L.runs[key] = newRun(key, rid, dir, upd.source); if (!L.order.includes(key)) L.order.push(key); }
@@ -803,27 +1193,27 @@ async function pollLive() {
   const dir = L.dir, gen = L.gen;
   let r;
   L.busy = true;
-  try { r = await api.post("/api/live", { dir, offsets: L.offsets, sigs: L.sigs, slim: true }); } catch (e) { L.pollFail = (L.pollFail || 0) + 1; renderNow(); return; } finally { L.busy = false; }
+  try { r = await api.post("/api/live", { dir, offsets: feed(dir).offsets, sigs: feed(dir).sigs, slim: true }); } catch (e) { L.pollFail = (L.pollFail || 0) + 1; renderNow(); return; } finally { L.busy = false; }
   if (L.dir !== dir || L.gen !== gen) { if (L.dir) setTimeout(pollLive, 0); return; }  // the folder changed while the request was out
   L.pollFail = 0; L.lastPoll = Date.now() / 1000; L.serverAtPoll = typeof r.now === "number" ? r.now : L.lastPoll;
   L.jobs = r.jobs || [];
   if (typeof r.now === "number") L.skew = r.now - Date.now() / 1000;  // server clock minus page clock
-  mergeLive(r, dir, L.offsets, L.sigs, true);
+  mergeLive(r, dir);
   let more = r.more || 0;
-  const xbusy = L.busyX; L.busyX = true;  // one request per compared folder at a time (offsets advance on reply)
-  for (const xd of xbusy ? [] : L.extra.slice()) {  // compared experiments: same events, run ids prefixed with their folder
+  // the folders of the other runs in the graphs: only those runs are asked for, and finished ones rarely
+  const others = {};
+  for (const id of L.picked) { const x = L.runs[id]; if (x && x.dir !== dir) (others[x.dir] = others[x.dir] || []).push(x); }
+  for (const [xd, rs] of Object.entries(others)) {
+    if (rs.every((x) => x.final || x.error) && Date.now() - feed(xd).t < 10000) continue;
     let rx;
-    try { rx = await api.post("/api/live", { dir: xd, offsets: L.offX[xd] || {}, sigs: L.sigX[xd] || {}, slim: true }); } catch (e) { continue; }
-    if (!L.extra.includes(xd) || L.dir !== dir || L.gen !== gen) continue;
-    L.jobsX[xd] = rx.jobs || [];
-    mergeLive(rx, xd, L.offX[xd] = L.offX[xd] || {}, L.sigX[xd] = L.sigX[xd] || {}, false);
-    more += rx.more || 0;
+    try { rx = await api.post("/api/live", { dir: xd, only: rs.map((x) => x.rid), offsets: feed(xd).offsets, sigs: feed(xd).sigs, slim: true }); } catch (e) { continue; }
+    if (L.dir !== dir || L.gen !== gen) return;
+    mergeLive(rx, xd);
   }
-  if (!xbusy) L.busyX = false;
   L.more = more;
   if (more) setTimeout(() => pollLive().catch(() => {}), 0);  // a large folder comes in pieces: fetch the next one now
   for (const run of Object.values(L.runs)) {
-    const jobs = run.dir && run.dir !== dir ? (L.jobsX[run.dir] || []) : L.jobs;
+    const jobs = feed(run.dir).jobs;
     run.job = jobOfRun(run, jobs);
     const jr = !!run.job && run.job.state === "running";
     // a run whose launch is known is running exactly while that launch runs; without a known launch (CLI runs)
@@ -832,21 +1222,33 @@ async function pollLive() {
     const st = run.error ? "error" : run.final ? (run.final.reached ? "reached" : "done") : jr || (!run.job && recent) ? "running" : "stopped";
     if (st !== run.status) { run.status = st; L.dirty = true; }
   }
-  const runningId = L.order.find((id) => L.runs[id].status === "running");
+  fillGraphs();
+  const runningId = L.picked.find((id) => L.runs[id] && L.runs[id].status === "running");
   // follow the running run unless the user picked one; never stay on a finished run of an earlier launch
   const opt = $("#l-dir").selectedOptions[0];  // the folder was listed as "(starting…)": refresh its label now
   if (opt && /starting/.test(opt.textContent) && L.order.length && !L.dirsBusy) { L.dirsBusy = true; refreshDirs(true).finally(() => { L.dirsBusy = false; }); }
-  if (!L.focus || !L.runs[L.focus] || (!L.focusPinned && runningId && L.runs[L.focus].status !== "running")) L.focus = runningId || L.order[0] || null;
+  if (!L.runs[L.focus] || !L.picked.includes(L.focus) || (!L.focusPinned && runningId && L.runs[L.focus].status !== "running")) L.focus = runningId || L.picked[0] || null;
   renderLive();
   renderNow();
+}
+/* What is in the graphs before the user chooses: all runs of an experiment that is running (they join as they start, up
+   to MANY_RUNS), else the first run of the folder. Runs the user took out stay out. */
+function fillGraphs() {
+  const L = S.live, here = L.order.filter((id) => L.runs[id].dir === L.dir);
+  L.picked = L.picked.filter((id) => L.runs[id]);
+  if (!L.picked.length && !L.cleared && here.length) {
+    if (L.jobs.some((j) => j.state === "running")) L.auto = L.dir;
+    else if (L.auto !== L.dir) { L.picked.push(here[0]); L.dirty = true; }
+  }
+  if (L.auto === L.dir) for (const id of here) if (!L.picked.includes(id) && !L.dropped.has(id) && L.picked.length < MANY_RUNS) { L.picked.push(id); L.dirty = true; }
 }
 /* Once a second while something is written in the watched folders, every 5 s otherwise (a run started from a terminal
    still shows up by itself). */
 function liveTick() {
   const L = S.live;
   if (!$("#view-live").classList.contains("active") || document.hidden) return;
-  const busy = !L.dir || L.pollFail || L.order.some((id) => L.runs[id] && L.runs[id].status === "running")
-    || [L.jobs, ...Object.values(L.jobsX)].some((js) => (js || []).some((j) => j.state === "running"));
+  const busy = !L.dir || L.pollFail || dlaItems("running").length || L.order.some((id) => L.runs[id] && L.runs[id].status === "running")
+    || [L.jobs, ...Object.values(L.feeds).map((f) => f.jobs)].some((js) => (js || []).some((j) => j.state === "running"));
   if (busy || Date.now() / 1000 - (L.lastPoll || 0) >= 5) return pollLive();
 }
 /* the job (launch) a run belongs to: the latest job of its folder that started before the run did. A run that
@@ -867,6 +1269,10 @@ function applyEvent(run, ev) {
     run.final = ev.final; run.stopText = ev.stop_text;
     if (ev.dla) ev.dla.forEach((d, i) => { if (d && run.steps[i]) run.steps[i].dla = d; });
   } else if (ev.type === "error") { run.error = ev.traceback; }
+  else if (ev.type === "dla") {  // computed after the run (hpcqc add-dla)
+    const late = new Map(ev.steps.map((k, i) => [k, ev.dla[i]]));
+    for (const s of run.steps) if (late.get(s.step)) s.dla = late.get(s.step);
+  }
 }
 function runLabel(run) {
   const h = run.header || {};
@@ -880,52 +1286,54 @@ function runLabel(run) {
 const expName = (d) => String(d || "").replace(/^results\//, "");
 /* the method part of a run id "<experiment>-<problem>-<method[settings]>-<optimizer>-s<seed>" (no problem, no seed) */
 function methodKey(r) { const g = runLabel(r).group, parts = g.split("-"); return parts.length >= 3 ? parts.slice(1).join("-") : g; }
-const methodText = (k) => k.replace(/-bfgs$/, "").replace(/[[\]]/g, " ").replace(/_/g, " ").replace(/\s+/g, " ").trim();
-function colorKey(r, id) { return S.live.colorBy === "run" ? id : S.live.colorBy === "exp" ? (r && r.dir) || S.live.dir : methodKey(r); }
-function renderExtra() {
-  const L = S.live;
-  $("#l-extra").innerHTML = L.extra.map((d) => `<span class="chip on" data-tip="compared experiment ${esc(d)}: click × to remove">${esc(expName(d))} <b class="x" data-x="${esc(d)}">×</b></span>`).join("");
-  $$("#l-extra [data-x]").forEach((b) => b.onclick = () => setExtra(L.extra.filter((x) => x !== b.dataset.x)));
+
+/* One colour per run; one per method when the graphs hold more runs than a reader can tell apart. */
+const MANY_RUNS = 12;
+const colorMode = () => (S.live.picked.length > MANY_RUNS ? "group" : "run");
+function colorKey(r, id) { const m = colorMode(); return m === "run" ? id : methodKey(r); }
+/* Delete runs: their files move to results/_deleted, like a deleted experiment. */
+async function deleteRuns(ids) {
+  const L = S.live, runs = ids.map((id) => L.runs[id]).filter(Boolean);
+  if (!runs.length) return;
+  const names = runs.slice(0, 8).map((r) => { const lb = runLabel(r); return `• ${lb.m} on ${lb.p}${lb.seed !== undefined ? ` (seed ${lb.seed})` : ""}`; }).join("\n");
+  if (!confirm(`Delete ${runs.length === 1 ? "this run" : `these ${runs.length} runs`}?\n${names}${runs.length > 8 ? `\n… and ${runs.length - 8} more` : ""}\n\nThe files move to results/_deleted, so you can still get them back.`)) return;
+  const byDir = {};
+  runs.forEach((r) => { (byDir[r.dir] = byDir[r.dir] || []).push(r); });
+  for (const [dir, rs] of Object.entries(byDir)) {
+    let r;
+    try { r = await api.post("/api/delete_runs", { dir, runs: rs.map((x) => x.rid) }); }
+    catch (e) { toast("not deleted: " + e.message, true); continue; }
+    const gone = new Set(r.deleted);
+    for (const x of rs) if (gone.has(x.rid)) { L.picked = L.picked.filter((id) => id !== x.id); if (L.focus === x.id) { L.focus = null; L.focusPinned = false; L.step = null; } forgetRun(x.id); }
+    toast(r.kept.length ? `${gone.size} deleted; ${r.kept.length} still running, not deleted` : `${gone.size} run${gone.size === 1 ? "" : "s"} moved to ${r.moved_to}`, r.kept.length > 0);
+  }
+  if (!L.focus) L.focus = L.picked[0] || null;
+  if (!L.picked.length) L.cleared = true;
+  L.dirty = true; renderLive(); renderNow(); refreshDirs(true);
 }
-function setExtra(dirs) {
-  const L = S.live;
-  const drop = L.extra.filter((d) => !dirs.includes(d));
-  for (const d of drop) { for (const id of Object.keys(L.runs)) if (L.runs[id].dir === d) delete L.runs[id]; delete L.offX[d]; delete L.jobsX[d]; }
-  L.order = L.order.filter((id) => L.runs[id]);
-  if (L.focus && !L.runs[L.focus]) L.focus = null;
-  L.extra = dirs.filter((d) => d && d !== L.dir);
-  if (L.extra.length) { L.colorBy = "exp"; if (!L.prob) L.prob = "__all"; }
-  else if (L.colorBy === "exp") L.colorBy = "group";
-  $$("#l-colorby button").forEach((x) => x.classList.toggle("on", x.dataset.v === L.colorBy));
-  renderExtra(); L.dirty = true; L.lastPoll = 0; pollLive();
-}
-async function comparePicker() {
-  const L = S.live;
-  if (!L.dir) { toast("open an experiment first, then compare it with others"); return; }
-  const draw = () => {
-    const ticked = new Set($$(".cmp-list input:checked").map((i) => i.value));
-    const dirs = S.results.dirs.filter((d) => d.dir !== L.dir);
-    openDrawer("Compare with other experiments", `<p class="hint">The runs of the experiments you tick are drawn on the same charts as <b>${esc(expName(L.dir))}</b>, one colour per experiment. Different problems are shown together (“Problem: all problems”); pick one problem there to compare like with like. Use the Results tab for tables of medians.</p>
-    <div class="cmp-list">${dirs.map((d) => `<label class="cmp-row"><input type="checkbox" value="${esc(d.dir)}" ${L.extra.includes(d.dir) ? "checked" : ""}> <span class="mono">${esc(expName(d.dir))}</span> <span class="faint">${Math.max(d.runs, d.live)} run${Math.max(d.runs, d.live) === 1 ? "" : "s"}${d.running ? " · ● running" : ""}</span></label>`).join("") || `<div class="empty">no other result folders</div>`}</div>
-    <div class="row" style="margin-top:12px;gap:8px"><button class="btn primary" id="cmp-apply">Show on the charts</button><button class="btn ghost" id="cmp-clear">Clear comparison</button></div>`, "compare");
-    $$(".cmp-list input").forEach((i) => { if (ticked.has(i.value)) i.checked = true; });
-    $("#cmp-apply").onclick = () => { setExtra($$(".cmp-list input:checked").map((i) => i.value)); closeDrawer(); };
-    $("#cmp-clear").onclick = () => { setExtra([]); closeDrawer(); };
-  };
-  draw();  // at once, from the list the page has; again when a new scan finds folders made since (a run just started)
-  const before = JSON.stringify(S.results.dirs.map((d) => d.dir));
-  await refreshDirs(true);
-  if ($("#drawer").dataset.kind === "compare" && !$("#drawer").classList.contains("hidden") && JSON.stringify(S.results.dirs.map((d) => d.dir)) !== before) draw();
-}
-function colors() {
+/* By run: every ticked run gets a colour of its own and keeps it while others come and go; after the
+   palette is used up the colours repeat with a dashed, then a dotted line. */
+function colors(shown) {
   const L = S.live, pal = PALETTE[theme()], keys = [], map = {};
-  for (const id of L.order) {
+  if (colorMode() === "run") {
+    const on = new Set(shown), out = {}, dash = {};
+    for (const id of Object.keys(L.slots)) if (!on.has(id)) delete L.slots[id];
+    for (const id of shown) if (!(id in L.slots)) { const used = new Set(Object.values(L.slots)); let k = 0; while (used.has(k)) k++; L.slots[id] = k; }
+    for (const id of L.order) {
+      const k = L.slots[id];
+      out[id] = k === undefined ? OTHER[theme()] : pal[k % pal.length];
+      if (k >= pal.length) dash[id] = k < 2 * pal.length ? "7 4" : "2 3";
+      if (k !== undefined) map[id] = out[id];
+    }
+    return { out, map, dash };
+  }
+  for (const id of L.picked) {
     const k = colorKey(L.runs[id], id);
     if (!(k in map)) { map[k] = keys.length < pal.length ? pal[keys.length] : OTHER[theme()]; keys.push(k); }
   }
   const out = {};
-  for (const id of L.order) out[id] = map[colorKey(L.runs[id], id)];
-  return { out, map };
+  for (const id of L.picked) out[id] = map[colorKey(L.runs[id], id)];
+  return { out, map, dash: {} };
 }
 const QNAME = {
   r: "approximation ratio r (1 = optimum)",
@@ -953,8 +1361,9 @@ function renderLive() {
   const L = S.live;
   $("#live-dot").classList.toggle("hidden", !(S.jobsAll || []).some((j) => j.state === "running"));
   renderJobPill();
-  const runs = L.order.map((id) => L.runs[id]);
-  $("#l-runcount").textContent = L.more ? `loading ${runs.length} of ${runs.length + L.more}…` : runs.length ? `${runs.length} · ${runs.filter((r) => r.status === "running").length} running` : "";
+  const runs = L.picked.map((id) => L.runs[id]).filter(Boolean);  // in the graphs
+  const here = L.order.map((id) => L.runs[id]).filter((r) => r.dir === L.dir);  // in the folder
+  $("#l-runcount").textContent = L.more ? `loading ${here.length} of ${here.length + L.more}…` : here.length ? `${here.length} · ${here.filter((r) => r.status === "running").length} running` : "";
   if (!L.dir) { $("#l-runs").innerHTML = `<div class="empty">Choose a result folder above, or start a run from Configure.</div>`; }
   if (!L.dirty) return;
   L.dirty = false;
@@ -962,57 +1371,64 @@ function renderLive() {
   const keys = new Set(["auto", "E", "err"]);
   runs.forEach((r) => { const s = r.steps[r.steps.length - 1]; if (s) Object.keys(s.metrics || {}).forEach((k) => keys.add(k)); });
   const cur = L.metric;
-  $("#l-metric").innerHTML = [...keys].map((k) => `<option value="${k}" ${k === cur ? "selected" : ""}>${k === "auto" ? "auto (r, else |error|)" : k === "err" ? QNAME["|err|"] : QNAME[k] || k}</option>`).join("");
-  // problem filter: the charts share one axis, so they show one problem at a time unless "all problems" is chosen
-  const probOf = (r) => (r.header && r.header.problem && r.header.problem.name) || "?";
-  const probs = [...new Set(runs.map(probOf))];
-  const focusProb = L.runs[L.focus] ? probOf(L.runs[L.focus]) : probs[0];
-  const prob = L.prob === "__all" ? null : L.prob && probs.includes(L.prob) ? L.prob : probs.length > 1 ? focusProb : null;
-  $("#l-prob").innerHTML = `<option value="">auto: ${esc(probs.length > 1 ? "the selected run's (" + (focusProb || "") + ")" : "all")}</option>` +
-    probs.map((p) => `<option value="${esc(p)}" ${L.prob === p ? "selected" : ""}>${esc(p)}</option>`).join("") +
-    `<option value="__all" ${L.prob === "__all" ? "selected" : ""}>all problems</option>`;
-  const { out: col, map: cmap } = colors();
-  // run list
-  let lastDir = null;
-  $("#l-runs").innerHTML = runs.map((r) => {
-    const lb = runLabel(r), last = r.steps[r.steps.length - 1];
-    const head = L.extra.length && r.dir !== lastDir ? `<div class="tile-sep exp-sep" data-tip="experiment ${esc(r.dir)}">${esc(expName(r.dir))}${r.dir === L.dir ? " (main)" : ""}</div>` : "";
-    lastDir = r.dir;
+  $("#l-metric").innerHTML = [...keys].map((k) => `<option value="${k}" ${k === cur ? "selected" : ""}>${k === "auto" ? "automatic" : k === "err" ? QNAME["|err|"] : QNAME[k] || k}</option>`).join("");
+  const mode = colorMode();
+  const { out: col, dash } = colors(runs.map((r) => r.id));
+  // the folder's runs: + puts one into the graphs, a click also makes it the active run
+  const picked = new Set(L.picked), stTxt = (r) => ({ running: "running", done: "done", reached: "✓ target", error: "error", stopped: "stopped" }[r.status] || "");
+  $("#l-runs").innerHTML = here.map((r) => {
+    const lb = runLabel(r), last = r.steps[r.steps.length - 1], on = picked.has(r.id);
     const q = last ? qualityOf(r, last) : null;
-    const stTxt = { running: "running", done: "done", reached: "✓ target", error: "error", stopped: "stopped" }[r.status] || "";
-    return head + `<div class="run-row ${L.focus === r.id ? "focus" : ""} ${L.hidden.has(r.id) || (prob && probOf(r) !== prob) ? "hidden-run" : ""}" data-r="${esc(r.id)}">
-      <span class="sw" style="background:${col[r.id]}" data-h="${esc(r.id)}" title="show / hide in the charts"></span>
-      <span class="t1" title="${esc(r.id)}">${esc(lb.m)}${lb.pool ? ` <span class="faint">${esc(lb.pool)}</span>` : ""}</span>
-      <span class="st ${r.status}">${r.status === "running" ? `<span class="pulse" style="display:inline-block;margin-right:4px"></span>` : ""}${stTxt}</span>
-      <span class="t2"><span>${esc(lb.p)}${lb.seed !== undefined ? ` · s${lb.seed}` : ""}</span><span>k=${last ? last.step : 0}</span>${q && q.v !== null ? `<span>${q.key} ${fmt(q.v)}</span>` : ""}</span></div>`;
+    return `<div class="run-row ${L.focus === r.id ? "focus" : ""}" data-r="${esc(r.id)}">
+      <button class="run-add ${on ? "on" : ""}" data-add="${esc(r.id)}" ${on ? `style="background:${col[r.id] || "var(--ink-3)"}"` : ""} title="${on ? "in the graphs: click to take it out" : "add to the graphs"}" aria-label="${on ? "remove from" : "add to"} the graphs">${on ? "✓" : "+"}</button>
+      <span class="t1" title="${esc(r.rid)}">${esc(lb.m)}${lb.pool ? ` <span class="faint">${esc(lb.pool)}</span>` : ""}</span>
+      <span class="st ${r.status}">${r.status === "running" ? `<span class="pulse" style="display:inline-block;margin-right:4px"></span>` : ""}${stTxt(r)}</span>
+      <span class="t2"><span>${esc(lb.p)}${lb.seed !== undefined ? ` · s${lb.seed}` : ""}</span><span>k=${last ? last.step : 0}</span>${q && q.v !== null ? `<span>${q.key} ${fmt(q.v)}</span>` : ""}</span>
+      </div>`;
   }).join("") || (L.dir ? `<div class="empty">no runs in this folder yet…</div>` : $("#l-runs").innerHTML);
   $$("#l-runs .run-row").forEach((e) => e.onclick = (ev) => {
-    if (ev.target.dataset.h) { const id = ev.target.dataset.h; L.hidden.has(id) ? L.hidden.delete(id) : L.hidden.add(id); }
-    else { L.focus = e.dataset.r; L.focusPinned = true; L.step = null; $("#i-follow").checked = true; }
-    L.dirty = true; renderLive();
+    const id = e.dataset.r;
+    if (ev.target.closest("[data-add]")) { if (picked.has(id)) unpickRun(id); else pickRuns([id]); }
+    else pickRuns([id], true);
   });
-  // legend (colour key)
-  const visKeys = new Set(runs.filter((r) => !prob || probOf(r) === prob).map((r) => colorKey(r, r.id)));
+  const dirsIn = new Set(runs.map((r) => r.dir)).size;
+  const name = (r) => { const lb = runLabel(r); return `${dirsIn > 1 ? lb.exp + ": " : ""}${lb.m}${lb.pool ? " " + lb.pool : ""} · ${lb.p}${lb.seed !== undefined ? " s" + lb.seed : ""}`; };
+  // the container: one chip per run in the graphs; its colour is the key of the charts
+  const visKeys = new Set(runs.map((r) => colorKey(r, r.id)));
+  const methodOf = (k) => methodKey(rep[k]);
   const rep = {};  // one run per colour: "method · pool"; the full settings only where two colours would read the same
   runs.forEach((r) => { const k = colorKey(r, r.id); if (!(k in rep)) rep[k] = r; });
   const short = (k) => { const lb = runLabel(rep[k]); return lb.m + (lb.pool ? " · " + lb.pool : ""); };
   const same = {};  // short label -> the colour keys that share it
   visKeys.forEach((k) => { (same[short(k)] = same[short(k)] || []).push(k); });
-  const toks = (k) => ((k.match(/\[([^\]]*)\]/) || [])[1] || "").split("_").filter(Boolean).concat(k.endsWith("-bfgs") ? [] : [k.split("-").pop()]);
+  const toks = (id) => { const k = methodOf(id); return ((k.match(/\[([^\]]*)\]/) || [])[1] || "").split("_").filter(Boolean).concat(k.endsWith("-bfgs") ? [] : [k.split("-").pop()]); };
   const mlabel = (k) => {  // "qaoa_layerwise (seed1)": only the settings in which it differs from the others
     const ks = same[short(k)];
     if (ks.length < 2) return short(k);
     const common = toks(ks[0]).filter((t) => ks.every((x) => toks(x).includes(t)));
     const own = toks(k).filter((t) => !common.includes(t));
-    return own.length ? `${short(k)} (${own.join(" ")})` : methodText(k);
+    return own.length ? `${short(k)} (${own.join(" ")})` : short(k);
   };
-  const legend = Object.entries(cmap).filter(([k]) => visKeys.has(k)).slice(0, 12).map(([k, c]) => `<span title="${esc(k)}"><i style="background:${c}"></i>${esc(L.colorBy === "exp" ? expName(k) : L.colorBy === "run" ? k.replace(/^.*::/, "").replace(/^[^-]+-/, "") : mlabel(k))}</span>`).join("");
-  $("#l-legend").innerHTML = runs.length > 1 ? legend : "";
+  $("#l-pickcount").textContent = runs.length ? `${runs.length} run${runs.length === 1 ? "" : "s"}${dirsIn > 1 ? ` from ${dirsIn} experiments` : ""} · click one to see its details below` : "";
+  $("#l-clear").classList.toggle("hidden", !runs.length);
+  const lack = runs.filter(lacksDla).length;
+  $("#l-dla").classList.toggle("hidden", !lack);
+  $("#l-dla").textContent = `Run dim(DLA) (${lack} run${lack === 1 ? "" : "s"})`;
+  $("#l-picked").innerHTML = runs.map((r) => {
+    const lb = runLabel(r), kk = colorKey(r, r.id), set = same[short(kk)] && same[short(kk)].length > 1 ? (mlabel(kk).match(/\((.*)\)$/) || [])[1] : "";
+    return `<div class="pick ${L.focus === r.id ? "active" : ""}" data-p="${esc(r.id)}" title="${esc(r.rid)}">
+      <i class="${dash[r.id] ? "dashed" : ""}" style="--c:${col[r.id] || "var(--ink-3)"}"></i>
+      <span class="pk"><b>${esc(lb.m)}</b>${set ? ` <span class="faint">${esc(set)}</span>` : ""} · ${esc(lb.p)}${lb.seed !== undefined ? ` s${lb.seed}` : ""}<span class="pd">${esc(lb.exp)}${r.status === "running" ? " · running" : ""}</span></span>
+      <button data-x="${esc(r.id)}" title="remove from the graphs" aria-label="remove from the graphs">−</button></div>`;
+  }).join("") || `<div class="hint">Nothing in the graphs yet. Press <b>+</b> next to a run below; you can add runs from several folders.</div>`;
+  $$("#l-picked .pick").forEach((e) => e.onclick = (ev) => {
+    if (ev.target.dataset.x) { unpickRun(ev.target.dataset.x); return; }
+    activateRun(e.dataset.p); L.dirty = true; renderLive(); renderNow();
+  });
   // charts
-  const vis = runs.filter((r) => !L.hidden.has(r.id) && (!prob || probOf(r) === prob));
+  const vis = runs;
   const focus = L.focus;
-  const sty = (r) => ({ width: r.id === focus ? 2.6 : 1.7, opacity: !focus || r.id === focus || vis.length < 2 ? 1 : 0.5 });
-  const name = (r) => { const lb = runLabel(r); return `${L.extra.length ? lb.exp + ": " : ""}${lb.m}${lb.pool ? " " + lb.pool : ""} · ${lb.p}${lb.seed !== undefined ? " s" + lb.seed : ""}`; };
+  const sty = (r) => ({ width: r.id === focus ? 2.6 : 1.7, opacity: !focus || r.id === focus || vis.length < 2 ? 1 : mode === "run" ? 0.85 : 0.5, ...(dash[r.id] ? { dash: dash[r.id] } : {}) });
   const ser = (fn, extra = {}) => vis.map((r) => Object.assign({ id: r.id, run: r.id, name: name(r), color: col[r.id], pts: r.steps.map((s) => fn(s, r)) }, sty(r), extra));
   const qkeys = new Set();
   vis.forEach((r) => r.steps.forEach((s) => qkeys.add(qualityOf(r, s).key)));
@@ -1025,12 +1441,30 @@ function renderLive() {
     const el = document.querySelector(`#l-charts .chart-card[data-c="${id}"] .hd h2`);
     if (el) el.textContent = CHARTS.find((c) => c.id === id).title.replace("Quality", qname.charAt(0).toUpperCase() + qname.slice(1));
   });
-  S.charts.q_step.update(ser((s, r) => [s.step, qualityOf(r, s).v]), { logY: logQ, refs: qrefs, yLabel: ylab });
-  S.charts.q_budget.update(ser((s, r) => [s.budget, qualityOf(r, s).v]), { logY: logQ, refs: qrefs });
+  // a fixed circuit (static method: one step) is a baseline: a level line over the steps of the growing methods
+  const fixed = (r) => r.final && /optimised$/.test(String(r.final.stop_reason || "")) && r.steps.length && r.steps[r.steps.length - 1].step <= 1;
+  const xEnd = Math.max(1, ...vis.filter((r) => !fixed(r)).map((r) => (r.steps.length ? r.steps[r.steps.length - 1].step : 0)));
+  const level = (series) => series.map((x) => {
+    const r = L.runs[x.run], last = x.pts[x.pts.length - 1];
+    if (!r || !fixed(r) || !last) return x;
+    const note = `fixed circuit (${String(r.final.stop_reason).replace(" optimised", "")}): one optimisation, drawn as a level line`;
+    return Object.assign(x, { pts: Array.from({ length: xEnd + 1 }, (_, k) => [k, last[1], { note }]), dash: "2 5", markLast: false, bands: [], marks: [], name: x.name + " (fixed)" });
+  });
+  // optimizer: iterations per step; ✕ where it did not end cleanly (SciPy message)
+  const optIt = (s) => (s.opt ? (s.opt.nit ?? s.opt.steps ?? null) : null);
+  const optBad = (s) => s.opt && /maximum number|limit|precision loss|not necessarily achieved|abnormal/i.test(String(s.opt.message || ""));
+  const oser = ser((s) => [s.step, optIt(s), optBad(s) ? { note: String(s.opt.message) } : s.opt && s.opt.method === "qngd" ? { note: "natural-gradient updates (fixed number)" } : undefined])
+    .map((x) => Object.assign(x, { marks: L.runs[x.run].steps.map((s, i) => (optBad(s) ? { i, kind: "x" } : null)).filter(Boolean) }));
+  S.charts.opt.update(oser, { empty: "no optimizer in these runs (feedback methods set their angles by a rule)" });
+  const PL = {};  // run id -> plateaus (bands, marks, a note per step)
+  if ($("#l-plateau").checked) vis.forEach((r) => { PL[r.id] = plateaus(r); });
+  const mark = (series, fx) => series.map((x) => { const p = PL[x.run]; if (!p) return x; x.pts = x.pts.map((q, i) => (p.note[i] ? [q[0], q[1], { ...(q[2] || {}), note: p.note[i] }] : q)); return Object.assign(x, { bands: vis.length <= 2 || x.run === focus ? p.bands : [], marks: p.marks }); });  // bands of many runs would blur: only the clicked one
+  S.charts.q_step.update(level(mark(ser((s, r) => [s.step, qualityOf(r, s).v]))), { logY: logQ, refs: qrefs, yLabel: ylab });
+  S.charts.q_budget.update(mark(ser((s, r) => [s.budget, qualityOf(r, s).v])), { logY: logQ, refs: qrefs });
   S.charts.q_cnots.update(ser((s, r) => [s.cnots ?? null, qualityOf(r, s).v]).map((x) => Object.assign(x, { pts: x.pts.filter((p) => p[0] !== null) })), { logY: logQ, refs: qrefs, empty: "no CNOT count logged" });
   const e0 = {};
   vis.forEach((r) => { const p = r.header && r.header.problem; if (p && p.E0 !== null && p.E0 !== undefined) e0[p.name] = p.E0; });
-  S.charts.E.update(ser((s) => [s.step, s.E]), { refs: Object.entries(e0).map(([n, y]) => ({ y, label: Object.keys(e0).length > 1 ? `E₀ ${n}` : "E₀" })) });
+  S.charts.E.update(level(mark(ser((s) => [s.step, s.E]))), { refs: Object.entries(e0).map(([n, y]) => ({ y, label: Object.keys(e0).length > 1 ? `E₀ ${n}` : "E₀" })) });
   const dser = vis.map((r) => {
     const lower = new Set();
     const pts = r.steps.map((s, i) => {
@@ -1043,14 +1477,61 @@ function renderLive() {
   let dmax = 1, dmin = Infinity;
   for (const s of dser) for (const p of s.pts) if (p[1] > 0) { if (p[1] > dmax) dmax = p[1]; if (p[1] < dmin) dmin = p[1]; }
   dmin = Math.min(dmin, dmax);
-  S.charts.dla.update(dser, { logY: dmax / Math.max(dmin, 1) > 200, empty: "no DLA logged (enable “exact DLA”)" });
+  S.charts.dla.update(dser, { logY: dmax / Math.max(dmin, 1) > 200, empty: "no dim(DLA) in these runs: press “Run dim(DLA)” above" });
   S.charts.rank.update([...ser((s) => [s.step, s.metric_rank]), ...ser((s) => [s.step, s.n_params], { dash: "5 4", width: 1.3, noHover: false })].map((s, i) => i >= vis.length ? Object.assign(s, { name: s.name + " (params)" }) : s), { empty: "no metric rank logged" });
   S.charts.cnots.update(ser((s) => [s.step, s.cnots]), { empty: "no CNOT count logged" });
   renderFocus();
 }
+/* Flat stretches of a run, from logged numbers only (no extra computation):
+     conv  = dH / dH0, the energy spread compared with the start: 0 exactly at an eigenstate (a solution);
+     share = how much of the largest possible slope the best operator still sees (FINDINGS 3.12; gs in the step);
+   converged: conv < 1 %, not marked;  stuck: share < 1 % while conv >= 1 % (the same limits as the relative stop
+   rule), ◆ where it starts;  "start": already stuck at the first ranking (barren-plateau-like), ■;  flat: the energy
+   gained over the last 3 steps is below 1 % of the gain so far, light band. Selection at step k is measured at the
+   state of step k-1, so its verdict belongs to that point. */
+const PLATEAU = { conv: 0.01, rel: 1e-3, share: 0.01, gain: 1e-2, span: 3 };
+function plateaus(r) {
+  const st = r.steps, n = st.length, note = new Array(n).fill(""), kind = new Array(n).fill(null);
+  const dH0 = (st.find((s) => s.dH > 0) || {}).dH;
+  const share = (s) => (s.gs !== undefined ? s.gs : s.selection && s.selection.max_grad !== undefined && s.selection.dH ? Math.min(1, Math.abs(s.selection.max_rel ?? s.selection.max_grad / (2 * s.selection.dH))) : null);
+  const E0 = r.header && r.header.problem ? r.header.problem.E0 : null, span0 = E0 !== null && E0 !== undefined && n ? st[0].E - E0 : 0;
+  // older runs have no dH: then "converged" = within 0.1 % of the way from the start to the exact energy
+  const far = (s) => (dH0 && s.dH !== undefined && s.dH !== null ? s.dH / dH0 >= PLATEAU.conv : span0 > 0 ? (s.E - E0) / span0 >= PLATEAU.rel : true);
+  const pct = (x) => (x < 0.001 ? x.toExponential(0) : (100 * x).toPrecision(2) + " %");
+  for (let i = 0; i < n; i++) {
+    const s = st[i], g = st[i + 1] ? share(st[i + 1]) : null;
+    if (!far(s)) continue;
+    // stuck needs two rankings in a row: after one, a new cost layer can still open a direction (FINDINGS 3.10)
+    const low = (k) => k >= 0 && k + 1 < n && far(st[k]) && share(st[k + 1]) !== null && share(st[k + 1]) < PLATEAU.share;
+    if (g !== null && g < PLATEAU.share && (low(i - 1) || low(i + 1) || (i === 0 && !st[1 + 1]))) {
+      kind[i] = i === 0 ? "start" : "stuck";
+      note[i] = `${i === 0 ? "stuck from the start (barren-plateau-like)" : "stuck"}: the best operator sees ${pct(g)} of the possible slope, energy spread ${dH0 ? pct(s.dH / dH0) : "?"} of the start`;
+      continue;
+    }
+    const j = st.findIndex((x) => x.step >= s.step - PLATEAU.span);
+    const gain = st[0].E - s.E, recent = st[j].E - s.E;
+    if (i >= PLATEAU.span && j < i && gain > 0 && recent < PLATEAU.gain * gain) {
+      kind[i] = "flat";
+      note[i] = `flat: ${recent.toExponential(1)} gained over the last ${s.step - st[j].step} steps`;
+    }
+  }
+  const bands = [], marks = [];
+  let end = -1;
+  for (let i = 0; i < n; i++) {
+    if (!kind[i]) continue;
+    const strong = kind[i] !== "flat";
+    let k = i;
+    while (k + 1 < n && kind[k + 1] && (kind[k + 1] !== "flat") === strong) k++;
+    bands.push([Math.max(0, end + 1, i - (strong ? 0 : PLATEAU.span)), k, strong]);
+    end = k;
+    if (strong && kind[i - 1] !== "stuck" && kind[i - 1] !== "start") marks.push({ i, kind: kind[i] });
+    i = k;
+  }
+  return { bands, marks, note };
+}
 function renderJobPill() {
   const L = S.live, j = (L.jobs || []).slice(-1)[0];
-  if (!j) { $("#l-job").innerHTML = ""; return; }
+  if (!j || j.state === "done") { $("#l-job").innerHTML = ""; return; }
   const cls = j.state === "running" ? "run" : j.state === "failed" ? "fail" : "";
   $("#l-job").innerHTML = `<span class="pill ${cls}">${j.state === "running" ? `<span class="pulse"></span>` : ""}${j.state} · ${fmtT(j.elapsed_s)}</span>
     ${j.state === "running" ? `<button class="btn sm danger" id="l-stop">Stop</button>` : `<button class="btn sm" id="l-rerun" data-tip="Start this experiment again from its saved config (${esc(j.config)}), into the same folder. Runs that already finished are kept and skipped (resume); unfinished runs start from the beginning.">Run again</button>`}<button class="btn sm ghost" id="l-log">log</button>`;
@@ -1059,8 +1540,9 @@ function renderJobPill() {
     if (!confirm(`Run ${j.config} again into ${j.dir}? Finished runs are kept.`)) return;
     try {
       const c = await api.get(`/api/config?path=${encodeURIComponent(j.config)}`);
-      const r = await api.post("/api/run", { yaml: c.yaml, jobs: 1, resume: true });
+      const r = await api.post("/api/run", { yaml: c.yaml, resume: true });
       if (!r.ok) { toast((r.errors || ["could not start"]).join("; "), true); return; }
+      if (r.queued) { queued(r); return; }
       toast(`started again: ${r.job.config}`);
       pollJobs().catch(() => {});
       await refreshDirs();
@@ -1073,18 +1555,19 @@ function renderFocus() {
   const L = S.live, r = L.runs[L.focus];
   if (r && r.slim) loadFull(r);
   renderNow();
-  if (!r) { $("#pv-body").innerHTML = `<div class="empty">Select a run.</div>`; $("#pv-sub").textContent = ""; }
+  if (!r) $("#i-title").textContent = $("#t-sub").textContent = $("#c-sub").textContent = "";
+  if (!r) { $("#pv-body").innerHTML = `<div class="empty">Click a run in “In the graphs”.</div>`; $("#pv-sub").textContent = ""; }
   if (!r) { $("#l-kpis").innerHTML = ""; $("#i-body").innerHTML = `<div class="empty">Select a run.</div>`; $("#t-body").innerHTML = `<div class="empty">The method explains every step here.</div>`; $("#c-body").innerHTML = ""; return; }
   const n = r.steps.length;
   const follow = $("#i-follow").checked || L.step === null;
   const idx = follow ? n - 1 : Math.max(0, Math.min(n - 1, r.steps.findIndex((s) => s.step === L.step)));
   const s = r.steps[idx];
   const lb = runLabel(r);
-  $("#i-title").textContent = `${lb.m} · ${lb.p}`;
+  $("#i-title").textContent = $("#t-sub").textContent = `${lb.m} · ${lb.p}`;
   // problem picture for the selected step (state view from the live file)
   const sv = s ? r.views[s.step] : null;
   $("#pv-body").innerHTML = window.drawProblem(r.view0, sv);
-  $("#pv-sub").textContent = s ? `${lb.p} · step ${s.step}${sv ? "" : r.view0 ? " (no snapshot for this step)" : ""}` : lb.p;
+  $("#pv-sub").textContent = s ? `${lb.m} · ${lb.p} · step ${s.step}${sv ? "" : r.view0 ? " (no snapshot for this step)" : ""}` : lb.p;
   // KPIs
   if (s) {
     const q = qualityOf(r, s), d = s.dla || {}, f = r.final;
@@ -1109,7 +1592,7 @@ function renderFocus() {
     const facts = [
       ["chosen", (s.chosen || []).join(" + ") || (s.step === 0 ? "start state" : "–")],
       sel.rule ? ["selection", `${sel.rule}${s.n_candidates ? ` over ${s.n_candidates} candidates` : ""}`] : null,
-      o ? ["optimiser", `${o.nit ?? "–"} it · ${o.nfev ?? "–"} E · ${o.njev ?? "–"} grad · ${o.units ?? "–"} units`] : null,
+      o ? ["optimiser", o.method === "qngd" ? `${o.steps} natural-gradient steps, size ${o.eta}` : `${o.nit ?? "–"} it · ${o.nfev ?? "–"} E · ${o.njev ?? "–"} grad · ${o.units ?? "–"} units`] : null,
       pr && pr.candidate ? ["pruning", `${pr.candidate}: ${pr.removed ? "removed" : pr.undone ? "removed, undone" : "kept"} (value ${fmt(pr.value)}, thr ${fmt(pr.threshold)})`] : null,
       fb ? ["feedback", Object.entries(fb).filter(([, v]) => typeof v === "number").map(([k, v]) => `${k}=${fmt(v)}`).join(" · ")] : null,
       d.status ? ["algebra", `dim ${d.dim ?? "≥" + d.lower_bound} (${d.status}${d.space ? ", " + d.space : ""})${d.block_size ? ` · block ${d.block_size}` : ""}`] : null,
@@ -1124,12 +1607,12 @@ function renderFocus() {
     $("#i-next").onclick = () => go(idx + 1);
   }
   // teaching narration
-  const intro = (r.intro || []).map((sec) => sec.level === 0 ? `<h4>${esc(sec.h)}</h4>${sec.p.map((p) => `<p class="faint">${esc(p)}</p>`).join("")}` : sec.level === 1 ? `<h4>${esc(sec.h)}</h4>${sec.p.map((p) => `<p>${esc(p)}</p>`).join("")}` : `<h5>${esc(sec.h)}</h5>${sec.p.map((p) => `<p>${esc(p)}</p>`).join("")}`).join("");
+  const intro = (r.intro || []).map((sec) => sec.level === 0 ? `<h4>${mathHtml(sec.h)}</h4>${sec.p.map((p) => `<p class="faint">${mathHtml(p)}</p>`).join("")}` : sec.level === 1 ? `<h4>${mathHtml(sec.h)}</h4>${sec.p.map((p) => `<p>${mathHtml(p)}</p>`).join("")}` : `<h5>${mathHtml(sec.h)}</h5>${sec.p.map((p) => `<p>${mathHtml(p)}</p>`).join("")}`).join("");
   const steps = r.steps.filter((x) => x.step > 0).map((x) => {
     const ps = r.narr[x.step] || [];
-    return `<div class="stp ${s && x.step === s.step ? "cur" : ""}" data-k="${x.step}"><div class="t">Step ${x.step}${x.chosen && x.chosen.length ? " · +" + esc(x.chosen.join(" + ")) : ""}</div>${ps.map((p) => `<p class="${/TARGET REACHED/.test(p) ? "reached" : ""}">${esc(p)}</p>`).join("") || `<p class="faint">E = ${fmt(x.E)}</p>`}</div>`;
+    return `<div class="stp ${s && x.step === s.step ? "cur" : ""}" data-k="${x.step}"><div class="t">Step ${x.step}${x.chosen && x.chosen.length ? " · +" + esc(x.chosen.join(" + ")) : ""}</div>${ps.map((p) => `<p class="${/TARGET REACHED/.test(p) ? "reached" : ""}">${mathHtml(p)}</p>`).join("") || `<p class="faint">E = ${fmt(x.E)}</p>`}</div>`;
   }).join("");
-  const stop = r.final ? `<div class="stop"><b>Finished.</b> ${esc(r.stopText || r.final.stop_reason || "")}</div>` : r.error ? `<div class="alert bad"><b>The run failed.</b><pre class="code" style="max-height:200px">${esc(r.error.slice(-1500))}</pre></div>` : "";
+  const stop = r.final ? `<div class="stop"><b>Finished.</b> ${mathHtml(r.stopText || r.final.stop_reason || "")}</div>` : r.error ? `<div class="alert bad"><b>The run failed.</b><pre class="code" style="max-height:200px">${esc(r.error.slice(-1500))}</pre></div>` : "";
   const note = r.replayed ? `<p class="hint">Replayed from the run JSON: the narration is recorded only for runs started with live events (any run started now).</p>` : "";
   const tb = $("#t-body");
   const atBottom = tb.scrollHeight - tb.scrollTop - tb.clientHeight < 40;
@@ -1147,7 +1630,7 @@ function renderFocus() {
     (x.chosen || []).forEach((c) => { if (c !== "reoptimize") ops.push({ name: c, k: x.step }); });
   });
   $("#c-sub").textContent = s ? `${s.n_params} parameters · ${s.n_layers ?? "–"} layers` : "";
-  $("#c-body").innerHTML = ops.map((o) => `<span class="op ${o.cost ? "cost" : ""} ${s && o.k === s.step ? "cur" : ""} ${removed.has(o.name) && !o.cost ? "removed" : ""}" data-k="${o.k}" title="added at step ${o.k}">${esc(o.name)}</span>`).join("") || `<span class="hint">The operators appear here as they are added.</span>`;
+  $("#c-body").innerHTML = ops.map((o) => `<span class="op ${o.cost ? "cost" : ""} ${s && o.k === s.step ? "cur" : ""} ${removed.has(o.name) && !o.cost ? "removed" : ""}" data-k="${o.k}" title="added at step ${o.k}">${o.cost ? mathHtml(o.name) : esc(o.name)}</span>`).join("") || `<span class="hint">The operators appear here as they are added.</span>`;
   $$("#c-body .op").forEach((e) => e.onclick = () => { L.step = +e.dataset.k; $("#i-follow").checked = false; renderFocus(); });
 }
 
@@ -1167,18 +1650,7 @@ function renderNow() {
   const L = S.live, el = $("#l-now-body");
   if (!el) return;
   const now = Date.now() / 1000 + (L.skew || 0);  // server time (phase timestamps come from the server)
-  // the watched folder's job states come with every live poll (1 s): they override the slower global list (2 s), so
-  // the top line never says "running" for a job the rest of the card already shows as stopped
-  const fresh = new Map((L.jobs || []).map((j) => [j.id, j]));
-  const jobs = (S.jobsAll || []).map((j) => fresh.get(j.id) || j).filter((j) => j.state === "running");
-  for (const j of L.jobs || []) if (j.state === "running" && !jobs.some((x) => x.id === j.id)) jobs.push(j);
-  let top = jobs.length
-    ? `<div class="now-jobs"><span class="pulse"></span><b>Running now:</b> ${jobs.map((j) => `<a href="#" class="now-job" data-dir="${esc(j.dir)}" data-tip="experiment ${esc(j.name)}: config ${esc(j.config)}, results in ${esc(j.dir)}. Click to watch it.">${esc(j.name)}</a> <span class="faint">for ${fmtT(j.elapsed_s)}</span>${j.dir === L.dir ? ` <span class="badge">shown below</span>` : ""}`).join(" · ")}</div>`
-    : `<div class="now-jobs idle"><b>Nothing is running right now.</b>${L.dir ? ` <span class="faint">Below: the recorded runs in ${esc(L.dir)}.</span>` : ""}</div>`;
-  const runs = L.order.map((id) => L.runs[id]);
-  const cnt = { running: 0, done: 0, reached: 0, error: 0, stopped: 0 };
-  runs.forEach((r) => { if (r.status in cnt) cnt[r.status]++; });
-  if (runs.length) top += `<div class="faint now-count" data-tip="Runs found in this folder so far (an experiment's runs appear one by one as they start).">${runs.length} run${runs.length > 1 ? "s" : ""} ${L.extra.length ? `shown from ${L.extra.length + 1} experiments` : "in this folder"}: ${Object.entries(cnt).filter(([, v]) => v).map(([k, v]) => `${v} ${k === "reached" ? "reached the target" : k}`).join(", ")}</div>`;
+  const runs = L.order.map((id) => L.runs[id]).filter((x) => x.dir === L.dir);
   let r = L.runs[L.focus];
   let body = "";
   // a launch in this folder that has no run of its own yet: say so instead of showing an older run as current
@@ -1213,21 +1685,20 @@ function renderNow() {
           : quiet > 15 ? `no progress inside this phase for ${fmtT(quiet)} (alive: heartbeat ${fmtT(silent)} ago)`
           : `progressing (last progress ${quiet < 1 ? "<1 s" : fmtT(quiet)} ago)`;
         body += `<div class="now-phase-row"><span class="lbl-sm">phase</span><span class="now-phase" data-phase="${esc(ph.phase)}">${esc(ph.phase)}</span>${info.step !== undefined ? `<span class="faint">of step ${info.step}</span>` : ""}${prog}<span class="faint">for ${fmtT(inPhase)}</span><span class="health ${health}" data-tip="Green: the phase reports progress. Amber/red: nothing reported for a while. Inside one long computation (a Lie-algebra closure, a single huge energy evaluation) that is expected; if it lasts much longer than earlier steps took, the run is probably stuck. Red with no heartbeat: the process is not responding.">${htxt}</span></div>`;
-        if (window.PHASE_TEXT && PHASE_TEXT[ph.phase]) body += `<div class="hint now-expl">${esc(PHASE_TEXT[ph.phase])}</div>`;
+        if (window.PHASE_TEXT && PHASE_TEXT[ph.phase]) body += `<div class="hint now-expl">${mathHtml(PHASE_TEXT[ph.phase])}</div>`;
         if (health !== "good" && last) {
           const durs = r.steps.slice(1).map((x, i) => x.wall_s - r.steps[i].wall_s).filter((x) => x > 0);
           if (durs.length) body += `<div class="hint">For comparison: earlier steps took ${fmtT(Math.min(...durs))}–${fmtT(Math.max(...durs))} each.</div>`;
         }
       } else body += `<div class="hint">Waiting for the run's first progress report…</div>`;
     } else if (r.final) {
-      body += `<div class="now-final">${esc(r.stopText || r.final.stop_reason || "")}</div>`;
+      body += `<div class="now-final">${mathHtml(r.stopText || r.final.stop_reason || "")}</div>`;
       const w = whyShort(r);
-      if (w) body += `<div class="hint now-expl">${esc(w)}</div>`;
+      if (w && !/Stopped: p_max/.test(r.stopText || "")) body += `<div class="hint now-expl">${esc(w)}</div>`;
     } else if (r.error) body += `<div class="now-final bad">The run failed; the error is in the narration panel.</div>`;
     else if (r.status === "stopped") body += `<div class="hint now-why-stopped">${esc(whyStopped(r))}</div>`;
   }
-  el.innerHTML = top + body;
-  $$(".now-job", el).forEach((a) => a.onclick = (e) => { e.preventDefault(); openLive(a.dataset.dir); });
+  el.innerHTML = body || `<div class="empty">${L.dir ? "Click a run in the list, or press + to put it into the graphs." : "Choose a result folder above, or start an experiment from “New experiment”."}</div>`;
 }
 
 function deviceBadge(r) {
@@ -1279,11 +1750,6 @@ function machineSeries() {
 function renderMachine() {
   const r = S.sys.latest;
   if (!r) return;
-  const g = (r.gpus || [])[0];
-  $("#mc-sub").textContent = `${r.cpu_per_core.length} cores${g ? " · " + g.name.replace("NVIDIA GeForce ", "") : ""}`;
-  S.mc.update(machineSeries(), { refs: [{ y: 100 }, { y: 0 }] });
-  $("#mc-cores").innerHTML = r.cpu_per_core.map((c, i) => `<div class="core" title="core ${i}: ${c}%"><i style="height:${c}%;opacity:${0.35 + c / 160}"></i><span>${c}</span></div>`).join("");
-  $("#mc-gpu").innerHTML = g ? [["GPU", `${fmt(g.util)}%`], ["VRAM", `${(g.mem_used_mb / 1024).toFixed(1)} GB`], ["temp", g.temp_c !== null ? `${fmt(g.temp_c)}°C` : "–"], ["power", g.power_w !== null ? `${fmt(g.power_w)} W` : "–"]].map(([k, v]) => `<div class="kpi"><div class="k">${k}</div><div class="v">${v}</div></div>`).join("") : `<div class="hint">no NVIDIA GPU visible</div>`;
   if (!$("#drawer").classList.contains("hidden") && $("#drawer").dataset.kind === "machine") renderMachineDrawer();
 }
 function renderMachineDrawer() {
@@ -1300,14 +1766,14 @@ function renderMachineDrawer() {
   c.update(machineSeries(), { refs: [{ y: 100 }, { y: 0 }] });
 }
 
-/* ---------------------------------------------------------------- collapsible cards (the Runs lists of Live and Results) */
+/* ---------------------------------------------------------------- collapsible cards (the run lists, the graphs box and the detail panels) */
 function initCollapsibles() {
   const saved = JSON.parse(localStorage.getItem("hpcqc-collapsed") || "{}");
   $$("[data-collapse]").forEach((b) => {
     const card = document.getElementById(b.dataset.collapse), h = $(".hd h2", card);
     const apply = (on) => {
       card.classList.toggle("collapsed", on);
-      b.textContent = on ? "▸" : "▾"; b.title = on ? "show the runs" : "hide the runs";
+      b.textContent = on ? "▸" : "▾"; b.title = on ? "show" : "hide"; b.setAttribute("aria-expanded", String(!on));
       if (card.id === "l-runs-card") card.closest(".live-grid").classList.toggle("runs-off", on);  // the charts take the room
     };
     const toggle = () => { const on = !card.classList.contains("collapsed"); saved[card.id] = on; localStorage.setItem("hpcqc-collapsed", JSON.stringify(saved)); apply(on); };
@@ -1318,7 +1784,6 @@ function initCollapsibles() {
 }
 
 /* ================================================================== RESULTS */
-const TRASH = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 11v6M14 11v6"/></svg>';
 async function deleteExperiment(dir, n) {
   if (!confirm(`Delete the experiment "${dir.replace(/^results\//, "")}" (${n} run${n === 1 ? "" : "s"})?\n\nThe folder is moved to results/_deleted/; you can restore it from there, or empty that folder to free the space.`)) return;
   try { const r = await api.post("/api/delete_experiment", { dir }); toast(`moved to ${r.moved_to}`); }
@@ -1326,11 +1791,13 @@ async function deleteExperiment(dir, n) {
   S.results.sel.delete(dir);
   S.results.dirs = S.results.dirs.filter((d) => d.dir !== dir);
   $("#r-sel").textContent = S.results.sel.size ? `${S.results.sel.size} selected` : "";
-  if (S.live.dir === dir) Object.assign(S.live, { dir: "", runs: {}, order: [], focus: null, dirty: true });
-  S.live.extra = S.live.extra.filter((d) => d !== dir);
+  for (const id of Object.keys(S.live.runs)) if (S.live.runs[id].dir === dir) { S.live.picked = S.live.picked.filter((x) => x !== id); forgetRun(id); }
+  if (!S.live.runs[S.live.focus]) S.live.focus = S.live.picked[0] || null;
+  if (S.live.dir === dir) S.live.dir = "";
+  S.live.dirty = true;
   S.results.dirsKey = null;
   renderDirList(); refreshDirs(true);
-  if (window.refreshExploreDirs) window.refreshExploreDirs(true);
+  if (window.refreshExploreDirs) { window.forgetExploreDir(dir); window.refreshExploreDirs(true); }
 }
 function initResults() {
   $("#r-by").innerHTML = ["problem", "method", "pool", "seed", "optimizer"].map((b) => `<span class="chip ${S.results.by.includes(b) ? "on" : ""}" data-b="${b}">${b}</span>`).join("");
@@ -1339,13 +1806,12 @@ function initResults() {
   $("#r-search").oninput = renderDirList;
   $("#r-go").onclick = compareResults;
   $("#r-figs").onclick = makeFigures;
-  $("#r-open-live").onclick = () => { const d = [...S.results.sel]; if (d.length !== 1) return toast("tick exactly one folder", true); openLive(d[0]); };
 }
 function renderDirList() {
   const q = ($("#r-search").value || "").toLowerCase();
   const ds = S.results.dirs.filter((d) => !q || d.dir.toLowerCase().includes(q));
-  $("#r-dirs").innerHTML = ds.map((d) => `<label class="dir"><input type="checkbox" data-d="${esc(d.dir)}" ${S.results.sel.has(d.dir) ? "checked" : ""}><span class="p" title="${esc(d.dir)}">${d.running ? "● " : ""}${esc(d.dir.replace(/^results\//, ""))}</span><span class="faint">${Math.max(d.runs, d.live)}</span>${d.running ? `<span class="del off" title="running: stop it before deleting">${TRASH}</span>` : `<button class="del" data-del="${esc(d.dir)}" data-n="${Math.max(d.runs, d.live)}" title="delete: move to results/_deleted/">${TRASH}</button>`}</label>`).join("") || `<div class="empty">no result folders</div>`;
-  $$("#r-dirs .del[data-del]").forEach((b) => b.onclick = (e) => { e.preventDefault(); e.stopPropagation(); deleteExperiment(b.dataset.del, +b.dataset.n); });
+  $("#r-dirs").innerHTML = ds.map((d) => `<label class="dir"><input type="checkbox" data-d="${esc(d.dir)}" ${S.results.sel.has(d.dir) ? "checked" : ""}><span class="p" title="${esc(d.dir)}">${d.running ? "● " : ""}${esc(d.dir.replace(/^results\//, ""))}</span><span class="faint">${Math.max(d.runs, d.live)}</span></label>`).join("") || `<div class="empty">no result folders</div>`;
+  $$("#r-dirs .dir").forEach((row) => row.oncontextmenu = (e) => { e.stopPropagation(); folderMenu(e, $("input", row).dataset.d); });
   $$("#r-dirs input").forEach((i) => i.onchange = () => { i.checked ? S.results.sel.add(i.dataset.d) : S.results.sel.delete(i.dataset.d); $("#r-sel").textContent = S.results.sel.size ? `${S.results.sel.size} selected` : ""; autoCompare(); });
 }
 /* the page's names for the columns of `hpcqc results` / `compare` (the CLI keeps the short ones), with explanations */
@@ -1437,6 +1903,7 @@ function switchView(v) {
 async function pollJobs() {
   try { S.jobsAll = await api.get("/api/jobs"); } catch (e) { return; }
   $("#live-dot").classList.toggle("hidden", !S.jobsAll.some((j) => j.state === "running"));
+  await pollDla();
 }
 async function main() {
   const saved = localStorage.getItem("hpcqc-theme") || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
@@ -1454,7 +1921,7 @@ async function main() {
   const linked = new URLSearchParams(location.search).get("dir");  // deep link: ?dir=<result folder> opens it in Live
   if (linked) openLive(linked);
   const cmp = new URLSearchParams(location.search).get("cmp");  // ?dir=A&cmp=B,C overlays B and C on A
-  if (linked && cmp) setExtra(cmp.split(",").filter(Boolean));
+  if (linked && cmp) for (const d of cmp.split(",").filter(Boolean)) await addFolder(d);
   try { await initConfigure(); } catch (e) { toast("could not load the catalogue: " + e.message, true); }
   // background polling never throws into the page: a server that is away or restarting is shown in the banner
   const every = (ms, f) => setInterval(() => { Promise.resolve().then(f).catch(() => {}); }, ms);

@@ -21,7 +21,7 @@ import scipy.sparse as sp
 import scipy.sparse.linalg as spla
 
 from hpcqc.core.conventions import DTYPE, P_DEFAULT, wire_bit
-from hpcqc.sim.device import on_gpu, xp_of
+from hpcqc.sim.device import host, on_gpu, once, xp_of
 
 
 def _gpu():
@@ -208,6 +208,12 @@ class PauliSum(Generator):
             return _gpu().matvec(self, psi)
         if self._diag_only:
             return self.diag * psi
+        if len(self.terms) >= 32 and psi.ndim == 1:
+            # a large Hamiltonian on a host vector (energies and dH in the metrics and the selection): H8 has 2 912
+            # terms, 1 s on the CPU under WSL, 4 s on Windows, 0.02 s on the GPU with both transfers
+            dev = once(psi)
+            if dev is not None:
+                return host(_gpu().matvec(self, dev))
         out = np.zeros_like(psi, dtype=DTYPE)
         for k in range(len(self.terms)):
             out += self.c[k] * self.term_apply(k, psi)

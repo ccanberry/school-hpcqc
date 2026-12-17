@@ -479,6 +479,8 @@ def _after_step(policy, s, ctx, gens_prev, initial=False):
         "dla": dla,
         "metric_rank": rank,
         "n_generators": len(gens_now),
+        "gens_added": [g for g in gens_now if g not in gens_prev],  # what `hpcqc add-dla` needs to log dim g later
+        "gens_removed": [g for g in gens_prev if g not in gens_now],
         "reached": pr.reached(m),
     }
     s.history.append(rec)

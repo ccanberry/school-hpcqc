@@ -60,7 +60,7 @@ stops it. Experiments that are already running go on without it.
 
 1. **Method:** pick `adapt_vqe`. Pick a second one, such as `qubit_adapt`, to compare them.
 2. **Problem:** pick `h4` (a chain of four hydrogen atoms, 8 qubits).
-3. **Resources** and **Plots & scope:** keep the defaults.
+3. **Hyperparameters** and **Run settings:** keep the defaults.
 4. **Review & run:** press **Run experiment**. The page switches to **Live** and shows every step.
 5. **Results:** tick the experiment to see the methods side by side.
 
@@ -84,15 +84,15 @@ The GPU is then used by itself from 15 qubits up, where it is faster than the CP
 | page, command line, all methods of families 1–3 | yes | yes | yes |
 | NVIDIA GPU | yes | yes | no |
 | family 4 (outer search with the official codes, `adapters/<method>/setup.sh`) | yes | in WSL | not tested |
-| tested | Linux in WSL2 (daily use) | the installer (December 2026); from source: not yet | not yet |
+| tested | Linux in WSL2 (daily use) | Windows 11, from source with these steps and with the installer | not yet |
 
 ### If something goes wrong
 
 - **`uv` is not found:** open a new terminal after installing it.
 - **Windows reports that a path is too long:** put the folder somewhere short, such as `C:\hpcqc`.
 - **Port 8765 is in use:** `uv run hpcqc gui --open --port 8800`.
-- **The computer becomes slow or runs out of memory:** lower "Runs in parallel" (Resources › Advanced settings). The
-  default is 16 runs at a time, or the number of cores if that is smaller. In the terminal: `--jobs 2`.
+- **The computer becomes slow or runs out of memory:** lower "Runs at the same time" (step 4, Run settings). The
+  default is 20 runs at a time, or the number of cores if that is smaller. In the terminal: `--jobs 2`.
 - **A run failed:** the reason is in `results/<experiment>/errors.log`.
 
 ### For development
@@ -121,8 +121,8 @@ the best settings; "Advanced settings" holds every knob. Then watch every run li
 - what is running and in which phase (scoring candidates 1830/4928, optimising, Lie algebra, ...), with a
   progress / stall indicator;
 - the problem and the current solution (cut, tour, orbital occupation and leading configurations);
-- quality, energy, the Lie algebra, metric rank and CNOTs, step by step, and other experiments overlaid
-  ("Compare with...");
+- quality, energy, the Lie algebra, metric rank and CNOTs, step by step, for any runs of any experiments side by side
+  ("In the graphs"), saved as PNG, SVG or CSV when you need them;
 - the candidates each step scored, the method explaining each step in words, CPU, GPU and memory load.
 
 Hover anything for an explanation; right-click a method for its paper, summary, rules and parameters. Runs started
@@ -180,6 +180,7 @@ Families 1–3 take seconds per run at this size; the Family 4 searches take min
 | `figures DIR...` / `plot DIR... --x budget --y r` / `export DIR... [--runs]` | dashboards / one metric / flat CSV |
 | `estimate METHOD --problem P` / `estimate --config CONFIG` | time and memory on the laptop and the A100 before running |
 | `demo [METHOD\|--all\|--family F]` | every method on its demo problem, with a health verdict |
+| `add-dla DIR...` | compute dim(DLA) for finished runs that were made without it |
 | `dla`, `dla-scaling`, `probe p1..p4`, `report d1\|feasibility` | DLA tools and the feasibility probes |
 
 Every command has `--help`.
@@ -230,7 +231,8 @@ docs/            the pages above
   - Measured on the RTX 4070 Laptop: 2× at 15 qubits, 16× at 18, 21–23× at 20–22.
 - **Family 4 adapters** use CUDA builds of torch, TensorFlow, JAX, qiskit-aer and CUDA-Q.
 - **One card:** runs that use the GPU go one after another (`backend.sequential: true`, the default).
-- **Exact DLA:** on the CPU by default; `diagnostics.dla.backend: gpu` moves the dense closures to the GPU.
+- **Exact DLA:** starts on the CPU and moves to the GPU when a step gets slow and the card can hold it
+  (`diagnostics.dla.backend: auto | cpu | gpu`).
 
 ## Development
 

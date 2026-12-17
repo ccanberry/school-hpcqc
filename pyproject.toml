@@ -1,6 +1,6 @@
 [project]
 name = "hpcqc"
-version = "0.2.0"
+version = "0.3.0"
 description = "Static and dynamic ansatz harness for VQAs (QAOA, VQE, ADAPT families) with exact DLA logging"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -58,6 +58,7 @@ ignore = [
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["B011"]
 "src/hpcqc/methods/catalog.py" = ["E501"]   # one-line method descriptions
+"src/hpcqc/methods/hyper.py" = ["E501"]     # one entry per hyperparameter
 
 [tool.ruff.lint.isort]
 known-first-party = ["hpcqc"]

@@ -56,6 +56,10 @@ Source: "hpcqc-terminal.cmd"; DestDir: "{app}"; Flags: ignoreversion
 Source: "stage\hpcqc.ico"; DestDir: "{app}"; Flags: ignoreversion
 Source: "stage\INSTALL_NOTES.txt"; DestDir: "{app}"; DestName: "README.txt"; Flags: ignoreversion
 
+[InstallDelete]
+; an upgrade: only the new wheel may be there
+Type: files; Name: "{app}\wheels\hpcqc-*.whl"
+
 [Icons]
 Name: "{group}\{#AppName}"; Filename: "{app}\{#AppExe}"; WorkingDir: "{app}"; IconFilename: "{app}\hpcqc.ico"; Comment: "Start the experiment suite in your browser"
 Name: "{group}\hpcqc terminal"; Filename: "{app}\hpcqc-terminal.cmd"; WorkingDir: "{app}"; IconFilename: "{app}\hpcqc.ico"; Comment: "Command line: hpcqc try / run / results"

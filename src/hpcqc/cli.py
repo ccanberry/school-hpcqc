@@ -245,6 +245,7 @@ def cmd_run(a):
             max_time=a.max_time,
             force=a.force,
             overrides=parse_kv(a.set),
+            only=a.only,
         )
     except ConfigError as e:
         print(e)
@@ -354,7 +355,8 @@ def build_parser():
     p.add_argument("--set", nargs="*", help="dotted overrides, e.g. budget.B=5000 trace.verbosity=2")
     p.add_argument("--shard", help="i/N: run every N-th run starting at i (split over machines)")
     p.add_argument("--resume", action="store_true", help="skip runs whose JSON exists")
-    p.add_argument("--jobs", type=int, help="runs at a time (default 16, at most the cores; 1 with -v). GPU runs go "
+    p.add_argument("--only", nargs="+", metavar="RUN_ID", help="just these runs of the config")
+    p.add_argument("--jobs", type=int, help="runs at a time (default 20, at most the cores; 1 with -v). GPU runs go "
                    "one at a time unless backend.sequential is false")  # fmt: skip
     p.add_argument("--dry-run", action="store_true", help="list the runs with their time estimates")
     p.add_argument("--max-time", type=float, default=3600, help="skip runs estimated above this (s) unless --force")
@@ -366,6 +368,7 @@ def build_parser():
     from hpcqc.analysis.figures import add_parser as _figures
     from hpcqc.analysis.plot import add_parser as _plot
     from hpcqc.analysis.results import add_parsers as _results
+    from hpcqc.experiments.add_dla import add_parser as _add_dla
     from hpcqc.experiments.demo import add_parser as _demo
     from hpcqc.experiments.estimate import add_parser as _estimate
 
@@ -374,6 +377,7 @@ def build_parser():
     _plot(sub)
     _export(sub)
     _demo(sub)
+    _add_dla(sub)
     _estimate(sub)
 
     p = sub.add_parser("dla", help="dim of the Lie algebra of a generator set")

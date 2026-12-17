@@ -20,6 +20,7 @@ import json
 import math
 import mimetypes
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -118,26 +119,39 @@ def method_task(s) -> str:
     return "general"
 
 
+def _pool_facts(pr) -> dict:
+    """What two thesis experiments can do with each pool.
+    filter: some | all | none = how many operators share the problem's symmetry (None: no symmetry known);
+    escape: the pools with operators that have a closed-form energy drop."""
+    from hpcqc.core.policy import Candidate
+    from hpcqc.methods.grow.rules.select import symmetry_filter
+
+    known = pr.kind in ("feasible", "molecule") or bool(pr.tags & {"maxcut", "chain"})
+    keep, escape = {}, []
+    for name in pr.pools:
+        gens = pr.pool(name)
+        if any(g.involutory or (g.kind == "pauli" and len(g.terms) == 1) for g in gens):
+            escape.append(name)
+        if known:
+            n = len(symmetry_filter([Candidate(g.name, [g]) for g in gens], pr, "auto"))
+            keep[name] = "none" if n == 0 else "all" if n == len(gens) else "some"
+    return {"filter": keep if known else None, "escape": escape}
+
+
 def catalog() -> dict:
     """Methods (with every parameter and its default), problem presets and types, optimizers, config defaults."""
     global _CATALOG
     if _CATALOG is not None:
         return _CATALOG
     from hpcqc.experiments.config import DEFAULT_CFG, OPTIMIZER_KEYS, OPTIMIZERS, SEEDS
-    from hpcqc.methods.explain import parameters
+    from hpcqc.methods import hyper
     from hpcqc.methods.registry import FAMILY_NAMES, load_methods
-    from hpcqc.problems.base import load_problem_types
+    from hpcqc.problems.base import load_problem_types, make_problem
     from hpcqc.problems.presets import PRESETS
 
     methods = []
     for s in sorted(load_methods().values(), key=lambda s: (s.family, s.is_variant, s.name)):
-        shown, _ = parameters(s)
-        relevant = {k for k, _, _ in shown}
-        params = [
-            {"name": k, "default": _jsonable(v), "own": k in s.defaults, "relevant": k in relevant}
-            for k, v in s.params.items()
-        ]
-        params.sort(key=lambda p: (not p["own"], not p["relevant"], p["name"]))
+        params = [{**r, "default": _jsonable(s.params[r["name"]])} for r in hyper.describe(s)]
         demo = s.demo or ()
         methods.append(
             {
@@ -153,6 +167,7 @@ def catalog() -> dict:
                 "demo_problem": demo[0] if demo else None,
                 "look_for": demo[2] if len(demo) > 2 else "",
                 "params": params,
+                "not_for": hyper.not_for(s),
             }
         )
     types = {}
@@ -164,12 +179,20 @@ def catalog() -> dict:
             if v.kind != inspect.Parameter.VAR_KEYWORD
         ]
         types[name] = fields
+    pools = {}  # problem type -> the pools it has (the smallest preset of each type builds in milliseconds)
+    small = {"molecule": "h2", "maxcut": "maxcut6", "tsp": "tsp4f", "onehot": "tsp4xy", "ring": "ring6",
+             "path": "path6", "tfim": "tfim4", "heisenberg": "heis6", "hubbard": "hubbard2x2"}  # fmt: skip
+    for kind, preset in small.items():
+        pr = make_problem({"preset": preset})
+        pools[kind] = {"default": pr.default_pool, "all": sorted(pr.pools), **_pool_facts(pr)}
     presets = [{**_jsonable(v), "preset": k} for k, v in PRESETS.items()]  # `name` inside is the label
     _CATALOG = {
         "methods": methods,
         "families": {str(k): v for k, v in FAMILY_NAMES.items()},
         "presets": presets,
         "problem_types": types,
+        "param_groups": {k: {"title": t, "text": x} for k, (t, x) in hyper.GROUPS.items()},
+        "pools": pools,
         "optimizers": sorted(OPTIMIZERS),
         "optimizer_keys": sorted(OPTIMIZER_KEYS),
         "seeds_policies": sorted(SEEDS),
@@ -489,10 +512,11 @@ _WRAP = 'echo $$ > "$0.pid"; "$@" >> "$0.log" 2>&1; echo $? > "$0.rc"'
 
 
 class Job:
-    def __init__(self, jid, name, cfg_path, out_dir, argv=None, started=None):
+    def __init__(self, jid, name, cfg_path, out_dir, argv=None, started=None, stem="gui_job"):
         self.id, self.name, self.cfg_path, self.out_dir = jid, name, cfg_path, out_dir
         os.makedirs(out_dir, exist_ok=True)
-        self.base = os.path.join(out_dir, "gui_job")
+        self.stem = stem  # the files of this launch: <stem>.log, .pid, .rc, .json
+        self.base = os.path.join(out_dir, stem)
         self.log = self.base + ".log"
         self.started = started or time.time()
         self.ended = None
@@ -540,7 +564,7 @@ class Job:
         import psutil
 
         try:  # the pid must still be our wrapper (pids are reused): its command line names the gui_job files
-            return any("gui_job" in a for a in psutil.Process(self.pid).cmdline())
+            return any(self.stem in a for a in psutil.Process(self.pid).cmdline())
         except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess):
             return False
 
@@ -601,6 +625,224 @@ def _tail(path, n):
 
 JOBS: dict[str, Job] = {}
 
+class ExpQueue:
+    """Experiments started from the page: at most `parallel` run at a time (default 1: one GPU), the others wait in
+    order. Waiting ones are kept in a file, so they survive a restart of the server; they start only while it runs."""
+
+    def __init__(self):
+        self.waiting: list[dict] = []  # {"id", "name", "config", "dir", "argv"}
+        self.parallel = 1
+        self.lock = threading.RLock()
+        self.file = None  # set by serve(): one file per port, so that two servers never start the same experiment
+
+    def submit(self, name: str, cfg_path: str, out_dir: str, argv: list[str], before=None) -> dict:
+        """Start it, or put it in line. `before` runs once it is accepted (e.g. moving old results away)."""
+        d = os.path.realpath(out_dir)
+        with self.lock:
+            if any(os.path.realpath(j.out_dir) == d and j.alive() for j in JOBS.values()):
+                raise RuntimeError(f"{_rel(out_dir)} is still running; choose another experiment name")
+            if any(os.path.realpath(x["dir"]) == d for x in self.waiting):
+                raise RuntimeError(f"{_rel(out_dir)} is already waiting in the queue; choose another experiment name")
+            if before:
+                before()
+            x = {"id": f"{name}-{time.strftime('%H%M%S')}", "name": name, "config": cfg_path, "dir": out_dir}
+            x["argv"] = argv
+            while x["id"] in JOBS or any(x["id"] == w["id"] for w in self.waiting):
+                x["id"] += "b"
+            self.waiting.append(x)
+            self.tick()
+            if x["id"] in JOBS:
+                return {"ok": True, "job": JOBS[x["id"]].status()}
+            self._save()
+            return {"ok": True, "queued": len(self.waiting), "name": name, "dir": _rel(out_dir), **queue_status()}
+
+    def tick(self):
+        with self.lock:
+            changed = False
+            while self.waiting and sum(j.alive() for j in JOBS.values()) < self.parallel:
+                x = self.waiting.pop(0)
+                JOBS[x["id"]] = Job(x["id"], x["name"], x["config"], x["dir"], x["argv"])
+                changed = True
+            if changed:
+                self._save()
+
+    def change(self, cancel=(), first=None, parallel=None):
+        with self.lock:
+            self.waiting = [x for x in self.waiting if x["id"] not in cancel]
+            self.waiting.sort(key=lambda x: x["id"] != first)  # stable: only `first` moves, to the front
+            if parallel:
+                self.parallel = max(1, min(8, int(parallel)))
+            self._save()
+            self.tick()
+
+    def _save(self):
+        if self.file is None:
+            return
+        if not self.waiting and self.parallel == 1:  # nothing to remember
+            if os.path.exists(self.file):
+                os.remove(self.file)
+            return
+        os.makedirs(os.path.dirname(self.file), exist_ok=True)
+        tmp = self.file + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump({"parallel": self.parallel, "waiting": self.waiting}, f)
+        os.replace(tmp, self.file)
+
+    def load(self, port: int):
+        self.file = str(paths.CACHE / f"gui_queue_{port}.json")
+        try:
+            with open(self.file, encoding="utf-8") as f:
+                m = json.load(f)
+            self.waiting = [x for x in m["waiting"] if os.path.isfile(x["config"])]
+            self.parallel = int(m.get("parallel") or 1)
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+
+
+EXP = ExpQueue()
+
+
+class DlaQueue:
+    """dim(DLA) of finished runs (`hpcqc add-dla`), one process per run and at most `parallel` at a time; the others
+    wait in the order they were added. Processes are detached like every run, so a server restart does not stop them
+    (the waiting ones are forgotten)."""
+
+    KEEP = 60  # finished entries the page can still ask about
+
+    def __init__(self):
+        self.items: list[dict] = []
+        self.parallel = 4
+        self.lock = threading.RLock()
+        self.dir = str(paths.CACHE / "gui_dla")
+
+    def add(self, d: str, rids: list[str] | None) -> dict:
+        from hpcqc.experiments.add_dla import needs
+
+        if any(os.path.realpath(j.out_dir) == d and j.alive() for j in JOBS.values()):
+            raise RuntimeError("this experiment is still running: compute dim(DLA) when it is done")
+        files = [f"{os.path.basename(str(r))}.json" for r in rids] if rids else sorted(
+            f for f in os.listdir(d) if f.endswith(".json") and f not in _NOT_RUNS)  # fmt: skip
+        added, why = [], []
+        for f in files:
+            p = os.path.join(d, f)
+            try:
+                with open(p, encoding="utf-8") as fh:
+                    run = json.load(fh)
+                if not (run.get("steps") and "method" in run and needs(run)):
+                    continue
+            except (OSError, ValueError, AttributeError):
+                why.append(f"{f[:-5]} is not a finished run")
+                continue
+            with self.lock:
+                if any(x["path"] == p and x["state"] in ("waiting", "running") for x in self.items):
+                    continue
+                self.items.append({
+                    "id": f"dla{int(time.time() * 1000) % 10**9}-{len(self.items)}",
+                    "path": p, "dir": _rel(d), "run": f[:-5],
+                    "method": run["method"].get("name"), "problem": (run.get("problem") or {}).get("name"),
+                    "steps": len(run["steps"]), "state": "waiting", "note": "", "job": None})  # fmt: skip
+                added.append(self.items[-1]["id"])
+        self.tick()
+        return {"ok": True, "added": added, "why": why}
+
+    def tick(self):
+        """Collect the finished ones and start the next."""
+        with self.lock:
+            for x in self.items:
+                if x["state"] != "running":
+                    continue
+                st = x["job"].status()
+                last = [t.strip() for t in st["log_tail"] if t.strip()]
+                steps = [int(m.group(1)) for t in last if (m := re.search(r" step (\d+): ", t))]
+                x["step"] = max(steps, default=x.get("step", 0))
+                if st["state"] != "running":
+                    res = next((t for t in reversed(last) if t.startswith("[")), last[-1] if last else "")
+                    bad = ": cannot: " in res or ": failed: " in res
+                    x["state"] = "failed" if bad and st["state"] != "stopped" else st["state"]
+                    x["note"] = res.split(f"{x['run']}: ", 1)[-1]
+            busy = sum(x["state"] == "running" for x in self.items)
+            for x in self.items:
+                if busy >= self.parallel:
+                    break
+                if x["state"] == "waiting":
+                    mem = min(4.0, 10 / self.parallel)
+                    argv = [sys.executable, "-m", "hpcqc.cli", "add-dla", x["path"], "-v", "--mem-cap", f"{mem:.1f}"]
+                    x["job"] = Job(x["id"], x["run"], x["path"], self.dir, argv, stem=x["id"])
+                    x["state"], x["t0"] = "running", time.time()
+                    busy += 1
+            done = [x for x in self.items if x["state"] not in ("waiting", "running")]
+            for x in done[: -self.KEEP]:
+                self.items.remove(x)
+
+    def cancel(self, ids):
+        with self.lock:
+            for x in self.items:
+                if x["id"] in ids and x["state"] == "waiting":
+                    x["state"], x["note"] = "stopped", "taken out of the queue"
+                elif x["id"] in ids and x["state"] == "running":
+                    x["job"].stop()
+        self.tick()
+
+    def attach(self):
+        """After a server restart: the computations that are still going."""
+        for meta in glob.glob(os.path.join(self.dir, "dla*.json")):
+            try:
+                with open(meta, encoding="utf-8") as f:
+                    m = json.load(f)
+                j = Job(m["id"], m["name"], m["config"], self.dir, started=m.get("started"), stem=m["id"])
+                if j.alive():
+                    with open(m["config"], encoding="utf-8") as f:
+                        run = json.load(f)
+                    self.items.append({
+                        "id": m["id"], "path": m["config"], "dir": _rel(os.path.dirname(m["config"])), "run": m["name"],
+                        "method": run["method"].get("name"), "problem": (run.get("problem") or {}).get("name"),
+                        "steps": len(run["steps"]), "state": "running", "note": "", "job": j,
+                        "t0": j.started})  # fmt: skip
+            except Exception:  # noqa: BLE001
+                continue
+
+    def status(self) -> dict:
+        self.tick()
+        with self.lock:
+            return {"parallel": self.parallel, "items": [
+                {k: x.get(k) for k in ("id", "dir", "run", "method", "problem", "steps", "step", "state", "note")}
+                | {"elapsed_s": round(time.time() - x["t0"], 1) if x["state"] == "running" else None}
+                for x in self.items]}  # fmt: skip
+
+
+DLA = DlaQueue()
+
+
+def add_dla(body: dict) -> dict:
+    return {**DLA.add(_inside_root(body["dir"]), body.get("runs") or None), **queue_status()}
+
+
+def queue_status() -> dict:
+    """Both queues: dim(DLA) items, and the experiments that wait (the running ones are in /api/jobs)."""
+    waiting = [{"id": x["id"], "name": x["name"], "dir": _rel(x["dir"])} for x in EXP.waiting]
+    return {**DLA.status(), "exp_parallel": EXP.parallel, "experiments": waiting}
+
+
+def _queue_loop():
+    """Start what waits even if no page is open."""
+    while True:
+        time.sleep(2)
+        try:
+            EXP.tick()
+            DLA.tick()
+        except Exception:  # noqa: BLE001 - the next round tries again
+            continue
+
+
+def dla_queue(body: dict) -> dict:
+    """{"cancel": [ids]}, {"parallel": n} for dim(DLA), {"exp_parallel": n} and {"first": id} for experiments;
+    answers the queues."""
+    EXP.change(set(body.get("cancel") or []), body.get("first"), body.get("exp_parallel"))
+    if body.get("parallel"):
+        DLA.parallel = max(1, min(8, int(body["parallel"])))
+    DLA.cancel(set(body.get("cancel") or []))
+    return queue_status()
+
 
 def start_job(body: dict) -> dict:
     from hpcqc.experiments.config import load_config, output_dir, safe_id
@@ -611,12 +853,17 @@ def start_job(body: dict) -> dict:
     if not v["ok"]:
         return {"ok": False, "errors": v["errors"]}
     name = safe_id(raw.get("name") or "gui")
+    out_dir = output_dir(load_config(raw))
+    d = os.path.realpath(out_dir)
+    if any(os.path.realpath(j.out_dir) == d and j.alive() for j in JOBS.values()) or any(
+        os.path.realpath(x["dir"]) == d for x in EXP.waiting
+    ):  # before its config file is overwritten
+        return {"ok": False, "errors": [f"an experiment named {name!r} is running or waiting: choose another name"]}
     GUI_CONFIGS.mkdir(parents=True, exist_ok=True)
     cfg_path = str(GUI_CONFIGS / f"{name}.yaml")
     with open(cfg_path, "w", encoding="utf-8") as f:
         f.write(f"# written by `hpcqc gui` {time.strftime('%Y-%m-%d %H:%M:%S')}; rerun: hpcqc run {_rel(cfg_path)}\n")
         f.write(to_yaml(raw))
-    out_dir = output_dir(load_config(raw))
     argv = [sys.executable, "-m", "hpcqc.cli", "run", cfg_path, "--jobs", str(int(body.get("jobs") or default_jobs()))]
     if body.get("force"):
         argv.append("--force")
@@ -624,16 +871,14 @@ def start_job(body: dict) -> dict:
         argv.append("--resume")
     if body.get("max_time"):
         argv += ["--max-time", str(float(body["max_time"]))]
-    jid = f"{name}-{time.strftime('%H%M%S')}"
-    JOBS[jid] = Job(jid, name, cfg_path, out_dir, argv)
-    return {"ok": True, "job": JOBS[jid].status()}
+    return EXP.submit(name, cfg_path, out_dir, argv)
 
 
 # --------------------------------------------------------------------------------------------- results and live
 
 
-_SKIP_DIRS = ("traces", "figures", "__pycache__", "live", "_deleted")
-_NOT_RUNS = ("status.json", "walls.json", "gui_job.json")
+_SKIP_DIRS = ("traces", "figures", "graphs", "__pycache__", "live", "_deleted")
+_NOT_RUNS = ("status.json", "walls.json", "gui_job.json", "dla_job.json")
 _DIR_CACHE: dict = {}  # path -> (mtime of the folder, mtime of its live/ folder, entry, subfolders)
 _DIR_LOCK = threading.Lock()
 
@@ -763,11 +1008,12 @@ def live(body: dict) -> dict:
     offsets = body.get("offsets") or {}
     sigs = body.get("sigs") or {}
     want_slim = bool(body.get("slim"))
+    only = None if body.get("only") is None else [str(x) for x in body["only"]]  # just these runs of the folder
     store = ov.folder(d)
     out, have_live, todo = {}, set(), []
     t0 = time.monotonic()
     ldir = os.path.join(d, "live")
-    for name, (mt, size) in ov.listing(ldir, ".jsonl", pool=_IO).items():
+    for name, (mt, size) in ov.listing(ldir, ".jsonl", pool=_IO, only=only).items():
         rid = name[: -len(".jsonl")]
         have_live.add(rid)
         off = int(offsets.get(rid, 0))
@@ -797,7 +1043,7 @@ def live(body: dict) -> dict:
         ev, new = read_events(f, off)
         if ev or reset or rid not in offsets:
             out[rid] = {"events": ev, "offset": new, "source": "live", "reset": reset, "sig": sig}
-    for name, (mt, size) in ov.listing(d, ".json", skip=have_live | offsets.keys(), pool=_IO).items():
+    for name, (mt, size) in ov.listing(d, ".json", skip=have_live | offsets.keys(), pool=_IO, only=only).items():
         rid = name[: -len(".json")]
         if name in _NOT_RUNS:
             continue
@@ -888,8 +1134,6 @@ def explore(body: dict) -> dict | bytes:
 def delete_experiment(body: dict) -> dict:
     """Move a result folder to results/_deleted/<name>-<time> (not erased: restore by moving it back, empty the
     folder by hand). Only folders inside results/, never one a running job writes to."""
-    import shutil
-
     d = _inside_root(body["dir"])
     res = os.path.realpath(str(paths.RESULTS))
     if not d.startswith(res + os.sep) or os.path.basename(os.path.dirname(d)) == "_deleted":
@@ -907,6 +1151,140 @@ def delete_experiment(body: dict) -> dict:
             _DIR_CACHE.pop(k, None)
         _DIR_CACHE.pop(os.path.dirname(d), None)
     return {"ok": True, "moved_to": _rel(dest)}
+
+
+def _config_of(d: str) -> str | None:
+    """The config file an experiment folder was made from: the one its last launch used, else the config with its
+    name."""
+    try:
+        with open(os.path.join(d, "gui_job.json"), encoding="utf-8") as f:
+            p = json.load(f).get("config") or ""
+        if os.path.isfile(p):
+            return p
+    except (OSError, ValueError):
+        pass
+    name = os.path.basename(d)
+    return next((p for p in sorted(glob.glob(str(paths.CONFIGS / "**" / f"{name}.yaml"), recursive=True))), None)
+
+
+def run_again(body: dict) -> dict:
+    """Start an experiment folder again from its config. runs = ids: only these, from the beginning (their old files
+    move to results/_deleted); no runs: the unfinished ones, or with fresh=true every run from the beginning."""
+    from hpcqc.experiments.config import expand, load_config, output_dir
+
+    d = _inside_root(body["dir"])
+    if any(os.path.realpath(j.out_dir) == d and j.alive() for j in JOBS.values()):
+        raise RuntimeError("this experiment is still running: wait for it or stop it first")
+    cfg_path = _config_of(d)
+    if cfg_path is None:
+        raise FileNotFoundError(f"no config found for {_rel(d)} (looked for configs/**/{os.path.basename(d)}.yaml)")
+    cfg = load_config(cfg_path)
+    if os.path.realpath(output_dir(cfg)) != d:
+        raise RuntimeError(f"{_rel(cfg_path)} now writes to {_rel(output_dir(cfg))}, not to this folder")
+    ids = [r["run_id"] for r in expand(cfg)[0]]
+    only = [str(x) for x in body.get("runs") or []]
+    if set(only) - set(ids):
+        raise RuntimeError(f"this run is not in {_rel(cfg_path)} any more: the config was changed after it ran")
+    argv = [sys.executable, "-m", "hpcqc.cli", "run", cfg_path, "--force"]
+    before = None
+    if only or body.get("fresh"):
+        before = lambda: delete_runs({"dir": d, "runs": only or ids})  # noqa: E731
+    else:
+        if all(os.path.exists(os.path.join(d, i + ".json")) for i in ids):
+            raise RuntimeError("every run of this experiment is finished; use “Run all again” to repeat them")
+        argv.append("--resume")
+    if only:
+        argv += ["--only", *only]
+    return EXP.submit(cfg["name"], cfg_path, d, argv, before)
+
+
+def save_graph(body: dict) -> dict:
+    """Store a graph drawn by the page in <experiment>/graphs/<name>-<time>.<ext> (never over an existing file)."""
+    import base64
+
+    d = _inside_root(body["dir"])
+    res = os.path.realpath(str(paths.RESULTS))
+    if d != res and not d.startswith(res + os.sep):
+        raise PermissionError("graphs are stored in result folders only")
+    ext = body.get("ext")
+    if ext not in ("png", "svg", "csv"):
+        raise ValueError(f"cannot store {ext!r}")
+    data = base64.b64decode(body["base64"]) if ext == "png" else str(body["text"]).encode("utf-8")
+    if ext == "png" and not data.startswith(b"\x89PNG"):
+        raise ValueError("not a PNG picture")
+    name = re.sub(r"[^A-Za-z0-9]+", "-", str(body.get("name") or "graph")).strip("-").lower()[:60] or "graph"
+    out = os.path.join(d, "graphs")
+    os.makedirs(out, exist_ok=True)
+    base, n = os.path.join(out, f"{name}-{time.strftime('%Y%m%d-%H%M%S')}"), 1
+    path = f"{base}.{ext}"
+    while os.path.exists(path):
+        n += 1
+        path = f"{base}-{n}.{ext}"
+    with open(path, "xb") as f:
+        f.write(data)
+    return {"ok": True, "path": _rel(path)}
+
+
+def open_folder(body: dict) -> dict:
+    """Show a result folder in the file browser of the machine the server runs on (Explorer under WSL)."""
+    d = _inside_root(body.get("dir") or "results")
+    if not os.path.isdir(d):
+        raise FileNotFoundError(f"{_rel(d)} does not exist (any more)")
+    if os.name == "nt":
+        os.startfile(d)
+        return {"ok": True, "path": d}
+    if sys.platform == "darwin":
+        cmd = ["open", d]
+    elif shutil.which("explorer.exe") and shutil.which("wslpath"):
+        d = subprocess.run(["wslpath", "-w", d], capture_output=True, text=True, check=True).stdout.strip()
+        cmd = ["explorer.exe", d]
+    elif shutil.which("xdg-open"):
+        cmd = ["xdg-open", d]
+    else:
+        raise RuntimeError(f"no file browser found; the folder is {d}")
+    p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    threading.Thread(target=p.wait, daemon=True).start()  # collect its exit code (explorer.exe always returns 1)
+    return {"ok": True, "path": d}
+
+
+def delete_runs(body: dict) -> dict:
+    """Move single runs (JSON, live file, trace) to results/_deleted/<folder>-runs-<time>. A run that a job is still
+    writing is kept. Returns {"deleted": [...], "kept": [...], "moved_to": ...}."""
+    d = _inside_root(body["dir"])
+    res = os.path.realpath(str(paths.RESULTS))
+    if not d.startswith(res + os.sep) or d.startswith(os.path.join(res, "_deleted")):
+        raise PermissionError("only runs in result folders under results/ can be deleted")
+    busy = any(os.path.realpath(j.out_dir) == d and j.alive() for j in JOBS.values())
+    rel = os.path.relpath(d, res).replace(os.sep, "__")
+    dest = os.path.join(res, "_deleted", f"{rel}-runs-{time.strftime('%Y%m%d-%H%M%S')}")
+    deleted, kept = [], []
+    for rid in body.get("runs") or []:
+        rid = str(rid)
+        if not rid or rid in (".", "..") or any(c in rid for c in "/\\\0"):
+            raise PermissionError(f"not a run id: {rid!r}")
+        files = [f for f in (f"{rid}.json", f"{rid}.json.partial", os.path.join("live", f"{rid}.jsonl"),
+                             os.path.join("traces", f"{rid}.log")) if os.path.isfile(os.path.join(d, f))]  # fmt: skip
+        if busy and files and f"{rid}.json" not in files and not _ended(os.path.join(d, "live", f"{rid}.jsonl")):
+            kept.append(rid)
+            continue
+        for f in files:
+            os.makedirs(os.path.dirname(os.path.join(dest, f)), exist_ok=True)
+            shutil.move(os.path.join(d, f), os.path.join(dest, f))
+        if files:
+            deleted.append(rid)
+    with _DIR_LOCK:
+        _DIR_CACHE.pop(d, None)
+    return {"ok": True, "deleted": deleted, "kept": kept, "moved_to": _rel(dest) if deleted else None}
+
+
+def _ended(path: str) -> bool:
+    """Did the run that wrote this live file end (finished or failed)?"""
+    try:
+        with open(path, "rb") as f:
+            data = f.read()
+    except OSError:
+        return False
+    return b'"type": "end"' in data or b'"type": "error"' in data
 
 
 def make_figures(body: dict) -> dict:
@@ -997,6 +1375,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"text": explain(q["method"], all_params=q.get("all") == "1")})
             if u.path == "/api/system":
                 return self._json(self.sampler.snapshot(float(q.get("since") or 0)))
+            if u.path == "/api/dla_jobs":
+                return self._json(queue_status())
             if u.path == "/api/jobs":
                 return self._json([j.status() for j in JOBS.values()])
             if u.path == "/api/experiments":
@@ -1039,6 +1419,18 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(make_figures(body))
             if u.path == "/api/explore":
                 return self._json(explore(body))
+            if u.path == "/api/add_dla":
+                return self._json(add_dla(body))
+            if u.path == "/api/dla_jobs":
+                return self._json(dla_queue(body))
+            if u.path == "/api/run_again":
+                return self._json(run_again(body))
+            if u.path == "/api/save_graph":
+                return self._json(save_graph(body))
+            if u.path == "/api/open_folder":
+                return self._json(open_folder(body))
+            if u.path == "/api/delete_runs":
+                return self._json(delete_runs(body))
             if u.path == "/api/delete_experiment":
                 return self._json(delete_experiment(body))
             return self._send(404, b"not found", "text/plain")
@@ -1051,6 +1443,10 @@ def serve(host="127.0.0.1", port=8765, open_browser=False):
 
     Handler.sampler = SystemSampler().start()
     attach_running()
+    DLA.dir = str(paths.CACHE / "gui_dla" / str(port))
+    DLA.attach()
+    EXP.load(port)
+    threading.Thread(target=_queue_loop, daemon=True).start()
     warm = lambda: (_scan_experiments(), catalog(), preset_compat())  # noqa: E731 - while the page loads
     threading.Thread(target=warm, daemon=True).start()
     httpd = ThreadingHTTPServer((host, port), Handler)

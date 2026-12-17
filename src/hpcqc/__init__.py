@@ -5,7 +5,7 @@ are all policies that run in the same loop (hpcqc.core.policy.grow) on the same 
 dynamical-Lie-algebra logging (hpcqc.dla). See README.md.
 """
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 
 import os as _os
 

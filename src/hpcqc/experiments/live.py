@@ -7,6 +7,7 @@ the run. The events are the step records the logger writes into the run JSON, pl
     {"type": "step",  "t": ..., "rec": {step record, as in the run JSON}, "narration": [paragraphs]}
     {"type": "end",   "t": ..., "final": {...}, "stop_text": "...", "dla": [late-patched DLA record per step]}
     {"type": "error", "t": ..., "traceback": "..."}
+    {"type": "dla",   "t": ..., "steps": [step numbers], "dla": [DLA record per step]}   added later (hpcqc add-dla)
     {"type": "phase", "t": ..., "phase": "scoring candidates", "since": t0, "last": t_progress, "info": {...}}
 
 The start event also carries `view` (a picture of the problem, experiments/views.py) and every step event a `view`

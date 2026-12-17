@@ -36,8 +36,80 @@ def _pick_method(page, name):
 
 
 # ------------------------------------------------------------------------------------------ Configure
+def test_hyperparameters_step(page):
+    """One tab per method, every setting with a plain name, its default and where the default comes from; settings of
+    rules a method does not use are hidden; a changed value reaches the config and can be taken back."""
+    S = page.shots
+    page.goto(page.base + "/#configure")
+    page.wait_for_selector('[data-m="geo_adapt"]')
+    _pick_method(page, "geo_adapt")
+    _pick_method(page, "pruned_adapt")
+    _next(page)
+    page.click('#p-presets .tile[data-p="h4"]', timeout=60000)
+    _next(page)
+    expect(page.locator("#h-tabs button")).to_have_text(["geo_adapt", "pruned_adapt", "Optimizer & repeats"])
+    row = lambda k: page.locator(f'#h-body [data-row="{k}"]')  # noqa: E731
+    expect(row("geo_kappa")).to_contain_text("Natural-gradient steps")
+    expect(row("geo_kappa").locator(".src-paper")).to_have_count(1)
+    expect(row("geo_eta").locator(".src-ours")).to_have_count(1)
+    expect(row("p_max").locator("input")).to_have_attribute("placeholder", "40 (automatic)")
+    expect(row("gamma0")).to_have_count(0)  # no cost layer for a molecule
+    expect(row("prune_m")).to_have_count(0)  # another method's rule
+    S("geo_adapt_defaults")
+    box = row("geo_kappa").locator("input")
+    box.fill("ten")
+    box.press("Tab")
+    expect(page.locator(".toast").last).to_contain_text("a whole number")
+    box = row("geo_kappa").locator("input")
+    box.fill("10")
+    box.press("Tab")
+    expect(page.locator("#ws-2")).to_have_text("1 changed")
+
+    page.click('#h-tabs button:has-text("pruned_adapt")')
+    expect(row("prune_m").locator("input")).to_have_value("4")
+    expect(row("geo_kappa")).to_have_count(0)
+    expect(row("stop_tau")).to_have_count(0)  # appears with the relative stop rule
+    expect(page.locator('#h-body details[data-g="extra"]')).not_to_have_attribute("open", "")  # folded by default
+    page.locator('#h-body details[data-g="extra"] summary').click()
+    # an experiment that does not apply is greyed out and says why
+    expect(row("stall_escape").locator("input")).to_be_disabled()
+    expect(row("stall_escape")).to_contain_text("relative first")
+    expect(row("gamma0_unit")).to_contain_text("Only for problems with a cost step")
+    expect(row("pool_filter")).to_contain_text("nothing to remove")
+    row("stop_rule").locator("select").select_option(label="relative (this thesis)")
+    expect(row("stop_tau")).to_have_count(1)
+    expect(row("eps")).to_have_count(0)
+    expect(row("stall_escape")).to_contain_text("no simple formula")  # fermionic pool
+    row("pool").locator("select").select_option("qubit")
+    row("stall_escape").locator("select").select_option(label="pick by the exact energy drop")
+    expect(page.locator("#ws-2")).to_have_text("4 changed")
+    row("pool").locator("[data-undo]").click()
+    expect(row("stall_escape").locator("input")).to_be_disabled()  # goes back with the pool
+    expect(page.locator("#ws-2")).to_have_text("2 changed")
+    row("stop_rule").locator("[data-undo]").click()
+    expect(page.locator("#ws-2")).to_have_text("1 changed")
+
+    page.click('#h-tabs button:has-text("Optimizer")')
+    expect(page.locator("#o-uses")).to_contain_text("Not used by geo_adapt")
+    page.select_option("#c-opt", "adam")
+    page.fill('[data-o="lr"]', "0.1")
+    page.press('[data-o="lr"]', "Tab")
+    S("optimizer_adam")
+    _next(page)
+    _next(page)
+    page.evaluate("document.querySelector('#y-box').open = true")
+    yaml = page.locator("#y-preview")
+    for text in ("geo_kappa: 10", "name: adam", "lr: 0.1", "epochs: 200"):
+        expect(yaml).to_contain_text(text, timeout=8000)
+    expect(yaml).not_to_contain_text("stop_rule")
+    page.click('#w-steps li[data-s="2"]')
+    page.once("dialog", lambda d: d.accept())
+    page.click("#h-reset")
+    expect(page.locator("#ws-2")).to_have_text("all at default")
+
+
 def test_parallel_default_sequential_gpu_and_quick_review(page):
-    """16 runs at a time by default, GPU runs one after another unless the switch is off; the review of a 16-qubit
+    """20 runs at a time by default, GPU runs one after another unless the switch is off; the review of a 16-qubit
     molecule answers at once (it used to rebuild the molecule, 14 s) and the YAML shows every choice."""
     S = page.shots
     page.goto(page.base + "/#configure")
@@ -46,18 +118,19 @@ def test_parallel_default_sequential_gpu_and_quick_review(page):
     _pick_method(page, "geo_adapt")
     _next(page)
     page.click('#p-presets .tile[data-p="h8_stretched"]', timeout=60000)
+    _next(page)  # hyperparameters: all at default
+    expect(page.locator("#ws-2")).to_have_text("all at default")
     _next(page)
     expect(page.locator("#r-est .est-opt")).to_have_count(2, timeout=5000)
     cores = os.cpu_count() or 1
-    expect(page.locator("#c-jobs-v")).to_have_text(str(min(16, cores)))
+    expect(page.locator("#c-jobs-v")).to_have_text(str(min(20, cores)))
     expect(page.locator("#r-est")).to_contain_text("one after another")
-    page.evaluate("document.querySelector('#adv-res').open = true")
     S("resources_default")
     page.click("label:has(#c-seq)")
     expect(page.locator("#r-est")).to_contain_text("2 at a time", timeout=5000)
     S("gpu_parallel")
     page.fill("#c-wall", "86400")
-    _next(page)
+    expect(page.locator("#c-name")).to_have_value("ceo_adapt-geo_adapt_h8_stretched")  # named by itself
     page.fill("#c-name", PREFIX + "_review")
     _next(page)
     expect(page.locator("#v-out")).to_contain_text("2 runs", timeout=5000)
@@ -71,7 +144,7 @@ def test_parallel_default_sequential_gpu_and_quick_review(page):
 def test_problems_follow_the_method_type(page):
     """A VQE-type method shows molecules and spin models, a QAOA-type method graphs and cities; "show all problems"
     brings back the other type, dimmed. The bar under the menu names what is chosen; the estimate card switches the
-    dim(DLA) logging, the same box as in Plots & scope."""
+    dim(DLA) logging, the same box as under “What to measure”."""
     S = page.shots
     page.goto(page.base + "/#configure")
     page.wait_for_selector('[data-m="adapt_vqe"]')
@@ -96,14 +169,15 @@ def test_problems_follow_the_method_type(page):
     page.click('#p-presets .tile[data-p="h2"]')
     expect(page.locator("#w-sum")).to_contain_text("h2")
 
-    # the estimate: two options, dim(DLA) off / on, the same switch as the checkbox in Plots & scope
+    # the estimate: two options, dim(DLA) off / on, the same switch as under "What to measure"
+    _next(page)
     _next(page)
     expect(page.locator("#r-est .est-opt")).to_have_count(2, timeout=30000)
     dla = page.locator("#c-dla").is_checked()
     page.click(f'#r-est .est-opt[data-dla="{0 if dla else 1}"]')
     expect(page.locator("#c-dla")).to_be_checked(checked=not dla)
     expect(page.locator(f'#r-est .est-opt.on[data-dla="{0 if dla else 1}"]')).to_have_count(1, timeout=10000)
-    scope = page.locator("#w-sum .sum-row", has_text="Scope")
+    scope = page.locator("#w-sum .sum-row", has_text="Run settings")
     expect(scope).to_contain_text("DLA") if not dla else expect(scope).not_to_contain_text("DLA")
     S("dla_switched_in_estimate")
 
@@ -149,12 +223,13 @@ def test_slim_runs_collapse_and_delete(page, gui):
     expect(page.locator("#l-runs-card")).not_to_have_class(re.compile("collapsed"))
     S("runs_card_unfolded")
 
-    # delete with the bin icon (Results tab): confirm, the folder leaves the list and moves to results/_deleted/
+    # delete with a right click (Results tab): confirm, the folder leaves the list and moves to results/_deleted/
     page.goto(page.base + "/#results")
     page.fill("#r-search", name)
     expect(page.locator(f'#r-dirs input[data-d="results/{name}"]')).to_be_visible(timeout=30000)
     page.once("dialog", lambda d: d.accept())
-    page.click(f'#r-dirs .del[data-del="results/{name}"]')
+    page.locator(f'#r-dirs .dir:has(input[data-d="results/{name}"])').click(button="right")
+    page.click("#ctx-menu >> text=Delete folder…")
     expect(page.locator(f'#r-dirs input[data-d="results/{name}"]')).to_have_count(0, timeout=20000)
     S("deleted")
     assert not (ROOT / "results" / name).exists()

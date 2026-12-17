@@ -158,6 +158,14 @@
       el("rect", { x: m.l, y: m.t - 4, width: W - m.l - m.r + 6, height: H - m.t - m.b + 8 }, cp);
       const lines = el("g", { "clip-path": `url(#${clip})` }, svg);
       const order = [...this.series].sort((a, b) => (a.width || 2) - (b.width || 2));
+      // plateaus: a light band over the steps where the curve is flat (behind the lines)
+      for (const s of order) for (const [i0, i1, strong] of s.bands || []) {
+        const a = s.pts[i0], b = s.pts[i1];
+        if (!a || !b || !this._ok(a[0], a[1]) || !this._ok(b[0], b[1])) continue;
+        const half = (i, j) => { const q = s.pts[j]; return q && this._ok(q[0], q[1]) ? (fx(s.pts[i][0]) + fx(q[0])) / 2 : fx(s.pts[i][0]); };
+        const X0 = half(i0, i0 - 1), X1 = Math.max(half(i1, i1 + 1), X0 + 3);  // half a step beyond each end: bands touch
+        el("rect", { x: X0, y: m.t, width: X1 - X0, height: H - m.t - m.b, fill: s.color, opacity: (strong ? 0.16 : 0.08) * (s.opacity ?? 1) }, lines);
+      }
       for (const s of order) {
         let d = "", pen = false, last = null;
         s.pts.forEach((p) => {
@@ -176,6 +184,17 @@
           if (!p || !this._ok(p[0], p[1])) continue;
           const X = fx(p[0]), Y = fy(p[1]);
           el("path", { d: `M${X} ${Y - 5}L${X + 4.5} ${Y + 3}L${X - 4.5} ${Y + 3}Z`, fill: "var(--surface)", stroke: s.color, "stroke-width": 1.5, opacity: s.opacity ?? 1 }, lines);
+        }
+        for (const mk of s.marks || []) {  // ◆ stuck, ■ flat from the start
+          const p = s.pts[mk.i];
+          if (!p || !this._ok(p[0], p[1])) continue;
+          const X = fx(p[0]), Y = fy(p[1]), r = 5.5;
+          if (mk.kind === "x") {  // ✕ optimizer did not end cleanly
+            el("path", { d: `M${X - 4.5} ${Y - 4.5}L${X + 4.5} ${Y + 4.5}M${X + 4.5} ${Y - 4.5}L${X - 4.5} ${Y + 4.5}`, stroke: s.color, "stroke-width": 2.2, "stroke-linecap": "round", opacity: s.opacity ?? 1 }, lines);
+            continue;
+          }
+          const d = mk.kind === "start" ? `M${X - r + 1} ${Y - r + 1}h${2 * r - 2}v${2 * r - 2}h${2 - 2 * r}Z` : `M${X} ${Y - r - 1}L${X + r} ${Y}L${X} ${Y + r + 1}L${X - r} ${Y}Z`;
+          el("path", { d, fill: "var(--surface)", stroke: s.color, "stroke-width": 2, opacity: s.opacity ?? 1 }, lines);
         }
         if (last && s.markLast !== false && !s.dash) {
           el("circle", { cx: last[0], cy: last[1], r: 4, fill: s.color, stroke: "var(--surface)", "stroke-width": 2, opacity: s.opacity ?? 1 }, lines);
@@ -217,7 +236,7 @@
       rows.sort((a, b) => b.y - a.y);
       const shown = rows.slice(0, 10);
       this.tip.innerHTML = `<div class="x">${this.o.xLabel || "x"} ${this.o.xFmt(best.x)}</div>` +
-        shown.map((r) => `<div class="r"><i style="background:${r.s.color}"></i><span>${esc(r.s.name)}</span><b>${r.meta && r.meta.prefix ? r.meta.prefix : ""}${this.o.yFmt(r.y)}</b></div>`).join("") +
+        shown.map((r) => `<div class="r"><i style="background:${r.s.color}"></i><span>${esc(r.s.name)}</span><b>${r.meta && r.meta.prefix ? r.meta.prefix : ""}${this.o.yFmt(r.y)}</b></div>${r.meta && r.meta.note ? `<div class="note">${esc(r.meta.note)}</div>` : ""}`).join("") +
         (rows.length > shown.length ? `<div class="faint">+${rows.length - shown.length} more</div>` : "");
       this.tip.classList.remove("hidden");
       const tw = this.tip.offsetWidth, th = this.tip.offsetHeight;

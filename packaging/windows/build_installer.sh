@@ -22,7 +22,7 @@ python3 - "$STAGE/wheels" <<'EOF'
 import sys, zipfile, glob
 whl = glob.glob(sys.argv[1] + "/hpcqc-*.whl")[0]
 names = zipfile.ZipFile(whl).namelist()
-need = ["hpcqc/gui/static/index.html", "hpcqc/gui/static/app.js", "hpcqc/gui/static/builder.js", "hpcqc/gui/jobwrap.py"]
+need = ["hpcqc/gui/static/index.html", "hpcqc/gui/static/app.js", "hpcqc/gui/static/builder.js", "hpcqc/gui/static/explorer.js", "hpcqc/gui/static/math.js", "hpcqc/gui/jobwrap.py"]
 missing = [n for n in need if n not in names]
 assert not missing, f"wheel lacks {missing}"
 print("  ", whl.split("/")[-1], len(names), "files")

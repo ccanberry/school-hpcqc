@@ -167,7 +167,10 @@ def narrate_paragraphs(rec, prev, policy) -> list[str]:
     o = rec.get("opt")
     if o:
         out.append(
-            f"Re-optimised {rec.get('n_params')} angles: {o.get('nit')} optimiser iterations, "
+            f"Re-optimised {rec.get('n_params')} angles with {o.get('steps')} natural-gradient steps of size "
+            f"{o.get('eta')}."
+            if o.get("method") == "qngd"
+            else f"Re-optimised {rec.get('n_params')} angles: {o.get('nit')} optimiser iterations, "
             f"{o.get('nfev')} energy and {o.get('njev')} gradient evaluations ({o.get('units')} budget units)."
         )
     pr = rec.get("prune")

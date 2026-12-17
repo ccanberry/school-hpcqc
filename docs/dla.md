@@ -83,6 +83,33 @@ dim, status, stats = closure_dim_gpu([g.gfp(P2_DEFAULT, 0) for g in gens], invol
 `AlgebraTracker` has `add`, `remove` and `delta`. Each returns a result with `dim`, `status`, `lower_bound`,
 `block_size` and the other fields listed in docs/metrics.md.
 
+## CPU or GPU
+
+With `backend: auto` (the default of `hpcqc run` and the GUI) a closure starts on the CPU. If one step takes longer than
+3 s (`HPCQC_DLA_GPU_AFTER_S`) it is rebuilt on the GPU and stays there, provided that the matrices are at most 256 × 256
+and no other run holds the card (`core/gpulock.py`: one holder at a time, across processes). Timings: FINDINGS 21.
+- **GPU pays off** for dense algebras: MaxCut and spin chains, about 10× faster from 6 qubits up.
+- **CPU is faster** for small algebras and for molecules: their matrices are almost empty, so the CPU stores only the
+  nonzero entries. On the GPU one basis row of H6 takes 0.6 MB and one of H8 96 MB, so an 8 GB card is full after about
+  500 rows for H6, while the algebra has thousands of dimensions.
+- The methods that use the DLA to choose operators (`adapt_dla_*`, `adapt_sat_*`, …) stay on the CPU.
+
+## Adding dim(DLA) to finished runs
+
+```bash
+hpcqc add-dla results/my_experiment                  # every run that does not have it
+hpcqc add-dla results/my_experiment --jobs 4 -v      # 4 runs at a time, one line per step
+hpcqc add-dla results/my_experiment --redo --time-cap 600    # give steps that are only a lower bound more time
+```
+
+Nothing is simulated again. The operators of every step are stored in the run file; the same closure code runs on them
+and the result is written into the same file, where the run itself would have put it. Everything else in the file stays
+as it was. In the GUI: "Run dim(DLA)" (docs/gui.md).
+
+Checked on 104 stored runs that had dim(DLA): 7 538 of 7 538 exact values are reproduced. Since 2026-12-16 every run
+stores the operators added and removed per step, so this works for every method. Older runs work unless the method
+removed operators (pruning) or the circuit has fixed gates (gate-level methods); those are left alone, with the reason.
+
 ## Legacy and validation
 
 - **The frozen float closure** of the seminar code is in `src/hpcqc/dla/legacy_float.py`. It is used for

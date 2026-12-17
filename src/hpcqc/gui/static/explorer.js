@@ -5,8 +5,8 @@
  *     x can also be a category (method, experiment, ...): with "per run" data that puts the final values of every
  *     method side by side, a dot per run and a bar at the median.
  * Several metrics on x or y give one chart per (x, y) pair (small multiples, each on its own scale; never two units on
- * one axis). Ticking experiments plots them at once; the choices are remembered in the browser. The bin icon moves an
- * experiment folder to results/_deleted/ (POST /api/delete_experiment) after a confirmation.
+ * one axis). Ticking experiments plots them at once; the choices are remembered in the browser. A right click on an
+ * experiment opens its menu (app.js: folderMenu).
  * Data: POST /api/explore (hpcqc/analysis/explore.py), built from the run JSONs; every control redraws immediately. */
 "use strict";
 (function () {
@@ -20,7 +20,7 @@
   const ALL_METRICS = ["m_r", "m_err", "E", "m_p_opt", "m_feas", "m_leak", "dE", "dH_rel", "s_chosen", "sel_margin", "score_top",
     "n_params", "cnots", "metric_rank", "redundant", "dla_dim", "budget", "budget_sel_share", "wall_s",
     "final_quality", "target_budget", "target_step", "final_budget", "final_n_params", "final_cnots", "dla_final", "steps"];
-  const TRASH = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 11v6M14 11v6"/></svg>';
+
   const isDark = () => document.documentElement.dataset.theme === "dark";
   const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
   const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -223,6 +223,7 @@
   function render() {
     if (!$("#view-explore").classList.contains("active")) return;
     syncControls();
+    $(".x-controls").classList.toggle("hidden", !table());  // nothing to choose before an experiment is ticked
     const box = $("#x-panels");
     if (!table()) { box.innerHTML = `<div class="x-plot"><div class="x-empty">${$("#x-count").textContent === "loading…" ? "reading the runs… (a large experiment the first time takes a few seconds)" : "Tick one or more experiments on the left. Then choose what goes on the x and y axes; hover a point to see its run."}</div></div>`; $("#x-legend").innerHTML = ""; $("#x-count").textContent = ""; X.panels = []; return; }
     const cm = colourMap(), pairs = [];
@@ -383,7 +384,7 @@
     const n = Math.max(d.runs, d.live);
     return `<label class="x-item ${d.running ? "run" : ""}" title="${esc(d.dir)}"><input type="checkbox" data-d="${esc(d.dir)}" ${X.sel.has(d.dir) ? "checked" : ""}>`
       + `<span class="p">${esc(name)}</span><span class="m">${n} run${n === 1 ? "" : "s"} · ${ago(d.mtime)}</span>`
-      + `<button class="del" data-del="${esc(d.dir)}" data-tip="delete: move to results/_deleted/">${TRASH}</button></label>`;
+      + `</label>`;
   }
   function renderDirs() {
     const q = ($("#x-search").value || "").toLowerCase();
@@ -404,22 +405,13 @@
     $("#x-dirs").innerHTML = blocks.map((b) => b.html()).join("") || `<div class="empty">no experiments${q ? " match" : " yet"}</div>`;
     $$("#x-dirs details").forEach((el) => el.ontoggle = () => { el.open ? X.open.add(el.dataset.g) : X.open.delete(el.dataset.g); save(); });
     $$("#x-dirs input").forEach((i) => i.onchange = () => { i.checked ? X.sel.add(i.dataset.d) : X.sel.delete(i.dataset.d); renderChosen(); load(); });
-    $$("#x-dirs [data-del]").forEach((b) => b.onclick = (e) => { e.preventDefault(); e.stopPropagation(); del(b.dataset.del); });
+    $$("#x-dirs .x-item").forEach((el) => el.oncontextmenu = (e) => { e.stopPropagation(); folderMenu(e, $("input", el).dataset.d); });
     renderChosen();
   }
   function renderChosen() {
     $("#x-sel").textContent = X.sel.size ? `${X.sel.size} selected` : "";
     $("#x-chosen").innerHTML = [...X.sel].map((d) => `<span data-d="${esc(d)}" data-tip="remove from the plot">${esc(d.replace(/^results\//, ""))} ×</span>`).join("");
     $$("#x-chosen span").forEach((s) => s.onclick = () => { X.sel.delete(s.dataset.d); renderDirs(); load(); });
-  }
-  async function del(dir) {
-    const d = X.dirs.find((e) => e.dir === dir), n = d ? Math.max(d.runs, d.live) : 0;
-    if (!confirm(`Delete the experiment "${dir.replace(/^results\//, "")}" (${n} run${n === 1 ? "" : "s"})?\n\nThe folder is moved to results/_deleted/; you can restore it from there, or empty that folder to free the space.`)) return;
-    try {
-      const r = await post("/api/delete_experiment", { dir });
-      window.toast?.(`moved to ${r.moved_to}`);
-      X.sel.delete(dir); X.dirs = X.dirs.filter((e) => e.dir !== dir); renderDirs(); load(); refresh(true);
-    } catch (e) { window.toast?.("delete: " + e.message, true); }
   }
   let first = true;
   async function refresh(fresh) {
@@ -432,6 +424,7 @@
     if (first) { first = false; if (X.sel.size) load(); }  // preload the experiments chosen last time
   }
   window.refreshExploreDirs = refresh;
+  window.forgetExploreDir = (dir) => { if (X.sel.delete(dir)) { renderChosen(); load(); } };
 
   function init() {
     if (!$("#view-explore")) return;

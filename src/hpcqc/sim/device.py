@@ -100,6 +100,19 @@ def put(psi):
     return dev
 
 
+def once(psi):
+    """A host vector on the GPU for one computation (not kept, unlike put), or None where the CPU is used."""
+    if not use_gpu(psi.shape[-1]):
+        return None
+    try:
+        return _CP.asarray(np.asarray(psi, dtype=complex))
+    except Exception as e:  # cupy OutOfMemoryError / CUDA context errors
+        if _MODE != "auto":
+            raise
+        _gpu_full(e)
+        return None
+
+
 FALLBACKS = []  # (reason) per process; the runner copies it into the run JSON
 
 

@@ -4,7 +4,8 @@ evaluator.py). Checked against both 2026-12-08 (FINDINGS 3.6).
 
 One iteration (qvans main.py loop = paper Alg. 1 lines 6-10):
     1. insertion: int(Exp(scale = rate) + 1) identity-resolved blocks (rate 1.5), each two-qubit with
-       probability 0.8, else single-qubit; position uniform after the first n gates; qubits drawn with
+       probability 0.8, else single-qubit; position uniform after the first n gates (our choice where the rules
+       left fewer than n gates, e.g. H6 from Hartree-Fock: at the end of the circuit); qubits drawn with
        p ~ exp(T (1 - c_q / sum c)) where c_q + 1 = gate count on qubit q (two-qubit blocks: CNOT count), so weakly
        connected qubits are preferred (paper Sec. II B); T = 1 if the current energy is within 10 % of the best,
        else 10 (qvans scheduler_selector_temperature).
@@ -162,7 +163,10 @@ class VansPolicy(Policy):
         desc = []
         for _ in range(nb):
             c = self._counts(gates)
-            pos = self.n - 1 if len(gates) == self.n else int(self.rng.integers(self.n, len(gates) + 1))
+            if len(gates) < self.n:
+                pos = len(gates)
+            else:
+                pos = self.n - 1 if len(gates) == self.n else int(self.rng.integers(self.n, len(gates) + 1))
             v = self._kick()
             if self.n > 1 and self.rng.random() < self.p["p_two"]:
                 i, j = self._pick(c[:, 1], 2, T)

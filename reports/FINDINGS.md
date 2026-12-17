@@ -2223,3 +2223,30 @@ in under a second (pool of 1 752 operators: 1.7 GB peak); the exact dim(DLA) doe
 **Reproduce:** `cd scripts/bench && uv run --no-sync --project ../.. python molecule_hardness.py`;
 TSP: `python -c "from hpcqc.problems import make_problem; make_problem({'type': 'tsp', 'cities': 10})"` under
 `/usr/bin/time -v`.
+
+## 21. Where the exact DLA should run: CPU or GPU (2026-12-16)
+
+**Question (author):** should dim(DLA) start on the CPU and move to the GPU, or run on the GPU by default?
+
+**Method.** The same operator sequences through both engines (`AlgebraTracker`, backend auto = CPU at that time, against
+gpu = rung R8), 40 s per step, at most 100 s per case, RTX 4070 Laptop. Molecule sequences are the operators that the runs
+in `results/learn_ceo_geo` selected; the others are {H_C, mixer}. One measurement per case.
+
+| case | view | CPU | GPU | result |
+|---|---|---|---|---|
+| H4, CEO-ADAPT, 22 operators | sector, d = 36 | 2.3 s | 2.8 s | 310, both |
+| LiH, CEO-ADAPT, 10 operators | sector | 0.2 s | 0.3 s | 85, both |
+| H6, Geo-ADAPT | sector, d = 400 | 30 operators in 111 s: 9 914, exact | stops at the 11th: card full at 517 rows | CPU only |
+| weighted MaxCut-6, QAOA set | full, d = 64 | 21.9 s | 2.0 s | 2 046, both |
+| weighted MaxCut-8, QAOA set (time cap) | d = 256 | ≥ 1 626 in 56 s | ≥ 7 881 in 45 s | lower bounds |
+| TSP-5, QAOA set | feasible | 0.1 s | 0.4 s | 145, both |
+| Heisenberg-6, {H, mixer} | full, d = 64 | 15.3 s | 1.4 s | 1 053, both |
+
+**Reading.** Neither is best everywhere. Dense algebras are about 10× faster on the GPU; small ones are not, and the
+molecular sectors are sparse: the CPU keeps only nonzero entries, the GPU code whole d² rows.
+
+**Decision.** `backend: auto` starts on the CPU and moves to the GPU after 3 s in one step if d ≤ 256 and the card is
+free (docs/dla.md). With it MaxCut-6 takes 8.6–10.2 s and Heisenberg-6 4.6–5.1 s, the 3 s on the CPU included; the
+dimensions are the same.
+
+**Not tested:** whether a sparse GPU closure would pay off for molecules.

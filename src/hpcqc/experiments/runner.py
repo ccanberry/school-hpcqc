@@ -13,7 +13,7 @@ import traceback
 
 import numpy as np
 
-from hpcqc.experiments.config import expand, load_config, output_dir, shard
+from hpcqc.experiments.config import ConfigError, expand, load_config, output_dir, shard
 
 
 def run_one(run, cfg, verbosity=None, out_dir=None, problem=None):
@@ -64,6 +64,7 @@ def run_one(run, cfg, verbosity=None, out_dir=None, problem=None):
             worker=dcfg.get("worker", False),
             rule=_rule(pol),
             hint_gens=hint,
+            gpu_switch=m["name"] not in DLA_METHODS,
         )
     mon = None
     if cfg["diagnostics"].get("monitor", {}).get("enabled"):
@@ -97,6 +98,11 @@ def run_one(run, cfg, verbosity=None, out_dir=None, problem=None):
 
         for ln in intro(pol, pr):
             trace.out(ln, 2)
+    from hpcqc.core.gpulock import GpuLock
+
+    card = GpuLock()  # a state vector on the GPU holds the card, so that no closure of another run moves onto it
+    if header["backend"].get("device_used") == "gpu":
+        card.try_acquire()
     t0 = time.time()
     try:
         grow(pol, ctx)
@@ -104,6 +110,8 @@ def run_one(run, cfg, verbosity=None, out_dir=None, problem=None):
         if events is not None:
             events.error()
         raise
+    finally:
+        card.release()
     res = ctx.logger.as_dict()
     res["final"]["total_wall_s"] = round(time.time() - t0, 3)
     from hpcqc.sim import device
@@ -160,7 +168,10 @@ def _child(q, args, shares_gpu):
     q.put(_worker(args))
 
 
-DEFAULT_JOBS = 16  # runs at a time on the laptop (22 cores): leaves 6 cores for the desktop and the DLA workers
+# these methods read the DLA while they choose operators (trial closures): they stay on the CPU
+DLA_METHODS = {"adapt_dla_weight", "adapt_dla_capped", "adapt_algebra_aware", "adapt_sat_reuse", "adapt_sat_feedback",
+               "algebraic_prune"}  # fmt: skip
+DEFAULT_JOBS = 20  # runs at a time on the laptop (22 cores; author, 2026-12-16): leaves 2 for the desktop
 GPU_PARALLEL = 2  # GPU runs at a time with backend.sequential: false; 6 at once crashed the laptop's GPU driver
 
 
@@ -281,11 +292,17 @@ def run_config(
     max_time=None,
     force=False,
     overrides=None,
+    only=None,
 ):
     from hpcqc.experiments.estimate import fmt_t
 
     cfg = load_config(cfg, overrides)
     runs, skipped = expand(cfg)
+    if only:  # run ids: just these runs of the config
+        missing = sorted(set(only) - {r["run_id"] for r in runs})
+        if missing:
+            raise ConfigError(f"not in this config (it may have changed since): {', '.join(missing)}")
+        runs = [r for r in runs if r["run_id"] in set(only)]
     runs = shard(runs, shard_spec)
     out_dir = output_dir(cfg)
     if resume:

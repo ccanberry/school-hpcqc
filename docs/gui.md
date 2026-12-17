@@ -23,13 +23,13 @@ reopened from the stepper at the top; Next is enabled once the step has what it 
 |---|---|---|
 | 1 Method | tiles grouped by family, each with its type: **VQE** (ground-state energy: molecules, spin models), **QAOA** (combinatorial: MaxCut, TSP, rings / paths) or **VQE · QAOA** (our variants and controls, meant for both; `gui/server.py: method_task`); filter by type, by family, or search by name, paper or rule; "variants" also shows our variants of paper methods. Pick one method, or several to compare them on the same problems. Each picked method gets a card below with its parameters: changed values are highlighted and only they enter the config; a list sweeps (`[city, pos]`); "explain" opens the rule and the paper | the catalogue (`methods/catalog.py`) |
 | 2 Problem | only the problems of the picked methods' type that every picked method can run on (a VQE method is not offered MaxCut, where it stops at step 0 from \|+⟩); "show all problems" shows the rest, dimmed with the reason ("other type" / "cannot run"). Tiles have readable names, the group chips count the problems, ★ marks a method's example problem, molecules show how correlated they are (HF weight in the exact ground state; "hard" below 0.6), and the builder opens on the matching VQE or QAOA card. Presets: MaxCut 6–20 nodes, TSP 4–10 cities (feasible) and 3–5 (one-hot), stretched molecules (FINDINGS 20). A custom problem of any type is under "custom". A list in a field (`seed: [1090, 1091]`) makes one problem per value | the presets, the problem builders' signatures, `/api/presets` (which methods fit which preset) |
-| 3 Resources | device (auto / cpu / gpu), parallel runs (slider, default 16, with this machine's cores, memory and GPU shown), sequential GPU (on by default: runs that use the GPU go one after another while CPU runs go in parallel; off: up to 2 share the card; `backend.sequential` in the config), budget B and time limit per run, optimiser, method seeds, seed policy, resume / force. A live estimate (runs, single-core time, wall time with the chosen parallelism) updates as you change them. The estimate card switches dim(DLA) logging on or off (the switch, or a click on the "off" / "on" estimate); it is the same setting as in step 4 and also adds or removes the dim g chart | `experiments/estimate.py` through `/api/validate` |
-| 4 Plots & scope | which live charts to show (quality, budget, energy, DLA, metric rank, CNOTs), the headline metric, DLA and metric rank on or off (a chart that needs one switches it on), resource monitor, run name and output folder, plots at the end | the config schema (`docs/configs.md`) |
+| 3 Hyperparameters | one tab per picked method and one for the classical optimizer and the repeats. Every setting has a plain name, a sentence on what it does, its default, and where the default comes from: **paper**, **authors' code** or **our choice** (with the reason). Grouped by question: when it stops, how it chooses operators, how it removes them, how it sets the angles, the circuit, start values. Settings of rules a method does not use, or that do not matter for the problem, are hidden; "automatic" shows its value for the chosen problem. A thesis experiment that does not apply to the method, the problem or the other settings is greyed out with the reason (`SWITCHES`, `NOT_FOR`, `BLOCK` in `methods/hyper.py`). "Thesis experiments (not in the papers)" and "The method's own rules" are folded: changing them gives another method. `[0.1, 0.01]` makes one run per value. Everything at default needs no action | `methods/hyper.py` (names, texts, sources; `tests/unit/test_hyper.py` keeps it complete) |
+| 4 Run settings | the time estimate (worst case, with and without dim(DLA)), the name (filled in from the choices; a warning if it exists), what to measure (dim(DLA) with its device and time limit, metric rank, computer load), the computer (automatic / CPU / GPU, runs at the same time, default 20, GPU runs one after another), limits per run (time, measurement budget). Long runs are started, not skipped: the estimate is shown before | `hpcqc estimate`, the config schema (`docs/configs.md`) |
 | 5 Review & run | the validation result (same checks and messages as `hpcqc validate`) and the run list. "Run experiment" writes `configs/gui/<name>.yaml` and starts `hpcqc run` on it in its own process group; the same file reruns from a terminal. "YAML" shows the config the wizard produces; "edit YAML" switches to the text and "load a config…" opens any file in `configs/` (blocks and everything else included) | `experiments/config.py`, `experiments/runner.py` |
 
 ![Step 3: resources](img/gui_wizard_resources.png)
 
-The chart choice of step 4 carries over to the Live view (chips above the charts switch them on and off there).
+Which graphs are shown is chosen in Live (the chips above them).
 
 ![Step 4: plots and scope](img/gui_wizard_scope.png)
 
@@ -44,15 +44,58 @@ the last and the step that first reached the target). The selected run is then l
 narration, pictures). A large folder arrives in pieces ("loading 180 of 480…" above the run list). The overviews are
 kept on disk, so a folder opens much faster the second time (see "Speed" below).
 
-- **Runs:** status (running, done, ✓ target, stopped, error), step, current quality. Click a run to focus it.
-  Click its colour square to hide it in the charts. The ▾ next to the title (or the title) folds the list into a thin
-  strip so the charts get the width; the choice is remembered.
-- **Problem:** the charts show one problem at a time, because they share one axis. "auto" follows the selected
-  run; "all problems" overlays everything.
-- **Quality:** auto (r where defined, else |error|) or any logged metric (r, P(opt), P(feasible), leak, E, …).
-- **Colour by:** method (seeds share a colour, the same method on another problem too), experiment or run. The legend
-  names a method with its pool, and adds a setting only where two methods would read the same (e.g.
-  `qaoa_layerwise (seed1)`).
+- **Plateaus** ("mark plateaus", on by default): flat stretches are marked in the quality and energy graphs, from
+  logged numbers only (`plateaus` in `app.js`, tested in `tests/unit/test_gui_plateaus.py`). With several runs in the
+  graphs, bands are drawn for the active run only; symbols for all.
+  - *converged*, not marked: the energy spread ΔH is below 1 % of its start value (older runs without ΔH: within 0.1 %
+    of the way from the start to the exact energy);
+  - *flat*, light band: less than 1 % of the energy gained so far was gained over the last 3 steps;
+  - *stuck*, ◆ and a darker band: at two rankings in a row, the best operator sees less than 1 % of the largest
+    possible slope, |g|/(2ΔH‖G‖) (FINDINGS 3.12), while the run is not converged. These are the limits of the relative
+    stop rule. Without that rule only max|g| is logged, so max|g|/(2ΔH) is used, which assumes ‖G‖ = 1 and can only
+    overstate the share;
+  - *stuck from the start*, ■: already at the first ranking. That is how a barren plateau shows up in a single run.
+    A barren plateau proper is a statement about many random starts and growing qubit numbers, which one run cannot
+    test. Later stops are local traps (FINDINGS 13), not barren plateaus.
+- **Fixed circuits as baselines:** a static method (QAOA with fixed p, HEA-VQE, quantum dropout) builds and optimises
+  its whole circuit in one step. In the per-step graphs it is drawn as a dashed level line over the steps of the
+  growing methods; on the cost and CNOT axes it stays one point.
+- **Optimizer per step:** the iterations of the classical optimizer inside each step (natural-gradient updates for
+  Geo-ADAPT). ✕ where it hit its iteration limit or its line search failed (SciPy's message, shown on hover): a flat
+  stretch with ✕ marks may be the optimizer giving up rather than a flat landscape.
+- **In the graphs:** the runs drawn in the charts, from any folder. Each has its own colour, which is the key of every
+  chart, and a **−** that takes it out. The run clicked last is the *active* run (blue frame): all detail panels show it.
+  The box keeps its runs while you browse other folders; "clear" empties it (nothing is deleted).
+- **Runs in this folder:** the folder chosen at the top. **+** adds a run to the graphs, a click adds it and makes it the
+  active run, "add all" adds the folder. An experiment that is running puts its runs into the graphs by itself; of a
+  finished folder only the first run is shown until you add more.
+- **Job queue** (only while there is something in it): the running experiments and the dim(DLA) computations, running and
+  waiting, with progress and stop / cancel.
+  - *Experiments:* one at a time by default; "experiments at a time" raises it. While one runs, the Run button reads "Add
+    to queue": the next one waits and starts by itself, "run it next" changes the order. Waiting experiments survive a
+    restart of the GUI, but start only while the GUI server runs (the page itself may be closed).
+  - *dim(DLA):* 4 runs at a time by default (1, 2, 4 or 8); 1 = one after another.
+- **dim(DLA) afterwards:** "Run dim(DLA)" in the graphs box computes it for the finished runs there that do not have it;
+  a right click on a run or a folder has "Run dim(DLA) now". No experiment is run again: the dim(DLA) graph switches
+  itself on and fills step by step, and the values are stored in the run files (`hpcqc add-dla`, docs/dla.md).
+- **Right-click:**
+  - a run: add / remove, details, run dim(DLA), run again, open its folder, delete, and the method's paper, rules,
+    parameters and code;
+  - a folder (the folder list at the top of Live, the lists of Results and Explore): open, add all its runs, table in
+    Results, file browser, copy the path, run dim(DLA), continue unfinished runs, run all again, delete;
+  - a graph: save it.
+
+  Deleted runs and folders, and the old results of "run again", move to `results/_deleted/`: move them back to restore
+  them, empty that folder to free the space. What is still running cannot be deleted.
+- **Saving graphs:** "Save graphs" puts all visible graphs into one picture; "save" on a graph, or a right click, gives a
+  PNG, an SVG (vector graphic, for documents) or the numbers as CSV. Files go to `results/<experiment>/graphs/`, with
+  white background, title and colour key. "Open folder" shows them.
+- **Panels** (graphs box, job queue, run list, problem, step inspector, narration, circuit, machine) fold with ▾; the
+  choice is remembered.
+- **Quality shown as:** automatic (energy error for molecules and spin models, approximation ratio r for MaxCut and
+  tours) or any logged metric (P(opt), P(feasible), leak, E, …).
+- **Colours** are automatic: one per run up to 12 runs (after 8 they repeat with a dashed line), above that one per
+  method.
 - **Charts:**
   - quality per step and against the measurement budget;
   - energy with E₀;
@@ -71,9 +114,8 @@ kept on disk, so a folder opens much faster the second time (see "Speed" below).
   - at the end: the stop reason in words.
 - **Circuit:** the operators in the order they were added. Cost layers are amber; pruned operators are struck
   through.
-- **Machine:** CPU and GPU utilisation over the last 5 minutes, per-core load, VRAM, GPU temperature and power.
-  The meters in the header show the same at all times. Click them for the hpcqc processes (from the page or a
-  terminal) with their CPU and RAM.
+- **Machine load:** the meters in the header. Click them for the last 5 minutes, every core, VRAM, GPU temperature and
+  power, and the hpcqc processes.
 - **Stop** ends the experiment's process group (all its runs). **log** shows the console output.
 
 ## Results
@@ -90,8 +132,8 @@ themselves (Compare reads the folders again; the filter applies with Enter):
   the grouping, because then each row mixes problems);
 - both tables sort by clicking a column; the run table folds away with ▾.
 
-The bin icon next to a folder (on hover) moves that experiment to `results/_deleted/` after a confirmation (restorable
-from there; a folder a running job writes to cannot be deleted). Explore has the same icon.
+Right-click a folder for its menu (the same in Live, Results and Explore; see "Right-click" above). "Open folder" shows
+the folder with all experiments in the file browser.
 
 "Make figures" draws the standard dashboards (`hpcqc figures`) and shows them. "Open in Live" replays one folder
 step by step.
@@ -104,8 +146,7 @@ run JSONs (`hpcqc/analysis/explore.py`, `POST /api/explore`).
 - **Experiments** (left): result folders as a tree (top folder → experiments), newest first, with run counts and
   age. Ticking one plots it at once; ticking several compares them (colour by *experiment* or
   *experiment · method*). The chosen folders and axes are remembered in the browser and come back when the page
-  opens. The bin icon moves a folder to `results/_deleted/` after a confirmation (restore it by moving it back;
-  empty that folder to free the space). A folder a run is still writing to cannot be deleted.
+  opens. Right-click a folder for its menu (open, run again, delete, …).
 - **method**: *all methods (compare)* or one method (focus). With one method, *all metrics* draws one small chart per
   logged metric against the step, coloured by what differs between its runs (pool, problem, seed).
 - **x / y**: each can hold several metrics; every (x, y) pair gets its own small chart on its own scale (never two

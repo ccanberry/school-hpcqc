@@ -296,6 +296,60 @@ zero-gradient operator; it now stops ("stalled").
   - GUI deep link `?dir=<result folder>`.
   - **Nothing is committed since 11dfbdd.**
 
+## 2026-12-16: Live rebuilt around chosen runs, dim(DLA) afterwards, version 0.3.0 (not committed)
+
+- **Live:** "In the graphs" (runs of any folder, one colour each, the detail panels follow the active run) replaces
+  "Compare with…"; job queue; right-click menus for runs and folders (run again, dim(DLA), file browser, delete) instead
+  of bin icons; graphs saved as PNG / SVG / CSV; panels fold. docs/gui.md.
+- **dim(DLA) of finished runs:** `hpcqc add-dla` and "Run dim(DLA)" in the GUI (queue, fills live). Reproduces 7 538 of
+  7 538 stored exact values on 104 runs. Runs now store `gens_added` / `gens_removed` per step.
+- **dim(DLA) CPU → GPU** by itself when a step gets slow (FINDINGS 21); one holder of the card at a time across processes.
+- **Faster block algebra** for molecules: incremental while the block stays the same; 4 728 of 4 728 stored values
+  (124 runs) reproduced.
+- **Experiment queue:** experiments started while one runs wait and start by themselves (one at a time by default;
+  kept across GUI restarts).
+- **Page clean-up:** no problem filter, colour switch or machine card in Live; formulas in the narration and the method
+  pages are set as formulas (`gui/static/math.js`).
+- **Large Hamiltonians on the GPU everywhere:** energies and dH in the metrics and the selection applied H on the CPU even
+  in GPU runs (H8: 2 912 terms, 1 s per application under WSL, 4 s on Windows, against 0.02 s). H8, 2 steps, profiled: 38 →
+  23 s (WSL). H8 CEO-ADAPT with 5 steps on Windows: more than 7 min before, 35 s after.
+- **VAns** crashed when its simplification left fewer gates than qubits (H6 from Hartree-Fock): the new gates now go to the
+  end of the circuit. This is our choice; earlier runs are not affected (the case always crashed).
+- **Default parallel runs:** 20 (was 16; author).
+- **Wizard reorganised:** method → problem → hyperparameters → run settings → review, without collapsed "advanced" boxes.
+  `methods/hyper.py` names and explains all 107 parameters of the 48 methods and marks the source of each default (paper /
+  authors' code / our choice), checked against the PDFs. Most stop limits are our choice: the papers test several
+  thresholds or stop at a depth chosen per figure.
+- **Thesis experiments** (relative stop rule, units, symmetry filter, saturation stop, stall escape): the page greys out
+  each one that does not apply to the method, problem or pool, with the reason. Every method was run with every switch
+  (`tests/unit/test_hyper.py`). Found and fixed on the way:
+  - `stall_escape` crashed on tours (swap operators have no Pauli terms);
+  - with the default `stop_tau` the run stopped as "stalled" before the escape could act. It now stops only when no
+    operator lowers the energy. The runs of FINDINGS 13 used `stop_tau: 0` on MaxCut and are not affected;
+  - on pools without a closed-form drop (fermionic, QEB, CEO) the escape took the first operator; it now falls back to the gradient;
+  - `sat_stop: reuse` crashed for random growth, which has no ranking to reuse.
+- **Plateau marks in Live** (author's request): flat stretches (light band), stuck (◆, the relative rule's
+  "stalled" test at two rankings in a row) and stuck from the first step (■, barren-plateau-like), from logged numbers
+  only; the light records of finished runs now keep ΔH and the gradient share (`overview.VERSION` 4). On the author's
+  maxcut16 adapt_qaoa run: flat from step 14, stuck from step 33 at r = 0.991. On learn_h4 the known ADAPT-VQE
+  plateau (steps 10–18) is marked flat.
+- **Static methods as baselines in Live:** a dashed level line over the steps of the growing methods (author: the
+  benchmark is about the dynamic methods; the static ones are the baseline). New graph "Optimizer per step":
+  iterations per step, ✕ where the optimizer hit its limit or its line search failed. On maxcut16 adapt_qaoa the
+  optimizer needs 5–15 iterations per step up to step 12 and 60–190 in the flat stretch, always ending cleanly.
+- **GPU slow on 2026-12-18 (machine, not code):** the dim(DLA) closure of Heisenberg-6 took 90–133 s on the GPU (CPU
+  16 s; 1.4 s on 2026-12-16), also with the last committed code. The card stays in P8 (2 W of 55 W), filling 512 MB
+  takes 0.11 s (~4.6 GB/s) and the first allocation 40 s. `test_a_slow_closure_moves_to_the_gpu_with_the_same_dimension`
+  fails for that reason. To check after a Windows restart. `test_api_system` waited for the first system sample:
+  fixed (it raced when run first).
+- **Windows installer 0.3.0** (`dist/`, not in git): its files and its setup script were tested natively in a temporary
+  folder, also over an existing environment: H8 on the GPU, queue, dim(DLA) afterwards, saving graphs, run again. The
+  installer window itself was not clicked through.
+- **Crash on 2026-12-16, about 20:06:** Windows went down without a clean shutdown (Kernel-Power 41, no memory dump) 3
+  minutes into an H8 run on the GPU. The PC had resumed from sleep an hour before and the GPU answered very slowly (256 of
+  2 464 candidates in 160 s; normally all in about 1 s). Cause not proven. The same run after the reboot had normal speed
+  (14 steps in 2 min) and was stopped by the author.
+
 ## 2026-12-15 (evening): scheduling, large molecules, exact DLA at 16 qubits
 
 - **Scheduling:** 16 runs at a time by default (GUI and `hpcqc run`; `-v` without `--jobs` and the SLURM script keep
@@ -316,7 +370,9 @@ zero-gradient operator; it now stops ("stalled").
   spawn elsewhere (`core/procs.py`; `--jobs` > 1 could not start on Windows before: the run target was a nested
   function); GUI jobs no longer need the `setsid` command, which macOS does not have. Both paths are tested on Linux
   only.
-- **Not verified:** runs at 20 qubits (H10, N2); a run on a real Mac; an install from source on Windows.
+- **Windows from source** (2026-12-16, Windows 11, the README steps in a temporary folder): uv sync 10 s, GUI, an
+  experiment with 2 runs in parallel (spawn) finished; results equal to Linux to 7 digits. Full suite 312 passed.
+- **Not verified:** runs at 20 qubits (H10, N2); a run on a real Mac.
 - **Tests:** unit + integration 311 passed; browser 14 passed, 2 (large folders) skipped; new
   `tests/unit/test_scheduling_and_large_dla.py` and one browser test.
 

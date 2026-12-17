@@ -13,7 +13,7 @@ One policy class, many methods (registry entries in methods/grow/__init__.py):
                   feedback: switch for good to FALQON-type layers exp(-i dt H) prod_j exp(-i beta_j dt G_j) over
                             the distinct operators selected so far, beta_j <- -A_j, A_j = 2 Im<psi|H G_j psi>
                             (1 unit per driver, no optimiser; up to sat_fb_max layers beyond p_max).
-    stall_escape None | energy   (FINDINGS 12; needs stop_rule: relative): when the selection is stalled, i.e.
+    stall_escape None | energy   (FINDINGS 13; needs stop_rule: relative): when the selection is stalled, i.e.
                 max_j s_j < stall_tau while dH / dH0 > stall_delta (all gradients vanish far from an eigenstate),
                 score the involutory candidates G = c P by their exact 1-D energy drop at the trial state instead
                 of |g|: E(phi) = E0 - A + A cos 2phi + B sin 2phi (phi = c theta), A = (E0 - <P psi'|H|P psi'>) / 2,
@@ -164,6 +164,8 @@ class AdaptPolicy(Policy):
         mode = self.p["sat_stop"]
         if not mode or self._sat_on or not s.history or s.history[-1].get("reached"):
             return
+        if mode == "reuse" and self._last_order is None:
+            return  # random growth has no ranking to reuse
         last = s.history[-1].get("dla") or {}
         k = self.p["sat_s"]
         recent = [h for h in s.history if h["step"] > self._sat_after]
@@ -322,7 +324,7 @@ class AdaptPolicy(Policy):
         for j, G in enumerate(gens):
             if not getattr(G, "involutory", False) and not (getattr(G, "kind", "") == "pauli" and len(G.terms) == 1):
                 continue
-            c = float(G.terms[0][0])
+            c = float(G.terms[0][0]) if getattr(G, "kind", "") == "pauli" else 1.0  # tour swaps: G = P
             v = G.matvec(psi_t) / c  # P psi'
             EP = float(np.vdot(v, H.matvec(v)).real)
             n_eval += 1
@@ -331,6 +333,8 @@ class AdaptPolicy(Policy):
             R = float(np.hypot(A, B))
             drop[j] = A + R
             theta[j] = (0.5 * (np.arctan2(B, A) + np.pi)) / c
+        if not n_eval:
+            return np.abs(g)  # no operator of this pool has the closed form: go on with the gradient
         ctx.budget.charge("expectation", n_eval)
         self._esc = {"theta": theta, "drop": drop}
         j = int(np.argmax(drop))
@@ -503,7 +507,11 @@ class AdaptPolicy(Policy):
             c = cands[int(order[0])]
             d = self._dyn
             return [Candidate(c.name, c.gens, with_cost=d["with_cost"], meta={"gamma_init": d.get("gamma_init")})], None
-        if conv_val < conv_eps:
+        # with the way out on, a stall ends the run only when no operator lowers the energy either (FINDINGS 13)
+        wait = self.p["stall_escape"] and self._rel is not None
+        if wait and self._esc is not None:
+            wait = np.max(self._esc["drop"]) > 1e-10
+        if conv_val < conv_eps and not wait:
             return [], f"{conv_name} < {conv_eps:g}"
         if (
             sel.startswith("geometric")

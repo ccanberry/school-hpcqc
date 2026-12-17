@@ -27,7 +27,7 @@ optimizers:                        # one run per optimizer for methods that use 
 
 backend: {engine: numpy, device: auto, sequential: true}   # device cpu | gpu | auto (GPU from 2^15 amplitudes)
                                          # sequential: true (default) = GPU runs one after another (one card), CPU
-                                         # runs in parallel up to --jobs (default 16); false = 2 GPU runs at a time
+                                         # runs in parallel up to --jobs (default 20); false = 2 GPU runs at a time
                                          # or {engine: pennylane, device: lightning.qubit, interface: autograd}
 budget: {B: null, max_wall_s: null}      # B: measurement units per run (null = log only); max_wall_s: time limit
 
@@ -38,6 +38,8 @@ diagnostics:
     time_cap_s: 30         # per request; a timeout logs a lower bound and the run continues
     wait_at_end_s: 60      # wait this long at the end for late answers
     spaces: [auto]         # auto | full | feasible | sector:R+ | sector:NSz | block
+    backend: auto          # auto: starts on the CPU and moves to the GPU when one step takes longer than 3 s, the
+                           #       algebra fits on the card and no other run uses it; cpu: never; gpu: from the start
     dim_cap: 20000
     mem_cap_gb: 8
     draws: [0]             # generic-weight draws; [0, 1] checks that two draws agree

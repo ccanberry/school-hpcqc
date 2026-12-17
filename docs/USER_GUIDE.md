@@ -20,22 +20,21 @@ hpcqc gui          # then open http://127.0.0.1:8765 in any Windows browser
 
 ### Configure and run
 
-The **New experiment** tab is a five-step wizard: method → problem → resources → plots & scope → review & run.
+The **New experiment** tab is a five-step wizard: method → problem → hyperparameters → run settings →
+review & run.
 
 ![Step 1: method](img/gui_wizard_method.png)
 
-1. **Method:** pick one or several methods from the tiles (filter by family or search). Each picked method gets
-   a card for its parameters; a list such as `pool: [city, pos]` sweeps it.
+1. **Method:** pick one or several methods from the tiles (filter by family or search). 
 2. **Problem:** presets the picked methods can run on come first (maxcut6, tsp5f, h4, …); others are greyed out
    with the reason. "custom" adds any problem; a list in a field, such as `seed: [1090, 1091]`, makes one problem
    per value.
-3. **Resources:**
-   - device (auto / cpu / gpu) and parallel runs, which should not exceed about 20 on this laptop;
-   - budget B and time limit per run, optimiser, method seeds;
-   - seed policy: `learn` for 9000+, `calib` for 1090–1099, `test` for ≥ 2000, which is the frozen set;
-   - the estimate on the right updates as you change these.
-4. **Plots & scope:** the charts to watch live, the headline metric, DLA and metric rank. Switch the DLA off for
-   anything bigger than toy size: it is slow on MaxCut n ≥ 8.
+3. **Hyperparameters:** the knobs inside each method (when it stops, how it picks and removes operators, how it sets the
+   angles), one tab per method, plus the classical optimizer and the repeats. Every default is marked: from the paper,
+   from the authors' code, or our choice with the reason. You can skip this step: everything is at its default. Several
+   values in one field, such as `[0.1, 0.01]`, make one run each.
+4. **Run settings:** the time estimate, the name, what to measure (dim(DLA), metric rank), the computer (CPU / GPU, runs
+   at the same time) and limits per run. dim(DLA) can also be computed afterwards (right-click the run in Live).
 5. **Review & run:** the validation and the run list. **Run experiment** writes `configs/gui/<name>.yaml` and
    starts it. The same file reruns from a terminal.
 

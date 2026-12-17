@@ -122,7 +122,7 @@ def test_stop_and_run_again_shows_only_the_new_run(page):
     expect(page.locator("#l-job .pill")).to_contain_text("stopped", timeout=20000)
     s = b.wait(lambda s: "Stopped with the Stop button" in s["text"], 20, "the stop reason")
     assert s["status"] == "stopped", s
-    assert "Nothing is running right now" in s["text"]
+    expect(page.locator("#l-queue-card")).to_be_hidden(timeout=10000)
     S("stopped_with_reason")
 
     page.once("dialog", lambda d: d.accept())

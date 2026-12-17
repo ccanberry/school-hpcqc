@@ -51,16 +51,11 @@ def test_wizard_build_run_and_watch(page):
     page.wait_for_selector('[data-m="adapt_qaoa"]')
     S("01_wizard_start")
 
-    # step 1: find and pick the method, open its advanced settings, limit the steps
+    # step 1: find and pick the method
     page.fill("#m-search", "adapt_qaoa")
     page.click('[data-m="adapt_qaoa"]')
     expect(page.locator("#m-selected")).to_contain_text("adapt_qaoa")
-    page.click("#m-selected [data-adv]")
-    p_max = page.locator('#m-selected input[data-k="p_max"]')
-    p_max.fill("3")
-    p_max.press("Tab")
-    expect(page.locator("#m-selected [data-adv]")).to_contain_text("hide")
-    S("method_picked_p_max_3")
+    S("method_picked")
 
     # step 2: QAOA builder: set the parameters, Create, the classical optimum is drawn in red, add
     _next(page)
@@ -89,19 +84,21 @@ def test_wizard_build_run_and_watch(page):
     expect(page.locator("#p-selected .sel-card")).to_have_count(2)
     S("two_problems_selected")
 
-    # step 3: the estimate and the recommended setup
+    # step 3: hyperparameters: at most 3 steps
     _next(page)
-    expect(page.locator("#r-est")).to_contain_text("Recommended device", timeout=180000)
-    expect(page.locator("#r-est")).to_contain_text("worst case")
-    expect(page.locator("#r-est .est-tbl tr")).to_have_count(3)  # header + 2 runs
-    S("resources_estimate")
+    p_max = page.locator('#h-body [data-k="p_max"]')
+    p_max.fill("3")
+    p_max.press("Tab")
+    expect(page.locator("#ws-2")).to_have_text("1 changed")
+    S("hyperparameters_p_max_3")
 
-    # step 4: name the experiment; the advanced box holds the diagnostics
+    # step 4: the estimate, what to measure, the name
     _next(page)
+    expect(page.locator("#r-est")).to_contain_text("worst case", timeout=180000)
+    expect(page.locator("#r-est .est-tbl tr")).to_have_count(3)  # header + 2 runs
     page.fill("#c-name", PREFIX + "_flow")
-    page.locator("details.adv summary").last.click()
     expect(page.locator("#c-dla")).to_be_checked()
-    S("plots_and_scope")
+    S("run_settings")
 
     # step 5: review and run -> Live opens on the right folder
     _next(page)
@@ -181,20 +178,16 @@ def test_compare_two_experiments(page):
         if _api(page.base, "/api/live", {"dir": f"results/{PREFIX}_b", "offsets": {}})["runs"]:
             break
         time.sleep(1)
+    expect(page.locator("#l-picked .pick")).to_have_count(1)
     S("one_experiment")
-    page.click("#l-compare")
-    row = page.locator(".cmp-row", has_text=PREFIX + "_b")
-    expect(row).to_be_visible(timeout=30000)  # the picker lists every result folder first
-    row.locator("input").check()
-    S("compare_picker")
-    page.click("#cmp-apply")
-    expect(page.locator("#l-extra")).to_contain_text(PREFIX + "_b")
-    expect(page.locator("#l-colorby button.on")).to_have_text("experiment")
-    expect(page.locator("#l-legend span")).to_have_count(2, timeout=20000)
-    expect(page.locator("#l-runs .exp-sep")).to_have_count(2)
+    page.select_option("#l-dir", f"results/{PREFIX}_b")  # browse the other folder: the first run stays
+    page.locator("#l-runs .run-add:not(.on)").first.click(timeout=30000)
+    expect(page.locator("#l-picked .pick")).to_have_count(2)
+    expect(page.locator("#l-picked")).to_contain_text(PREFIX + "_a")
+    expect(page.locator("#l-picked")).to_contain_text(PREFIX + "_b")
     S.assert_not_blank(S("compared_charts"))
-    page.click("#l-extra [data-x]")
-    expect(page.locator("#l-extra .chip")).to_have_count(0)
+    page.locator("#l-picked .pick", has_text=PREFIX + "_b").locator("button").click()
+    expect(page.locator("#l-picked .pick")).to_have_count(1)
     S("comparison_cleared")
 
 
@@ -267,7 +260,7 @@ def test_vqe_builder_and_method_panel(page):
     page.keyboard.press("Escape")
 
     page.click('[data-m="ceo_adapt"]')
-    expect(page.locator("#m-selected [data-adv]")).to_contain_text("paper defaults")  # settings collapsed
+    expect(page.locator("#m-selected")).to_contain_text("ceo_adapt")
     S("ceo_adapt_selected")
     _next(page)
     _builder(page, "vqe")
@@ -365,9 +358,10 @@ def test_results_tab_compare_figures_and_open_live(page):
     page.click("#r-figs")
     expect(page.locator("#r-figures img").first).to_be_visible(timeout=120000)
     S.assert_not_blank(S("figures", page.locator("#r-figures")))
-    page.click("#r-open-live")
+    page.locator(f'#r-dirs .dir:has(input[data-d="results/{name}"])').click(button="right")
+    page.click("#ctx-menu >> text=Open in Live")
     expect(page.locator("#l-dir")).to_have_value(f"results/{name}", timeout=20000)
     expect(page.locator("#l-runs .run-row")).to_have_count(2, timeout=30000)
     s = page.locator("#l-now-body").inner_text()
-    assert "Nothing is running right now" in s and "finished" in s, s
+    assert "finished" in s, s
     S("opened_in_live")

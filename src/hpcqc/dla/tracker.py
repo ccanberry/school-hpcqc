@@ -15,6 +15,10 @@ Views (one closure each; the first is the primary `dim`):
     pauli       set closure of single Pauli strings (unit weights); dim = number of strings
     sentence    weighted Pauli sums over GF(p) (dynamic columns)
 Statuses: exact | saturated (hit the R6 bound) | timeout (lower_bound valid) | cap | abandoned | skipped.
+gpu_switch=True (what `hpcqc run` uses with backend "auto"): every closure starts on the CPU. When one request has run
+for GPU_AFTER_S seconds, the closure is rebuilt on the GPU and stays there, if the matrices are small enough for the
+card, and no other run holds it (core/gpulock.py). Small algebras and the sparse molecular sectors (H6 and larger) are
+faster on the CPU; dense ones (MaxCut, spin chains) 10x faster on the GPU. The dimension is the same.
 backend="gpu" (rung R8, opt-in): the dense matrix views (full, feasible, sectors) run on dla/gpu.py over a prime
 p2 < 2^21 (primes default to P2_DEFAULT); same dimensions, GEMMs on the device. Use worker=False or a process that
 has not initialised CUDA before the fork (a forked child of a CUDA parent falls back to numpy, still exact).
@@ -55,6 +59,9 @@ def gen_is_unit_string(g):
 # exact closure does not finish there anyway (6 cities: about 100 min for the full HC + HM algebra, pilot).
 FEASIBLE_DENSE_MAX_D = int(os.environ.get("HPCQC_DLA_FEASIBLE_MAX_D", "5040"))
 
+
+GPU_AFTER_S = float(os.environ.get("HPCQC_DLA_GPU_AFTER_S", "3"))  # CPU seconds in one step before the GPU is tried
+GPU_MAX_D = 256  # largest matrix that moves to the GPU: at 400 (H6) an 8 GB card holds only about 500 basis rows
 
 # Molecular sectors above this size use the sparse CPU closure even with backend="gpu": one dense basis row of the
 # H8 sector (4 900 states) is 0.2 GB, so the dense GPU closure would hold a few dozen rows at most.
@@ -117,6 +124,10 @@ class DlaResult:
         return d
 
 
+class _Dual(tuple):
+    """(CPU payload, GPU payload): the same generator modulo the two primes."""
+
+
 class _ViewState:
     """Closure state of one view (lives in the worker or in-process)."""
 
@@ -125,9 +136,56 @@ class _ViewState:
         self.kind = "strings" if view == "pauli" else ("sentence" if view == "sentence" else "dense")
         self.max_dim, self.dim_cap, self.mem_cap = max_dim, dim_cap, mem_cap_gb
         self.d, self.nbits = d, nbits
+        self.lock = None
         self.reset()
 
+    @property
+    def where(self):
+        return "gpu" if self.engine == "gpu" and getattr(self.C, "device", "") == "gpu" else "cpu"
+
+    def _to_gpu(self, deadline):
+        """Rebuild the closure on the GPU. False (and the CPU closure untouched) if the card cannot take it."""
+        from hpcqc.core.gpulock import GpuLock
+        from hpcqc.dla.gpu import P2_DEFAULT, R8_BUDGET_GB, GpuLieClosure, get_xp
+
+        self.lock = self.lock or GpuLock()
+        if not self.lock.try_acquire():
+            return False  # another run holds the card: ask again at the next step
+        C = None
+        try:
+            if get_xp("auto")[1] == "gpu":
+                C = GpuLieClosure(self.d, P2_DEFAULT, max_dim=self.max_dim, dim_cap=self.dim_cap,
+                                  mem_budget_gb=R8_BUDGET_GB, progress=getattr(self.C, "progress", None))  # fmt: skip
+                if C.rows_budget < min(self.max_dim or C.N, 4 * max(self.C.dim, 250)):
+                    C.close()
+                    C = None
+        except Exception:  # noqa: BLE001 - no CUDA, not enough memory, ...: the CPU closure goes on
+            C = None
+        if C is None:
+            self.lock.release()
+            self.engine = "cpu"
+            return False
+        self.floor, self.kind, self.engine = self.C.dim, "dense", "gpu"  # the CPU's count stays a valid lower bound
+        self.C = C
+        for g in self.gpu_gens:
+            C.add_generator(g, deadline)
+        self.gpu_gens = []
+        return True
+
+    def _work(self, start, deadline):
+        """start(deadline) on the CPU for GPU_AFTER_S seconds; if it is not done by then, try the GPU."""
+        soft = time.monotonic() + GPU_AFTER_S
+        start(soft if deadline is None else min(soft, deadline))
+        if self.C.status == "timeout" and (deadline is None or time.monotonic() < deadline):
+            if not self._to_gpu(deadline):
+                self.C.resume(deadline)
+
+    def _answer(self):
+        d = self.C.dim
+        return (d if self.C.status in ("exact", "saturated") else max(d, self.floor)), self.C.status
+
     def reset(self):
+        self.floor, self.gpu_gens = 0, []
         if self.kind == "dense" and self.engine == "gpu":
             from hpcqc.dla.gpu import R8_BUDGET_GB, GpuLieClosure
 
@@ -152,15 +210,23 @@ class _ViewState:
             self.strings.append(payload)
             d, self.status = self.SC.add(payload, cap=self.dim_cap, deadline=deadline)
             return d, self.status
-        self.C.add_generator(payload, deadline)
-        return self.C.dim, self.C.status
+        cpu, gpu = payload if isinstance(payload, _Dual) else (payload, None)
+        if self.engine == "auto" and gpu is not None:
+            self.gpu_gens.append(gpu)
+            self._work(lambda dl: self.C.add_generator(cpu, dl), deadline)
+        else:
+            self.C.add_generator(gpu if self.engine == "gpu" and gpu is not None else cpu, deadline)
+        return self._answer()
 
     def resume(self, deadline):
         if self.kind == "strings":
             d, self.status = self.SC.resume(self.dim_cap, deadline)
             return d, self.status
-        self.C.resume(deadline)
-        return self.C.dim, self.C.status
+        if self.engine == "auto":
+            self._work(self.C.resume, deadline)
+        else:
+            self.C.resume(deadline)
+        return self._answer()
 
     @property
     def dim(self):
@@ -178,7 +244,7 @@ def _handle(states, cmd, args, deadline, progress=None):
                 continue
             if progress is not None and st.kind != "strings":
                 st.C.progress = progress
-            out[vid] = st.add(payload, deadline)
+            out[vid] = (*st.add(payload, deadline), st.where if st.kind != "strings" else "cpu")
         return out
     if cmd == "reset":
         out = {}
@@ -196,7 +262,7 @@ def _handle(states, cmd, args, deadline, progress=None):
             out[vid] = r
         return out
     if cmd == "resume":
-        return {vid: st.resume(deadline) for vid, st in states.items()}
+        return {vid: (*st.resume(deadline), st.where if st.kind != "strings" else "cpu") for vid, st in states.items()}
     if cmd == "delta":
         vid, payload, mode, *rest = args
         limit = rest[0] if rest else None
@@ -276,8 +342,12 @@ class AlgebraTracker:
         enabled: bool = True,
         rule: str = "",
         hint_gens=None,
+        gpu_switch: bool = False,
     ):
         self.problem = problem
+        self.gpu_switch = gpu_switch and backend == "auto"
+        if backend == "cpu":  # the same choice of views as "auto", and never the GPU
+            backend = "auto"
         self.spaces_req, self.backend = tuple(spaces), backend
         self.time_cap, self.dim_cap, self.mem_cap = time_cap_s, dim_cap, mem_cap_gb
         self.draws, self.primes = tuple(draws), tuple(primes)
@@ -348,7 +418,9 @@ class AlgebraTracker:
         return (view, d, p, max_dim, self.dim_cap, self.mem_cap, pr.n, self._engine(view, d))
 
     def _engine(self, view, d):
-        return "gpu" if self.backend == "gpu" and not (view == "sector" and d > SECTOR_DENSE_MAX_D) else "cpu"
+        if self.backend == "gpu" and not (view == "sector" and d > SECTOR_DENSE_MAX_D):
+            return "gpu"
+        return "auto" if self.gpu_switch and view != "pauli" and d <= GPU_MAX_D else "cpu"
 
     def _view_dim(self, view):
         pr = self.problem
@@ -455,6 +527,10 @@ class AlgebraTracker:
                 self._proc.terminate()
                 self._proc.join(timeout=1)
         self._proc = self._conn = None
+        for st in self._local.values():  # give the card back
+            if getattr(st, "lock", None) is not None and st.lock.held:
+                st.C.close()
+                st.lock.release()
 
     def _pending(self):
         return any(r.status == "timeout" for r in self._results.values())
@@ -464,7 +540,9 @@ class AlgebraTracker:
         prim = self.views[0]
         dims = {}
         stats = {}
-        for (v, _p, _s), (dim, st) in res.items():
+        for (v, _p, _s), (dim, st, *where) in res.items():
+            if v == prim and where:
+                r.extra["device"] = where[0]
             dims.setdefault(v, []).append(dim)
             stats.setdefault(v, []).append(st)
         if prim in dims:
@@ -551,15 +629,23 @@ class AlgebraTracker:
                         r.extra["dim_block"], r.extra["dim_block_lb"] = None, self._blk_lb
                         r.extra["block_seconds"] = round(time.monotonic() - t0, 4)
                         return
-                    sub = [g.gfp_sub(block, p, self.draws[0]) for g in gens]
-                    C = LieClosure(len(block), p, max_dim=_so_or_u(gens, len(block)), dim_cap=self.dim_cap,
-                                   mem_cap_gb=None if self.mem_cap is None else self.mem_cap / 4)  # fmt: skip
+                    # incremental across steps while the block is unchanged and generators are only added
+                    ids, fb = list(self.gens.keys()), block.tobytes()
+                    st_ = getattr(self, "_blk_c", None)
+                    if st_ is None or st_["block"] != fb or ids[: len(st_["ids"])] != st_["ids"]:
+                        st_ = self._blk_c = {"ids": [], "block": fb, "C": LieClosure(
+                            len(block), p, max_dim=_so_or_u(gens, len(block)), dim_cap=self.dim_cap,
+                            mem_cap_gb=None if self.mem_cap is None else self.mem_cap / 4)}  # fmt: skip
+                    C = st_["C"]
                     dl = None if self.time_cap is None else t0 + self.time_cap
-                    for M in sub:
-                        C.add_generator(M, dl)
-                        if C.status in ("timeout", "cap"):
-                            break
-                    r.extra["dim_block"] = C.dim if C.status in ("exact", "saturated") else None
+                    if C.status == "timeout":
+                        C.resume(dl)
+                    while C.status not in ("timeout", "cap") and len(st_["ids"]) < len(ids):
+                        gid = ids[len(st_["ids"])]
+                        C.add_generator(self.gens[gid].gfp_sub(block, p, self.draws[0]), dl)
+                        st_["ids"].append(gid)
+                    done = C.status in ("exact", "saturated") and len(st_["ids"]) == len(ids)
+                    r.extra["dim_block"] = C.dim if done else None
                     if r.extra["dim_block"] is None:
                         self._blk_timeouts += 1
                         self._blk_lb = max(self._blk_lb, C.dim)
@@ -629,6 +715,7 @@ class AlgebraTracker:
         else:
             dl = None if self.time_cap is None else t0 + self.time_cap
             res = _handle(self._local, cmd, payloads, dl)
+            self._timeouts = 0
             self._fill(r, res)
         r.seconds = time.monotonic() - t0
         if r.status.startswith(("exact", "saturated")):
@@ -677,8 +764,17 @@ class AlgebraTracker:
             pl = None if vid[0] in self._invalid else self._payload(vid[0], gen, vid[1], vid[2])
             if pl is None:
                 self._invalid.add(vid[0])
-            payloads[vid] = pl
+            payloads[vid] = self._dual(vid, gen, pl)
         return payloads
+
+    def _dual(self, vid, gen, pl):
+        """With the GPU switch on: the payload plus the same generator modulo the GPU's prime, as a d x d matrix."""
+        if pl is None or self.view_specs[vid][-1] != "auto":
+            return pl
+        from hpcqc.dla.gpu import P2_DEFAULT
+
+        M = self._payload("full" if vid[0] == "sentence" else vid[0], gen, P2_DEFAULT, vid[2])
+        return _Dual((pl, M.toarray().astype(np.float64) if hasattr(M, "toarray") else M))
 
     def finish(self, time_cap_s: float | None = None) -> dict:
         """Continue an unfinished (timed-out) closure until it is exact or saturated, for at most time_cap_s
@@ -717,7 +813,9 @@ class AlgebraTracker:
         for vid, spec in self.view_specs.items():
             if vid[0] == "block":
                 continue
-            payloads[vid] = (spec, [self._payload(vid[0], g, vid[1], vid[2]) for g in self.gens.values()])
+            payloads[vid] = (spec, [
+                self._dual(vid, g, self._payload(vid[0], g, vid[1], vid[2])) for g in self.gens.values()
+            ])
             payloads[vid] = (spec, [x for x in payloads[vid][1] if x is not None])
         if not self.gens:
             r = DlaResult(0, 0, "exact", 0.0, self.views[0], self.backend, [], {})

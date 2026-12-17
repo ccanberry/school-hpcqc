@@ -11,7 +11,8 @@ set "UV_LINK_MODE=copy"
 set "PYTHONUTF8=1"
 echo === hpcqc lab environment setup %DATE% %TIME% > "%LOG%"
 rem only-managed: uv's own CPython (kept in {app}\python), never a system or Microsoft Store Python
-"%UV%" venv "%APP%\venv" --python 3.11 --python-preference only-managed --seed >> "%LOG%" 2>&1 || exit /b 11
+rem --clear: an upgrade replaces the environment of the old version
+"%UV%" venv "%APP%\venv" --clear --python 3.11 --python-preference only-managed --seed >> "%LOG%" 2>&1 || exit /b 11
 for %%W in ("%APP%\wheels\hpcqc-*.whl") do set "WHEEL=%%~fW"
 "%UV%" pip install --python "%APP%\venv\Scripts\python.exe" -r "%APP%\requirements.txt" "%WHEEL%" >> "%LOG%" 2>&1 || exit /b 12
 if /I "%~2"=="gpu" (

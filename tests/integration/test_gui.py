@@ -3,6 +3,7 @@ writes the same steps to its live file as to its JSON."""
 
 import json
 import threading
+import time
 import urllib.request
 from http.server import ThreadingHTTPServer
 
@@ -103,7 +104,7 @@ def test_api_catalog_and_explain(server):
     assert {"adapt_qaoa", "geo_adapt", "falqon"} <= names
     assert {p["preset"] for p in cat["presets"]} >= {"maxcut6", "h4", "tsp4f"}
     geo = next(m for m in cat["methods"] if m["name"] == "geo_adapt")
-    assert any(p["name"] == "select" and p["own"] for p in geo["params"])
+    assert any(p["name"] == "geo_kappa" and p["default"] == 5 and p["src"] == "paper" for p in geo["params"])
     assert "geo_adapt" in server("/api/explain?method=geo_adapt")["text"]
 
 
@@ -162,6 +163,11 @@ def test_api_refuses_paths_outside_the_project(server):
 
 def test_api_system(server):
     s = server("/api/system")
+    for _ in range(100):  # the first sample needs nvidia-smi and a process scan: seconds on a busy machine
+        if "cpu" in s:
+            break
+        time.sleep(0.2)
+        s = server("/api/system")
     assert 0 <= s["cpu"] <= 100 and len(s["cpu_per_core"]) >= 1 and s["mem_total_gb"] > 0
 
 

@@ -17,7 +17,7 @@ import threading
 from hpcqc.analysis import cache
 from hpcqc.experiments.live import events_from_json, read_events
 
-VERSION = 2  # bump when slim() changes
+VERSION = 5  # bump when slim() changes
 MAX_STEPS = 150  # points per line in the overview charts (the selected run is loaded in full)
 _STEP = ("step", "E", "budget", "cnots", "metric_rank", "n_params", "n_layers", "reached", "wall_s", "budget_step",
          "budget_sel")  # fmt: skip
@@ -30,6 +30,19 @@ def _num(v):
     return None if isinstance(v, float) and not math.isfinite(v) else v
 
 
+def gshare(rec: dict) -> float | None:
+    """How much of the largest possible slope the best operator still sees, in [0, 1] (FINDINGS 3.12): the logged
+    max_j s_j with the relative stop rule, else max|g| / (2 dH), which assumes operators of norm 1 and so can only
+    overstate it. None for steps without a gradient ranking (static methods, feedback, random growth)."""
+    sel = rec.get("selection") or {}
+    if sel.get("max_rel") is not None:
+        return _num(float(sel["max_rel"]))
+    g, dh = sel.get("max_grad"), sel.get("dH")
+    if g is None or not dh:
+        return None
+    return _num(min(1.0, abs(float(g)) / (2.0 * float(dh))))
+
+
 def slim(events: list[dict]) -> list[dict] | None:
     """Slim events of a finished run; None if it is not finished (no end event)."""
     if not any(e.get("type") == "end" for e in events):
@@ -40,6 +53,10 @@ def slim(events: list[dict]) -> list[dict] | None:
     for i, d in enumerate(end.get("dla") or []):  # late DLA answers, as the page applies them
         if d and i < len(recs):
             recs[i] = {**recs[i], "dla": d}
+    for e in events:  # dim(DLA) computed after the run (hpcqc add-dla)
+        if e.get("type") == "dla":
+            late = dict(zip(e["steps"], e["dla"]))
+            recs = [{**r, "dla": late[r["step"]]} if late.get(r.get("step")) else r for r in recs]
     keep = range(len(recs))
     if len(recs) > MAX_STEPS:
         hit = next((i for i, r in enumerate(recs) if r.get("reached")), None)
@@ -56,6 +73,14 @@ def slim(events: list[dict]) -> list[dict] | None:
         r = recs[i]
         s = {k: _num(r[k]) for k in _STEP if r.get(k) is not None}
         s["metrics"] = {k: _num(v) for k, v in (r.get("metrics") or {}).items() if not isinstance(v, (list, dict))}
+        if r.get("dH") is not None:
+            s["dH"] = _num(r["dH"])
+        g = gshare(r)
+        if g is not None:
+            s["gs"] = g
+        o = r.get("opt") or {}
+        if o:  # the optimizer graph: iterations and how it ended
+            s["opt"] = {k: o[k] for k in ("nit", "nfev", "message", "method", "steps") if o.get(k) is not None}
         d = r.get("dla") or {}
         if d:
             s["dla"] = {k: d[k] for k in ("dim", "lower_bound", "status") if d.get(k) is not None}
@@ -81,15 +106,18 @@ def save(d: str) -> None:
     cache.write("slim", d, (VERSION, snap))
 
 
-def listing(d: str, ext: str, skip=(), pool=None) -> dict[str, tuple[int, int]]:
+def listing(d: str, ext: str, skip=(), pool=None, only=None) -> dict[str, tuple[int, int]]:
     """{file name: (mtime_ns, size)} of one folder, sorted by name ({} if it does not exist). Names in `skip` (without
-    the extension) are not looked at. One stat costs about 0.5 ms on the Windows drive: with a thread pool they run
-    side by side."""
-    try:
-        with os.scandir(d) as it:
-            names = sorted(e.name for e in it if e.name.endswith(ext) and e.name[: -len(ext)] not in skip)
-    except OSError:
-        return {}
+    the extension) are not looked at; `only`: just these names. One stat costs about 0.5 ms on the Windows drive: with
+    a thread pool they run side by side."""
+    if only is not None:
+        names = [f"{n}{ext}" for n in only if os.path.basename(n) == n and n not in skip]
+    else:
+        try:
+            with os.scandir(d) as it:
+                names = sorted(e.name for e in it if e.name.endswith(ext) and e.name[: -len(ext)] not in skip)
+        except OSError:
+            return {}
 
     def st(n):
         try:

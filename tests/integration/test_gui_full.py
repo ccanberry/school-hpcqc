@@ -79,7 +79,7 @@ def test_page_and_scripts_are_served(srv):
         assert f"/static/{js}" in page
         body, ct = srv(f"/static/{js}", raw=True)
         assert len(body) > 1000 and "javascript" in ct
-    for el in ("l-now-body", "pv-body", "b-body", "l-compare", "adv-res"):
+    for el in ("l-now-body", "pv-body", "b-body", "l-picked", "h-body"):
         assert f'id="{el}"' in page, el
 
 
@@ -285,6 +285,5 @@ def test_browser_wizard_renders_the_catalogue(srv):
 def test_browser_live_page_with_comparison(srv):
     a, b = f"results/{PREFIX}_job", f"results/{PREFIX}_long"
     dom = _dom(f"{srv.base}/?dir={a}&cmp={b}#live")
-    assert "Nothing is running right now" in dom or "Running now" in dom  # the "now" banner
     assert "pv-svg" in dom  # the problem picture of the selected run
-    assert f"{PREFIX}_long" in dom and "exp-sep" in dom  # the compared experiment's runs, grouped
+    assert f"{PREFIX}_long" in dom and dom.count('class="pick ') >= 2  # its runs joined the graphs

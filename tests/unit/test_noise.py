@@ -132,7 +132,7 @@ def test_fixed_gates_and_operators_without_a_gate_list():
     assert len(gates_of(pr, ops, [])[0]) == 5
 
 
-def test_switch_is_off_by_default_and_changes_nothing_else():
+def test_switch_is_off_by_default_and_changes_nothing_else(tmp_path):
     base = {
         "name": "t",
         "problems": [{"preset": "maxcut6"}],
@@ -144,7 +144,7 @@ def test_switch_is_off_by_default_and_changes_nothing_else():
     out = []
     for nz in (None, {"enabled": True, "trajectories": 20, "every_step": True}):
         cfg = load_config(base, {"diagnostics.noise": nz} if nz else None)
-        cfg["output"]["dir"] = ""
+        cfg["output"]["dir"] = str(tmp_path / f"run{len(out)}")
         out.append(run_one(expand(cfg)[0][0], cfg, verbosity=0))
     off, on = out
     assert "noise" not in off["final"] and all("noise" not in s for s in off["steps"])

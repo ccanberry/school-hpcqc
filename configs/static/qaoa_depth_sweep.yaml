@@ -1,0 +1,18 @@
+# Fixed-depth QAOA sweep: depth x optimiser x parameter initialisation on MaxCut and penalty TSP.
+name: static_qaoa
+seeds_policy: learn
+problems:
+  - {preset: maxcut6}
+  - {preset: maxcut8}
+  - {preset: tsp4p}
+methods:
+  - {name: qaoa, params: {p: [1, 2, 3, 4, 6], param_init: [linear_ramp, heuristic, random]}, seeds: [0, 1, 2]}
+optimizers:
+  - {name: bfgs, gtol: 1.0e-5, maxiter: 500}
+  - {name: adam, lr: 0.05, epochs: 200}
+budget: {B: null}
+diagnostics:
+  dla: {enabled: true, worker: true, time_cap_s: 30}
+  metric_rank: true
+trace: {verbosity: 1, file: true}
+output: {dir: "results/static/qaoa_depth", plots: true}

@@ -1,0 +1,27 @@
+# Probe P3 (plan 6): does the DLA say anything? Growth profiles on calibration instances.
+# Per run: final dim g, saturation step k*, block size/algebra (molecules), metric rank trajectory, steps and
+# budget to target. Fixed-depth gradient variance per pool and instance is computed by `hpcqc probe p3` itself.
+name: p3
+seeds_policy: calib
+blocks:
+  - problems:
+      - {type: tsp, encoding: feasible, cities: [4, 5, 6], seeds: [1090, 1091]}
+    methods:
+      - {name: adapt_qaoa, params: {pool: [city, pos]}}
+      - {name: random_adapt, params: {pool: [city, pos]}, seeds: [0, 1, 2]}
+  - problems:
+      - {type: ring, n: [6, 8]}
+    methods:
+      - {name: adapt_qaoa, params: {pool: [x_single, x_plus]}}
+  - problems:
+      - {preset: h4}
+    methods:
+      - {name: adapt_vqe, params: {pool: [fermionic, qubit]}}
+optimizers:
+  - {name: bfgs, gtol: 1.0e-5, maxiter: 500}
+budget: {B: null}
+diagnostics:
+  dla: {enabled: true, worker: true, time_cap_s: 30, wait_at_end_s: 900}
+  metric_rank: true
+trace: {verbosity: 0, file: true}
+output: {dir: "results/probe/p3", plots: false}

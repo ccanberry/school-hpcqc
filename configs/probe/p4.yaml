@@ -1,0 +1,55 @@
+# Probe P4 (plan 6): DLA-in-the-loop quick test. Each variant against its base on the same instance.
+# (a) dla_weight c in {-0.5, 0.5, 1}; (b) algebra-aware lambda in {-1, 0.1, 1, 10}; (c) symmetry-filtered pool;
+# (d) saturation stop (reuse / feedback); (e) algebraic pruning vs plain pruning.
+# The DLA is needed inside the selection, so it runs inline (worker off).
+name: p4
+seeds_policy: learn
+blocks:
+  - problems: [{preset: tsp4f}, {preset: tsp5f}]
+    methods:
+      - {name: adapt_qaoa, params: {pool: [city, pos]}}
+      - {name: adapt_dla_weight, params: {pool: [city, pos], dla_c: [-0.5, 0.5, 1.0]}}
+      - {name: adapt_algebra_aware, params: {pool: [city, pos], dla_lambda: [-1.0, 0.1, 1.0, 10.0]}}
+      - {name: adapt_qaoa, label: adapt_symfilter, params: {pool: [city, pos], pool_filter: auto}}
+      - {name: adapt_sat_reuse, params: {pool: [city, pos]}}
+      - {name: adapt_sat_feedback, params: {pool: [city, pos]}}
+      - {name: pruned_adapt_spec, params: {pool: [city, pos]}}
+      - {name: algebraic_prune, params: {pool: [city, pos]}}
+  - problems: [{preset: ring6}]
+    methods:
+      - {name: adapt_qaoa, params: {pool: x_single}}
+      - {name: adapt_dla_weight, params: {pool: x_single, dla_c: [-0.5, 0.5, 1.0]}}
+      - {name: adapt_algebra_aware, params: {pool: x_single, dla_lambda: [-1.0, 0.1, 1.0, 10.0]}}
+      - {name: adapt_qaoa, label: adapt_symfilter, params: {pool: x_single, pool_filter: auto}}
+      - {name: adapt_sat_reuse, params: {pool: x_single}}
+      - {name: adapt_sat_feedback, params: {pool: x_single}}
+      - {name: pruned_adapt_spec, params: {pool: x_single}}
+      - {name: algebraic_prune, params: {pool: x_single}}
+  - problems: [{preset: maxcut6}]
+    methods:
+      - {name: adapt_qaoa, params: {pool: multi_qubit}}
+      - {name: adapt_dla_weight, params: {pool: multi_qubit, dla_c: [-0.5, 0.5, 1.0]}}
+      - {name: adapt_algebra_aware, params: {pool: multi_qubit, dla_lambda: [-1.0, 0.1, 1.0, 10.0]}}
+      - {name: adapt_qaoa, label: adapt_symfilter, params: {pool: multi_qubit, pool_filter: auto}}
+      - {name: adapt_sat_reuse, params: {pool: multi_qubit}}
+      - {name: adapt_sat_feedback, params: {pool: multi_qubit}}
+      - {name: pruned_adapt_spec, params: {pool: multi_qubit}}
+      - {name: algebraic_prune, params: {pool: multi_qubit}}
+  - problems: [{preset: h4}]
+    methods:
+      - {name: adapt_vqe, params: {pool: [fermionic, qubit]}}
+      - {name: adapt_dla_weight, params: {pool: [fermionic, qubit], dla_c: [-0.5, 0.5, 1.0]}}
+      - {name: adapt_algebra_aware, params: {pool: [fermionic, qubit], dla_lambda: [-1.0, 0.1, 1.0, 10.0]}}
+      - {name: adapt_vqe, label: adapt_symfilter, params: {pool: [fermionic, qubit], pool_filter: auto}}
+      - {name: adapt_sat_reuse, params: {pool: [fermionic, qubit]}}
+      - {name: adapt_sat_feedback, params: {pool: [fermionic, qubit]}}
+      - {name: pruned_adapt_spec, params: {pool: [fermionic, qubit]}}
+      - {name: algebraic_prune, params: {pool: [fermionic, qubit]}}
+optimizers:
+  - {name: bfgs, gtol: 1.0e-5, maxiter: 500}
+budget: {B: null, max_wall_s: 1800}     # stop at the first step boundary after 30 min (inline DLA cap is soft)
+diagnostics:
+  dla: {enabled: true, worker: false, time_cap_s: 30}
+  metric_rank: false
+trace: {verbosity: 0, file: true}
+output: {dir: "results/probe/p4", plots: false}

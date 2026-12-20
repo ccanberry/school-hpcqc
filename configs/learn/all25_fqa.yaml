@@ -1,0 +1,17 @@
+# FQA, the one method of the 25 that needs its own start state (the ground state of the driver, preset h4d).
+# Companion of all25_same_problem.yaml; adapt_vqe is the reference arm on the same start.
+name: all25_fqa
+seeds_policy: learn
+problems:
+  - {preset: h4d}
+methods:
+  - {name: fqa}
+  - {name: adapt_vqe}
+optimizers:
+  - {name: bfgs}
+backend: {engine: numpy, device: auto}
+budget: {B: null}
+diagnostics:
+  dla: {enabled: false}
+  metric_rank: false
+output: {dir: "results/{name}"}

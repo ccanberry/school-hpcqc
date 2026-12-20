@@ -1,0 +1,42 @@
+# Group B: Family 1 (grow from a pool) on the home problems of each method.
+name: learn_B
+seeds_policy: learn
+blocks:
+  - problems: [{preset: maxcut6}, {preset: ring6}]
+    methods:
+      - {name: adapt_qaoa}
+      - {name: dynamic_adapt_qaoa}
+      - {name: geo_adapt}
+      - {name: geo_adapt_spec}
+      - {name: geo_adapt_diag}
+      - {name: tetris_adapt}
+  - problems: [{preset: tsp4f}, {preset: tsp5f}]
+    methods:
+      - {name: adapt_qaoa, params: {pool: [city, pos, adj]}}
+      - {name: geo_adapt, params: {pool: [city, pos]}}
+      - {name: dynamic_adapt_qaoa, params: {pool: [city, pos]}}
+  - problems: [{preset: tsp4xy}]          # AHWO needs a feasible start (the pool preserves Hamming weights)
+    methods:
+      - {name: ahwo_qaoa}
+      - {name: ahwo_adapt_qaoa}         # our earlier reading: ADAPT-QAOA with the Hamming-weight pool
+  - problems: [{preset: h2}, {preset: h4}, {preset: lih}]
+    methods:
+      - {name: adapt_vqe, params: {pool: fermionic}}
+      - {name: qubit_adapt}
+      - {name: qeb_adapt}
+      - {name: ceo_adapt}
+      - {name: ceo_adapt_ovp}
+      - {name: tetris_adapt, params: {pool: fermionic}}
+      - {name: geo_adapt, params: {pool: [fermionic, qubit]}}
+  - problems: [{preset: tfim4}, {preset: heis6}]
+    methods:
+      - {name: adapt_vqe, params: {pool: [hea_pauli, exchange]}}
+      - {name: tetris_adapt, params: {pool: hea_pauli}}
+optimizers:
+  - {name: bfgs, gtol: 1.0e-5, maxiter: 500}
+budget: {B: null}
+diagnostics:
+  dla: {enabled: true, worker: true, time_cap_s: 30, wait_at_end_s: 60}
+  metric_rank: true
+trace: {verbosity: 1, file: true}
+output: {dir: "results/learn/B", plots: true}

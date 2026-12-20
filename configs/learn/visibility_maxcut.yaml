@@ -1,0 +1,17 @@
+# Selection rules compared on weighted 3-regular MaxCut (learning seeds): plain gradient (ADAPT-QAOA), visibility
+# |g|/dG (adapt_visibility), Geo-ADAPT full natural gradient with the same BFGS inner loop.
+name: visibility_maxcut
+seeds_policy: learn
+problems:
+  - {type: maxcut, n: [8, 10], graph: 3regular, weighted: true, seeds: [9000, 9001, 9002, 9003, 9004]}
+methods:
+  - {name: adapt_qaoa, params: {p_max: 20}}
+  - {name: adapt_visibility, params: {p_max: 20}}
+  - {name: geo_adapt_bfgs, params: {p_max: 20}}
+optimizers:
+  - {name: bfgs}
+backend: {engine: numpy, device: cpu}
+diagnostics:
+  dla: {enabled: false}
+  metric_rank: false
+output: {dir: "results/{name}"}

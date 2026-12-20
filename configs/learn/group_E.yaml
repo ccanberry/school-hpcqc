@@ -1,0 +1,23 @@
+# Group E: the DLA inside the algorithm (plan P4 variants) on the learning problems. The DLA must run inline.
+name: learn_E
+seeds_policy: learn
+blocks:
+  - problems: [{preset: ring6}, {preset: tsp4f}]
+    methods:
+      - {name: adapt_qaoa}
+      - {name: adapt_dla_weight, params: {dla_c: [-0.5, 0.5, 1.0]}}
+      - {name: adapt_algebra_aware, params: {dla_lambda: [-1.0, 1.0, 10.0]}}
+      - {name: adapt_sat_reuse}
+      - {name: adapt_sat_feedback}
+  - problems: [{preset: tfim4}, {preset: heis6}, {preset: h2}]
+    methods:
+      - {name: adapt_vqe, params: {pool: exchange}}
+      - {name: adapt_dla_weight, params: {pool: exchange, dla_c: [0.5, 1.0]}}
+optimizers:
+  - {name: bfgs, gtol: 1.0e-5, maxiter: 500}
+budget: {B: null}
+diagnostics:
+  dla: {enabled: true, worker: false, time_cap_s: 30}
+  metric_rank: true
+trace: {verbosity: 1, file: true}
+output: {dir: "results/learn/E", plots: true}

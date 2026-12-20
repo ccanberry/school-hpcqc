@@ -1,0 +1,48 @@
+# The reviewed methods on one problem: weighted 3-regular MaxCut, 6 nodes (preset maxcut6, seed 9000).
+# 19 of the 25 run here. The other 6 are skipped automatically: on MaxCut they either have nothing to act on or
+# turn into another method (qubit_adapt, ceo_adapt, ha_adapt, fqa: chemistry only; ahwo_qaoa, falqon_c: need a constraint).
+name: all_maxcut
+seeds_policy: learn
+problems:
+  - {preset: maxcut6}
+methods:
+  # Family 1
+  - {name: adapt_vqe}
+  - {name: qubit_adapt}
+  - {name: ceo_adapt}
+  - {name: tetris_adapt}
+  - {name: geo_adapt}
+  - {name: adapt_qaoa}
+  - {name: dynamic_adapt_qaoa}
+  - {name: ahwo_qaoa}
+  # Family 2
+  - {name: vans}
+  - {name: pect}
+  - {name: quantum_dropout}
+  - {name: pruned_adapt}
+  - {name: ha_adapt}
+  # Family 3
+  - {name: falqon}
+  # fqa: see all25_fqa.yaml (needs the h4d driver start)
+  - {name: falqon_c}
+  - {name: nova_adapt}
+  # Family 4 (official codes through adapters/)
+  - {name: rl_qas}
+  - {name: crlqas}
+  - {name: tensorrl_qas}
+  - {name: gqe}
+  - {name: conditional_gqe}
+  - {name: dqas}
+  - {name: evqe}
+  - {name: quantumnas}
+  # controls
+  - {name: qaoa_layerwise}
+  - {name: random_adapt}
+optimizers:
+  - {name: bfgs}
+backend: {engine: numpy, device: auto}
+budget: {B: null}
+diagnostics:
+  dla: {enabled: false}
+  metric_rank: false
+output: {dir: "results/{name}"}

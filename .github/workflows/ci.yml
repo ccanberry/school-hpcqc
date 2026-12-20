@@ -1,0 +1,27 @@
+name: ci
+on:
+  push:
+    branches: [thesis, refactor]
+  pull_request:
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: uvx ruff check src tests scripts
+      - run: uvx ruff format --check src tests scripts
+
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.11"
+      - run: uv sync --extra dev
+      - name: unit tests
+        run: uv run pytest -q -m "not slow and not integration"
+      - name: integration tests
+        run: uv run pytest -q -m "integration and not slow"

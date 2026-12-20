@@ -1,0 +1,29 @@
+# Group D: Family 3 (feedback, no optimiser) and NoVa-ADAPT.
+name: learn_D
+seeds_policy: learn
+blocks:
+  - problems: [{preset: maxcut6}, {preset: ring6}, {preset: tsp4f}, {preset: tsp5f}]
+    methods:
+      - {name: falqon, params: {dt: [0.02, 0.05, 0.1]}}
+      - {name: fqa_pool}              # our multi-driver variant (pool drivers); the paper's fqa is molecule/Hubbard only
+      - {name: nova_adapt}
+  - problems: [{preset: tsp4p}]
+    methods:
+      - {name: falqon}
+      - {name: falqon_c}
+  - problems: [{preset: h2d}, {preset: h4d}, {preset: hubbard2x2d}]   # FQA starts in the driver ground state (Larsen 2023)
+    methods:
+      - {name: fqa, params: {layers: 2000}}
+      - {name: fqa_multi, params: {layers: 2000}}
+  - problems: [{preset: h2}, {preset: h4}]
+    methods:
+      - {name: nova_adapt}
+      - {name: nova_adapt_newton}
+optimizers:
+  - {name: bfgs, gtol: 1.0e-5, maxiter: 500}
+budget: {B: null}
+diagnostics:
+  dla: {enabled: true, worker: true, time_cap_s: 30, wait_at_end_s: 60}
+  metric_rank: true
+trace: {verbosity: 1, file: true}
+output: {dir: "results/learn/D", plots: true}

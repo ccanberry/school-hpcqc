@@ -56,6 +56,22 @@ review & run.
 Under **Results**, tick folders and press **Compare**. This gives medians over seeds per problem and method, the
 run table, and **Make figures**.
 
+### Example: static against the four dynamic families (about 5 minutes)
+
+`configs/learn/families_maxcut10.yaml` runs five methods on the same 10-node weighted MaxCut graph (`maxcut10`):
+layerwise QAOA (static), ADAPT-QAOA (family 1), Pruned-ADAPT (2), FALQON (3) and Conditional-GQE (4, with a short
+training budget of 2,000 evaluations).
+
+1. **New experiment** → step 5 → **load a saved config…** → pick the file → **Run experiment**.
+2. **Live** opens with one coloured line per method. Families 1–3 finish in seconds to a minute; Conditional-GQE
+   trains for a few minutes, so come back to it.
+3. Compare in **Quality against measurement cost** (who reaches a good cut with fewest measurements) and **Quality
+   against circuit CNOTs** (whose circuit is cheapest to run). Click a point to see that step in the inspector.
+4. **Results** → tick `families_maxcut10` → **Compare** for the table.
+
+Conditional-GQE's training evaluations are logged separately as `offline_cost`, not in the measurement budget. Terminal
+equivalent: `hpcqc run configs/learn/families_maxcut10.yaml`.
+
 ## 2. From the terminal
 
 ```bash

@@ -155,6 +155,7 @@ different problems. The configs in `configs/learn/` group them so every method r
 | `all_maxcut.yaml` | weighted 3-regular MaxCut, 6 qubits (`maxcut6`) | 19 of 25 |
 | `all_vqe_h4.yaml` + `all25_fqa.yaml` | H4 chain at 1.5 Å, 8 qubits (`h4`; FQA from its driver start, `h4d`) | all 18 VQE-type |
 | `all25_same_problem.yaml` | one-hot TSP, 4 cities, 9 qubits (`tsp4xy`) and H4 | 21 of 25 on the TSP |
+| `families_maxcut10.yaml` | weighted MaxCut, 10 qubits (`maxcut10`), about 5 min | static QAOA + one per dynamic family |
 
 ```bash
 hpcqc run configs/learn/all_maxcut.yaml --dry-run     # lists the runs and the skipped (method, problem) pairs
@@ -163,16 +164,6 @@ hpcqc compare results/all_maxcut && hpcqc figures results/all_maxcut
 ```
 
 Families 1–3 take seconds per run at this size; the Family 4 searches take minutes to about two hours each.
-
-### Static against the four dynamic families, live, in about five minutes
-
-`configs/learn/families_maxcut10.yaml` runs a static baseline and one method per dynamic family on the same 10-node
-MaxCut graph: layerwise QAOA (static), ADAPT-QAOA (1), Pruned-ADAPT (2), FALQON (3) and Conditional-GQE (4, short
-training budget).
-
-In the browser: **New experiment** → step 5 **load a saved config** → pick the file → **Run experiment**. **Live**
-draws one coloured line per method; compare them in **Quality against measurement cost** and **Quality against
-circuit CNOTs**. In the terminal: `hpcqc run configs/learn/families_maxcut10.yaml`.
 
 ## Commands
 

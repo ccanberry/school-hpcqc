@@ -601,3 +601,10 @@ details.hp-card:not([open]) > summary { border-bottom: 0; }
 .wz-page .tiles > .tile-sep:first-child { border-top: 0; padding-top: 0; margin-top: 0; }
 .wz-page .wz-head { border-bottom: 2px solid var(--border-strong); margin-bottom: 18px; }
 .wz-nav { border-top: 2px solid var(--border-strong); background: var(--bg); z-index: 5; }
+
+/* "new experiment or edit?" question */
+.ask-bg { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; background: rgba(0, 0, 0, .45); }
+.ask { max-width: 460px; width: calc(100% - 40px); box-shadow: 0 12px 40px rgba(0, 0, 0, .35); }
+.ask p { margin: 0 0 12px; }
+.ask-opts { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+.ask .hint { margin-top: 4px; }

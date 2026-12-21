@@ -341,7 +341,24 @@ def validate_cfg(raw: dict) -> dict:
         "est_total_nodla_s": sum(d.get("t_nodla") or 0 for d in det.values()),
         "est_total_dla_s": sum(d.get("t_dla") or 0 for d in det.values()),
         "out_dir": _rel(output_dir(cfg)),
+        "warnings": _adapter_warnings(rows),
     }
+
+
+def _adapter_warnings(rows: list[dict]) -> list[str]:
+    """Family 4 runs need the official code installed (adapters/<name>/setup.sh); without it the run fails."""
+    from hpcqc.methods.registry import get, make_policy
+
+    out = []
+    for name in sorted({r["method"] for r in rows}):
+        try:
+            pol = make_policy(name) if get(name).family == 4 else None
+        except Exception:  # noqa: BLE001 - a warning must never block the page
+            pol = None
+        if pol is not None and hasattr(pol, "is_set_up") and not pol.is_set_up():
+            out.append(f"{name} is not set up on this computer, so its runs will fail. "
+                       f"Run adapters/{name}/setup.sh first (see adapters/{name}/README.md), or remove it.")
+    return out
 
 
 def instance(spec: dict) -> dict:
@@ -1385,7 +1402,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(config_files())
             if u.path == "/api/config":
                 p = _inside_root(q["path"])
-                return self._json({"path": _rel(p), "yaml": open(p, encoding="utf-8").read()})
+                text = open(p, encoding="utf-8").read()
+                try:  # parsed too, so the wizard can fill its steps from the file
+                    cfg = yaml.safe_load(text)
+                except yaml.YAMLError:
+                    cfg = None
+                return self._json({"path": _rel(p), "yaml": text, "cfg": cfg if isinstance(cfg, dict) else None})
             return self._send(404, b"not found", "text/plain")
         except Exception as e:  # noqa: BLE001
             return self._json({"error": f"{type(e).__name__}: {e}", "trace": traceback.format_exc()}, 500)

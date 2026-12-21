@@ -165,18 +165,20 @@ async function initConfigure() {
   $$("#w-steps li").forEach((li) => li.onclick = () => goStep(+li.dataset.s));
   $("#w-back").onclick = () => goStep(S.w.step - 1);
   $("#w-next").onclick = () => goStep(S.w.step + 1);
-  $("#w-reset").onclick = () => { if (!confirm("Clear all choices?")) return; S.methods = []; S.problems = []; S.compat = {}; renderMethodList(); renderMethods(); renderPresets(); renderProblems(); goStep(0); };
+  $("#w-reset").onclick = () => { if ((S.methods.length || S.problems.length || S.yamlMode) && !confirm("Start a new experiment? All current choices are cleared.")) return; resetChoices(); };
   $("#btn-run").onclick = run;
   $("#y-edit").onclick = toggleYaml;
   $("#y-load").onchange = loadConfigFile;
   const cfgs = await api.get("/api/configs");
   $("#y-load").innerHTML = `<option value="">load a saved config…</option>` + cfgs.map((c) => `<option>${esc(c.path)}</option>`).join("");
   renderMethodList(); renderMethods(); renderProblems(); goStep(0);
+  S.defaults = snapshotSettings();
   api.get("/api/presets").then((r) => { S.presetCompat = r; renderPresets(); renderSummary(); }).catch((e) => toast("could not check the presets: " + e.message, true));
 }
 
 /* ---------------------------------------------------------------- navigation */
 function stepBlock(i) {
+  if (S.yamlMode) return "";  // the file in step 5 defines the experiment
   if (i >= 1 && !S.methods.length) return "pick a method first";
   if (i >= 2 && !S.problems.length) return "pick a problem first";
   return "";
@@ -234,7 +236,110 @@ function renderMethodList() {
       <span class="ds">${docHtml(m)}</span><span class="rf row"><span>${esc(refText(m.reference))}</span><span class="spacer"></span><span class="badge t-${m.task}" title="${esc(taskOf(m).tip)}">${taskOf(m).badge}</span></span></button>`;
   }
   $("#m-list").innerHTML = html || `<div class="empty">no method matches</div>`;
-  $$("#m-list .tile").forEach((e) => e.onclick = () => toggleMethod(e.dataset.m));
+  $$("#m-list .tile").forEach((e) => e.onclick = () => pickMethodTile(e.dataset.m));
+}
+/* after a run was started or a config loaded, the first click on a method asks: a new experiment, or change this one? */
+async function pickMethodTile(name) {
+  if (S.started) {
+    const a = await ask(`You are changing <b>${esc(S.started)}</b>.`, [["new", "New experiment", "clear every choice and start with this method"], ["edit", "Edit it", "keep the choices and add or remove this method"]]);
+    if (!a) return;
+    if (a === "new") resetChoices();
+    S.started = null;
+  }
+  toggleMethod(name);
+}
+function ask(html, options) {
+  return new Promise((done) => {
+    const bg = document.createElement("div"); bg.className = "ask-bg";
+    bg.innerHTML = `<div class="ask card"><div class="bd"><p>${html}</p><div class="ask-opts">${options.map(([v, label, hint], i) => `<button class="btn ${i === 0 ? "primary" : ""}" data-v="${v}" title="${esc(hint || "")}">${esc(label)}</button>`).join("")}<button class="btn ghost" data-v="">Cancel</button></div>
+      ${options.map(([, label, hint]) => hint ? `<div class="hint"><b>${esc(label)}:</b> ${esc(hint)}</div>` : "").join("")}</div></div>`;
+    const close = (v) => { bg.parentNode && bg.parentNode.removeChild(bg); document.removeEventListener("keydown", key); done(v); };
+    const key = (e) => { if (e.key === "Escape") close(""); };
+    bg.onclick = (e) => { if (e.target === bg) close(""); };
+    bg.querySelectorAll("button").forEach((b) => b.onclick = () => close(b.dataset.v));
+    document.addEventListener("keydown", key);
+    document.body.appendChild(bg); bg.querySelector("button").focus();
+  });
+}
+/* run settings as the page started (restored by "New experiment") */
+const SETTING_IDS = ["#c-name", "#c-seeds", "#c-mseeds", "#c-plots", "#c-dla", "#c-dla-worker", "#c-dla-cap", "#c-dla-dev", "#c-rank", "#c-monitor", "#c-noise", "#c-noise-p2", "#c-noise-p1", "#c-noise-ro", "#c-noise-b", "#c-noise-steps", "#c-seq", "#c-wall", "#c-budget"];
+function snapshotSettings() {
+  const out = {};
+  for (const id of SETTING_IDS) { const e = $(id); if (e) out[id] = e.type === "checkbox" ? e.checked : e.value; }
+  return out;
+}
+function setSetting(id, v) {
+  const e = $(id); if (!e) return;
+  if (e.type === "checkbox") e.checked = !!v; else e.value = v === null || v === undefined ? "" : v;
+}
+function syncSettingViews() {
+  $("#c-dla-more").classList.toggle("hidden", !$("#c-dla").checked);
+  $("#c-noise-more").classList.toggle("hidden", !$("#c-noise").checked);
+  $$("#c-device button").forEach((x) => x.classList.toggle("on", x.dataset.v === S.device));
+  if ($("#c-opt").value !== S.opt.name) $("#c-opt").value = S.opt.name;
+}
+function leaveYamlMode() {
+  if (!S.yamlMode) return;
+  S.yamlMode = false;
+  $("#y-text").classList.add("hidden"); $("#y-preview").classList.remove("hidden");
+  $("#y-edit").textContent = "edit by hand"; $("#y-mode").textContent = "generated from your choices";
+}
+function resetChoices() {
+  S.methods = []; S.problems = []; S.compat = {}; S.opt = { name: "bfgs", edits: {} }; S.device = "auto"; S.started = null;
+  leaveYamlMode();
+  for (const [id, v] of Object.entries(S.defaults || {})) setSetting(id, v);
+  S.nameTouched = false; $("#y-load").value = "";
+  syncSettingViews();
+  renderMethodList(); renderMethods(); renderPresets(); renderProblems(); changed(); goStep(0);
+}
+/* a saved config fills steps 1-4 (replacing the current choices); what the steps cannot show stays in the file */
+function applyCfg(cfg, path) {
+  const left = [];
+  const methods = [];
+  for (const e of cfg.methods || []) {
+    const meta = S.cat.methods.find((m) => m.name === e.name);
+    if (!meta) { left.push(`unknown method ${e.name}`); continue; }
+    methods.push({ uid: ++S.uid, name: e.name, meta, edits: Object.assign({}, e.params || {}) });
+  }
+  const problems = (cfg.problems || []).map((p) => {
+    if (p.preset) { const { preset, ...rest } = p; return { uid: ++S.uid, spec: { preset }, edits: rest, info: null, open: Object.keys(rest).length > 0 }; }
+    return { uid: ++S.uid, spec: Object.assign({}, p), edits: {}, info: null, open: true };
+  });
+  resetChoices();
+  S.methods = methods; S.problems = problems;
+  const seeds = (cfg.methods || []).map((e) => JSON.stringify(e.seeds || null));
+  if (new Set(seeds).size > 1) left.push("different seeds per method");
+  if ((cfg.methods || [])[0] && cfg.methods[0].seeds) setSetting("#c-mseeds", [].concat(cfg.methods[0].seeds).join(", "));
+  const opts = cfg.optimizers || [];
+  if (opts.length > 1) left.push(`${opts.length} optimizers (the steps show the first)`);
+  if (opts[0] && OPTIMIZER[opts[0].name]) { const { name, ...rest } = opts[0]; S.opt = { name, edits: rest }; }
+  else if (opts[0]) left.push(`unknown optimizer ${opts[0].name}`);
+  setSetting("#c-name", cfg.name || ""); S.nameTouched = !!cfg.name;
+  if ("seeds_policy" in cfg) setSetting("#c-seeds", cfg.seeds_policy === null ? "null" : cfg.seeds_policy);
+  const b = cfg.backend || {}, bu = cfg.budget || {}, d = cfg.diagnostics || {}, dla = d.dla || {}, nz = d.noise || {};
+  S.device = b.device || "auto";
+  if ("sequential" in b) setSetting("#c-seq", b.sequential);
+  setSetting("#c-wall", bu.max_wall_s); setSetting("#c-budget", bu.B);
+  if ("enabled" in dla) setSetting("#c-dla", dla.enabled);
+  if ("worker" in dla) setSetting("#c-dla-worker", dla.worker);
+  if ("time_cap_s" in dla) setSetting("#c-dla-cap", dla.time_cap_s);
+  setSetting("#c-dla-dev", dla.backend || "auto");
+  if ("metric_rank" in d) setSetting("#c-rank", d.metric_rank);
+  if (d.monitor && "enabled" in d.monitor) setSetting("#c-monitor", d.monitor.enabled);
+  setSetting("#c-noise", !!nz.enabled);
+  for (const [k, id] of [["p2", "#c-noise-p2"], ["p1", "#c-noise-p1"], ["readout", "#c-noise-ro"], ["trajectories", "#c-noise-b"], ["every_step", "#c-noise-steps"]]) if (k in nz) setSetting(id, nz[k]);
+  if (cfg.output && "plots" in cfg.output) setSetting("#c-plots", cfg.output.plots);
+  const known = new Set(["name", "seeds_policy", "problems", "methods", "optimizers", "backend", "budget", "diagnostics", "output"]);
+  for (const k of Object.keys(cfg)) if (!known.has(k)) left.push(`setting “${k}”`);
+  syncSettingViews();
+  S.problems.filter((p) => !p.spec.preset).forEach(fetchCompat);
+  S.started = path;
+  $("#y-load").value = "";
+  renderMethodList(); renderMethods(); renderPresets(); renderProblems(); changed(); goStep(0);
+  if (left.length) {  // keep the file as it is: Run uses its text
+    toggleYaml(); $("#y-text").value = S.loadedYaml; $("#y-mode").textContent = `loaded ${path}: Run uses this text`;
+    toast(`Loaded ${path}. The steps cannot show: ${left.join(", ")}. Run uses the file as it is (step 5, edited by hand).`, true);
+  } else toast(`Loaded ${path}: steps 1–4 are filled. Check them, then Run in step 5.`);
 }
 function toggleMethod(name) {
   const i = S.methods.findIndex((m) => m.name === name);
@@ -990,11 +1095,16 @@ async function loadConfigFile() {
   if (!p) return;
   let r;
   try { r = await api.get(`/api/config?path=${encodeURIComponent(p)}`); } catch (e) { return toast("could not load the config: " + e.message, true); }
+  if ((S.methods.length || S.problems.length) && !confirm(`Replace your current choices with ${p}?`)) { $("#y-load").value = ""; return; }
+  S.loadedYaml = r.yaml;
+  if (r.cfg) return applyCfg(r.cfg, p);
+  // not readable as a config: show the text in step 5
   if (!S.yamlMode) toggleYaml();
   $("#y-text").value = r.yaml;
   $("#y-mode").textContent = `loaded ${p}: Run uses this text`;
   $("#y-box").open = true;
-  validate();
+  S.started = p;
+  goStep(4);
 }
 async function validate() {
   $("#v-out").innerHTML = `<div class="empty">checking…</div>`;
@@ -1007,6 +1117,7 @@ function renderValidation(v) {
   $("#v-out").innerHTML = `<div class="alert good"><b>${v.runs.length} run${v.runs.length === 1 ? "" : "s"}</b> · ≈ ${fmtT(v.est_total_s)} of compute, ≈ ${fmtT(wallTime(v, jobs, "est_s"))} ${howParallel(v, jobs)} · results in <code>${esc(v.out_dir)}</code>${v.skipped.length ? ` · ${v.skipped.length} pair(s) skipped` : ""}</div>
     <div class="tbl-wrap" style="max-height:360px;margin-top:10px"><table class="tbl"><tr><th>method</th><th>problem</th><th>settings</th><th class="r">estimate</th></tr>
     ${v.runs.map((r) => `<tr><td class="mono">${esc(r.method)}</td><td>${esc(r.problem)}</td><td class="mono faint">${esc(Object.entries(r.params).map(([k, x]) => `${k}=${showVal(x)}`).join(" "))}</td><td class="r">${fmtT(r.est_s)}</td></tr>`).join("")}</table></div>
+    ${(v.warnings || []).map((w) => `<div class="alert warn" style="margin-top:8px">${esc(w)}</div>`).join("")}
     ${v.skipped.length ? `<details style="margin-top:6px"><summary class="hint">skipped pairs</summary><pre class="code">${esc(v.skipped.join("\n"))}</pre></details>` : ""}`;
 }
 /* it waits: show the queue, leave the graphs and the open folder as they are */
@@ -1027,6 +1138,7 @@ async function run() {
   try {
     const r = await api.post("/api/run", payload());
     if (!r.ok) { renderValidation({ ok: false, errors: r.errors }); return; }
+    S.started = (r.job && r.job.config) || r.name || "the last experiment";  // the next method click asks: new or edit
     if (r.queued) { queued(r); return; }
     toast(`started: ${r.job.config}`);
     await refreshDirs();

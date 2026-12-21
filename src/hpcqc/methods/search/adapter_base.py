@@ -76,6 +76,11 @@ class AdapterPolicy(Policy):
     def adapter_dir(self):
         return str(paths.ADAPTERS / self.name)
 
+    def is_set_up(self) -> bool:
+        d = self.adapter_dir()
+        py = os.path.join(d, ".venv", "bin", "python")
+        return os.path.exists(py) and os.path.exists(os.path.join(d, "run_adapter.py"))
+
     def accept(self, s, chosen, ctx):
         from hpcqc.core.ir import from_qasm, gates_to_ops
 
@@ -84,9 +89,8 @@ class AdapterPolicy(Policy):
         py = os.path.join(d, ".venv", "bin", "python")
         script = os.path.join(d, "run_adapter.py")
         self.done_flag = True
-        if not (os.path.exists(py) and os.path.exists(script)):
-            s.info["extra"] = {"adapter": f"not set up: run adapters/{self.name}/setup.sh (see README there)"}
-            return s
+        if not self.is_set_up():  # a run without the official code would look like a result: fail instead
+            raise RuntimeError(f"{self.name} is not set up: run adapters/{self.name}/setup.sh (see the README there)")
         with tempfile.TemporaryDirectory() as tmp:
             task = {
                 "n_qubits": pr.n,

@@ -1,0 +1,22 @@
+# A static baseline and one method per dynamic family (1-4) on the same 10-node weighted MaxCut graph;
+# about 5 minutes on a laptop.
+# GUI: New experiment -> step 5 "load a saved config". Terminal: hpcqc run configs/learn/families_maxcut10.yaml
+name: families_maxcut10
+seeds_policy: learn
+problems:
+- {preset: maxcut10}
+methods:
+- {name: qaoa_layerwise}                                  # static: fixed layers
+- {name: adapt_qaoa}                                      # family 1: grow from a pool
+- {name: pruned_adapt}                                    # family 2: grow and prune
+- {name: falqon}                                          # family 3: feedback, no optimiser
+- {name: conditional_gqe, params: {budget_evals: 2000}}   # family 4: learned search (short budget)
+optimizers:
+- {name: bfgs, gtol: 1.0e-05, maxiter: 500}
+backend: {engine: numpy, device: auto, sequential: true}
+budget: {B: null, max_wall_s: 600}
+diagnostics:
+  dla: {enabled: false, worker: false, time_cap_s: 30}
+  metric_rank: true
+  monitor: {enabled: false, interval_s: 0.5}
+output: {plots: true}

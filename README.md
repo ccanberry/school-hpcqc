@@ -164,6 +164,16 @@ hpcqc compare results/all_maxcut && hpcqc figures results/all_maxcut
 
 Families 1–3 take seconds per run at this size; the Family 4 searches take minutes to about two hours each.
 
+### Static against the four dynamic families, live, in about five minutes
+
+`configs/learn/families_maxcut10.yaml` runs a static baseline and one method per dynamic family on the same 10-node
+MaxCut graph: layerwise QAOA (static), ADAPT-QAOA (1), Pruned-ADAPT (2), FALQON (3) and Conditional-GQE (4, short
+training budget).
+
+In the browser: **New experiment** → step 5 **load a saved config** → pick the file → **Run experiment**. **Live**
+draws one coloured line per method; compare them in **Quality against measurement cost** and **Quality against
+circuit CNOTs**. In the terminal: `hpcqc run configs/learn/families_maxcut10.yaml`.
+
 ## Commands
 
 | command | what it does |

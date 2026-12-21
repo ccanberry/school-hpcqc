@@ -241,8 +241,12 @@ def test_dla_cap_needs_the_logger(tmp_path, capsys):
            "methods": [{"name": "adapt_dla_capped", "params": {"p_max": 3}}],
            "diagnostics": {"dla": {"enabled": False}},
            "trace": {"verbosity": 0, "file": False}, "output": {"dir": str(tmp_path / "{name}"), "plots": False}}  # fmt: skip  # noqa: E501
-    run_config(cfg, plots=False)  # the runner records the failed run and goes on
-    assert "dla_cap needs the exact DLA logger" in capsys.readouterr().out
+    import pytest
+
+    from hpcqc.experiments.config import ConfigError
+
+    with pytest.raises(ConfigError, match="dim\\(DLA\\) must be on"):  # refused before any run starts
+        run_config(cfg, plots=False)
     assert not list((tmp_path / "nocap").glob("*.json"))
 
 

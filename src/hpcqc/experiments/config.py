@@ -215,6 +215,32 @@ def method_errors(entry: dict, where: str) -> list[str]:
     return errs
 
 
+def _dla_needed_errors(cfg: dict, m: dict, where: str) -> list[str]:
+    """A method that selects with the exact algebra (select: dla_cap) cannot run with the DLA logger off.
+
+    Found 2026-12-21: the GUI started adapt_dla_capped with "dim(DLA)" unticked and the run failed at step 0.
+    """
+    if not isinstance(m, dict):
+        return []
+    dla_on = ((cfg.get("diagnostics") or {}).get("dla") or {}).get("enabled", True)
+    if dla_on is not False:
+        return []
+    try:
+        from hpcqc.methods.registry import load_methods
+
+        spec = load_methods().get(m.get("name"))
+    except Exception:
+        return []
+    select = (m.get("params") or {}).get("select", (spec.params if spec else {}).get("select"))
+    sel = select if isinstance(select, list) else [select]
+    if "dla_cap" in sel:
+        return [
+            f"{where}: {m.get('name')} chooses its operators with the exact dim(DLA), so dim(DLA) must be on "
+            "(GUI: step 4, 'dim(DLA)'; config: diagnostics.dla.enabled: true)"
+        ]
+    return []
+
+
 def validate(cfg: dict) -> list[str]:
     """All problems of a raw (not yet defaulted) config, as readable strings; [] = valid."""
     errs: list[str] = []
@@ -250,6 +276,7 @@ def validate(cfg: dict) -> list[str]:
             errs += problem_errors(p, f"{w + '.' if w else ''}problems[{i}]")
         for i, m in enumerate(blk.get("methods") or []):
             errs += method_errors(m, f"{w + '.' if w else ''}methods[{i}]")
+            errs += _dla_needed_errors(cfg, m, f"{w + '.' if w else ''}methods[{i}]")
     for i, o in enumerate(cfg.get("optimizers") or []):
         if o.get("name") not in OPTIMIZERS:
             errs.append(f"optimizers[{i}].name: unknown optimizer {o.get('name')!r}{_near(o.get('name'), OPTIMIZERS)}")

@@ -122,8 +122,17 @@ class PectPolicy(Policy):
         return cands, None
 
     def accept(self, s, chosen, ctx):
+        # One round of Alg. 1 = reallocate (prune + grow, from the previous round's trained angles), then train.
+        # The first round only trains. Training last means every recorded step, and so the final result, is a trained
+        # circuit; before 2026-12-21 the order was train -> prune -> grow, so a run that stopped right after a prune
+        # reported the untrained circuit (maxcut10, seed 9002: r 0.81 instead of 0.90; FINDINGS 23.1).
+        rec = self._reallocate(s, ctx) if len(self.best) > 1 else {"active": int(s.trainable.sum()), "pruned": 0}
         ctx.optimize(s)
         self.best.append(s.E)
+        s.info["extra"] = {"pect": rec}
+        return s
+
+    def _reallocate(self, s, ctx):
         act = np.flatnonzero(s.trainable)
         nl = int(self.layer_of.max()) + 1
         prune = act[np.abs(s.params[act]) < self.H]
@@ -162,11 +171,9 @@ class PectPolicy(Policy):
                 s.trainable[grown] = True
                 s.params[grown] = 0.0
             s.refresh(ctx)
-            ctx.budget.charge("expectation", 1)
             names = self._names(s)
             rec.update(pruned_names=[names[i] for i in prune], regrown=[names[i] for i in grown])
-        s.info["extra"] = {"pect": rec}
-        return s
+        return rec
 
     def _names(self, s):
         out = []

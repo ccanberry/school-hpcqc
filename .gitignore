@@ -25,3 +25,7 @@ packaging/windows/.cache/
 # written by the program
 /reports/
 /configs/gui/
+
+# written by the program
+/reports/
+/configs/gui/

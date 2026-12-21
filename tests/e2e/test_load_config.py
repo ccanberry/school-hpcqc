@@ -13,7 +13,9 @@ FIVE = ["qaoa_layerwise", "adapt_qaoa", "pruned_adapt", "falqon", "conditional_g
 
 def _load(page):
     page.goto(page.base + "/#configure")
+    page.fill("#m-search", "")  # a second load in the same page: clear the filter of the last click
     page.wait_for_selector('[data-m="adapt_qaoa"]')
+    page.once("dialog", lambda d: d.accept())  # "Replace your current choices?" when something is picked
     page.wait_for_function(f"[...document.querySelectorAll('#y-load option')].some(o => o.value === '{CFG}')")
     page.select_option("#y-load", CFG)
     expect(page.locator("#ws-0")).to_have_text(", ".join(FIVE))

@@ -127,9 +127,43 @@ def test_only_the_own_page_can_import(folder):
         server._CATALOG = server._PRESET_COMPAT = None
 
 
+def test_a_new_installation_starts_fresh(tmp_path, monkeypatch):
+    env = {k: v for k, v in os.environ.items() if not k.startswith("HPCQC_")} | {"HPCQC_ROOT": str(tmp_path / "new")}
+    code = (
+        "from hpcqc import paths\nfrom hpcqc.analysis import cache\nfrom hpcqc.gui import server\n"
+        "from hpcqc.problems import molecules\n"
+        "places = [paths.CACHE, cache._dir(), molecules.cache_dir(), server._chosen_file()]\n"
+        "assert all(str(p).startswith(str(paths.ROOT)) for p in places), places\n"
+        "assert server.installation() == server.installation() and len(server.installation()) == 16\n"
+        "print(server.installation(), len(server.preset_compat()))\n"
+    )
+    names = set()
+    for n in ("one", "two"):
+        env["HPCQC_ROOT"] = str(tmp_path / n)
+        r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=env, timeout=60)
+        assert r.returncode == 0, r.stderr
+        names.add(r.stdout.split()[0])
+    assert len(names) == 2
+
+
+def test_the_table_of_presets_that_comes_with_the_program_is_right():
+    import hashlib
+
+    from hpcqc.gui import server
+    from hpcqc.problems.presets import PRESETS
+
+    ready = json.load(open(server.PRESET_INFO))
+    text = json.dumps([server._PRESET_INFO_VERSION, PRESETS], sort_keys=True, default=str)
+    assert ready["sig"] == hashlib.sha1(text.encode()).hexdigest(), "presets changed: write gui/preset_info.json again"
+    for k in ("maxcut6", "h2", "tsp4f", "tfim4"):
+        assert ready["info"][k] == server.compat({"preset": k}, keep=False)["problem"], k
+
+
 def test_choose_another_experiments_folder(tmp_path, monkeypatch):
     from hpcqc.gui import server
 
+    assert server._chosen_file().parent == paths.ROOT  # a new installation knows nothing of an older one
+    monkeypatch.setattr(server, "_chosen_file", lambda: tmp_path / "chosen")
     monkeypatch.setattr(paths, "CACHE", tmp_path / "cache")
     monkeypatch.setattr(server, "JOBS", {})
     old, given = paths.EXPERIMENTS, os.environ.get("HPCQC_EXPERIMENTS")

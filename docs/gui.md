@@ -186,7 +186,7 @@ There are no new dependencies and no build step.
 The repository and `results/` sit on the Windows drive, where every file access is slow (about 0.5 ms per file
 lookup, 2.5 ms per file read). What the GUI does about it:
 
-- **Disk cache of parsed folders** (`hpcqc/analysis/cache.py`, in `~/.cache/hpcqc/analysis` or
+- **Disk cache of parsed folders** (`hpcqc/analysis/cache.py`, in `.cache/analysis` or
   `$HPCQC_CACHE/analysis`): the step and run tables of each result folder, the packed Explore data and the Live
   overviews. A cache entry is used only while the name, time and size of every run file and the source of the code
   that built it are unchanged; the run JSONs stay the only source (deleting the cache loses nothing).

@@ -1,4 +1,5 @@
-"""One holder of the GPU at a time, across processes: a lock file next to the caches.
+"""One holder of the GPU at a time, across processes: a lock file in the temporary folder of
+the computer (all installations share one card).
 
 A run whose state vector is on the GPU holds the lock while it runs; a Lie-algebra closure that wants to move from
 the CPU to the GPU (dla/tracker.py) takes it only if it is free. So 16 parallel CPU runs never open 16 CUDA contexts
@@ -8,13 +9,12 @@ the CPU to the GPU (dla/tracker.py) takes it only if it is free. So 16 parallel 
 from __future__ import annotations
 
 import os
-
-from hpcqc import paths
+import tempfile
 
 
 class GpuLock:
     def __init__(self, path: str | None = None):
-        self.path = str(path or paths.CACHE / "gpu.lock")
+        self.path = str(path or os.path.join(tempfile.gettempdir(), "hpcqc-gpu.lock"))
         self._f = None
 
     @property

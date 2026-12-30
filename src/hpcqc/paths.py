@@ -46,7 +46,7 @@ EXPERIMENTS = Path(os.environ.get("HPCQC_EXPERIMENTS") or _default_experiments()
 REPORTS = ROOT / "reports"
 GENERATED = REPORTS / "generated"
 ADAPTERS = ROOT / "adapters"
-CACHE = Path(os.environ.get("HPCQC_CACHE", Path.home() / ".cache" / "hpcqc"))
+CACHE = Path(os.environ.get("HPCQC_CACHE") or ROOT / ".cache")  # what the program remembers; deleting it is safe
 
 
 PLUGINS = Path(os.environ.get("HPCQC_PLUGINS") or ROOT / "plugins").absolute()

@@ -1,0 +1,581 @@
+{
+"sig": "ab118a4b35c46360c0ddc6cd09591d96548a72ce",
+"info": {
+"maxcut6": {
+"name": "maxcut6",
+"kind": "qubit",
+"n": 6,
+"d": 64,
+"E0": -2.5600189390528287,
+"tags": [
+"maxcut",
+"qubit"
+]
+},
+"maxcut8": {
+"name": "maxcut8",
+"kind": "qubit",
+"n": 8,
+"d": 256,
+"E0": -5.918664742698006,
+"tags": [
+"maxcut",
+"qubit"
+]
+},
+"maxcut10": {
+"name": "maxcut10",
+"kind": "qubit",
+"n": 10,
+"d": 1024,
+"E0": -5.204492133946898,
+"tags": [
+"maxcut",
+"qubit"
+]
+},
+"maxcut6u": {
+"name": "maxcut6u",
+"kind": "qubit",
+"n": 6,
+"d": 64,
+"E0": -5.0,
+"tags": [
+"maxcut",
+"qubit"
+]
+},
+"maxcut12": {
+"name": "maxcut12",
+"kind": "qubit",
+"n": 12,
+"d": 4096,
+"E0": -7.128598500717473,
+"tags": [
+"maxcut",
+"qubit"
+]
+},
+"maxcut14": {
+"name": "maxcut14",
+"kind": "qubit",
+"n": 14,
+"d": 16384,
+"E0": -8.254141030479465,
+"tags": [
+"maxcut",
+"qubit"
+]
+},
+"maxcut16": {
+"name": "maxcut16",
+"kind": "qubit",
+"n": 16,
+"d": 65536,
+"E0": -8.408312658573264,
+"tags": [
+"maxcut",
+"qubit"
+]
+},
+"maxcut18": {
+"name": "maxcut18",
+"kind": "qubit",
+"n": 18,
+"d": 262144,
+"E0": -9.32029794569423,
+"tags": [
+"maxcut",
+"qubit"
+]
+},
+"maxcut20": {
+"name": "maxcut20",
+"kind": "qubit",
+"n": 20,
+"d": 1048576,
+"E0": -11.245561130768474,
+"tags": [
+"maxcut",
+"qubit"
+]
+},
+"tsp4f": {
+"name": "tsp4f",
+"kind": "feasible",
+"n": null,
+"d": 6,
+"E0": 2.1996804235542173,
+"tags": [
+"feasible",
+"tsp"
+],
+"qubits_hw": 10
+},
+"tsp5f": {
+"name": "tsp5f",
+"kind": "feasible",
+"n": null,
+"d": 24,
+"E0": 2.2281411634077024,
+"tags": [
+"feasible",
+"tsp"
+],
+"qubits_hw": 17
+},
+"tsp6f": {
+"name": "tsp6f",
+"kind": "feasible",
+"n": null,
+"d": 120,
+"E0": 2.620975858266631,
+"tags": [
+"feasible",
+"tsp"
+],
+"qubits_hw": 26
+},
+"tsp7f": {
+"name": "tsp7f",
+"kind": "feasible",
+"n": null,
+"d": 720,
+"E0": 2.4891911351039258,
+"tags": [
+"feasible",
+"tsp"
+],
+"qubits_hw": 37
+},
+"tsp8f": {
+"name": "tsp8f",
+"kind": "feasible",
+"n": null,
+"d": 5040,
+"E0": 2.800811140816706,
+"tags": [
+"feasible",
+"tsp"
+],
+"qubits_hw": 50
+},
+"tsp9f": {
+"name": "tsp9f",
+"kind": "feasible",
+"n": null,
+"d": 40320,
+"E0": 2.787481320176469,
+"tags": [
+"feasible",
+"tsp"
+],
+"qubits_hw": 65
+},
+"tsp10f": {
+"name": "tsp10f",
+"kind": "feasible",
+"n": null,
+"d": 362880,
+"E0": 2.70961526446956,
+"tags": [
+"feasible",
+"tsp"
+],
+"qubits_hw": 82
+},
+"tsp5p": {
+"name": "tsp5p",
+"kind": "qubit",
+"n": 16,
+"d": 65536,
+"E0": -84.29564034877885,
+"tags": [
+"onehot",
+"qubit",
+"tsp"
+]
+},
+"tsp3p": {
+"name": "tsp3p",
+"kind": "qubit",
+"n": 4,
+"d": 16,
+"E0": -5.79257253875471,
+"tags": [
+"onehot",
+"qubit",
+"tsp"
+]
+},
+"tsp4p": {
+"name": "tsp4p",
+"kind": "qubit",
+"n": 9,
+"d": 512,
+"E0": -25.478374932872384,
+"tags": [
+"onehot",
+"qubit",
+"tsp"
+]
+},
+"tsp4xy": {
+"name": "tsp4xy",
+"kind": "qubit",
+"n": 9,
+"d": 512,
+"E0": -25.478374932872384,
+"tags": [
+"feasible_start",
+"onehot",
+"qubit",
+"tsp"
+]
+},
+"mis8": {
+"name": "mis8",
+"kind": "qubit",
+"n": 8,
+"d": 256,
+"E0": 1.0,
+"tags": [
+"feasible_start",
+"mis",
+"qubit"
+]
+},
+"ring6": {
+"name": "ring6",
+"kind": "qubit",
+"n": 6,
+"d": 64,
+"E0": -6.0,
+"tags": [
+"chain",
+"maxcut",
+"qubit"
+]
+},
+"ring8": {
+"name": "ring8",
+"kind": "qubit",
+"n": 8,
+"d": 256,
+"E0": -8.0,
+"tags": [
+"chain",
+"maxcut",
+"qubit"
+]
+},
+"path6": {
+"name": "path6",
+"kind": "qubit",
+"n": 6,
+"d": 64,
+"E0": -5.0,
+"tags": [
+"chain",
+"maxcut",
+"qubit"
+]
+},
+"ring6w": {
+"name": "ring6w",
+"kind": "qubit",
+"n": 6,
+"d": 64,
+"E0": -2.9372314109917017,
+"tags": [
+"chain",
+"maxcut",
+"qubit"
+]
+},
+"tfim4": {
+"name": "tfim4",
+"kind": "qubit",
+"n": 4,
+"d": 16,
+"E0": -3.42703408890808,
+"tags": [
+"qubit",
+"spin",
+"tfim"
+]
+},
+"heis6": {
+"name": "heis6",
+"kind": "qubit",
+"n": 6,
+"d": 64,
+"E0": -11.70934356357298,
+"tags": [
+"heisenberg",
+"qubit",
+"spin"
+]
+},
+"heis8": {
+"name": "heis8",
+"kind": "qubit",
+"n": 8,
+"d": 256,
+"E0": -15.864651738684863,
+"tags": [
+"heisenberg",
+"qubit",
+"spin"
+]
+},
+"h2": {
+"name": "h2",
+"kind": "molecule",
+"n": 4,
+"d": 16,
+"E0": -1.0402175583935913,
+"tags": [
+"molecule",
+"qubit"
+],
+"HF_weight": 0.9873338733644411,
+"E_corr": 0.02052452715380748
+},
+"h4": {
+"name": "h4",
+"kind": "molecule",
+"n": 8,
+"d": 256,
+"E0": -1.0752072194485955,
+"tags": [
+"molecule",
+"qubit"
+],
+"HF_weight": 0.7496096263442438,
+"E_corr": 0.16701291368013238
+},
+"lih": {
+"name": "lih",
+"kind": "molecule",
+"n": 10,
+"d": 1024,
+"E0": -2.155307896600932,
+"tags": [
+"molecule",
+"qubit"
+],
+"HF_weight": 0.9753375185436668,
+"E_corr": 0.01975858801041319
+},
+"lih_full": {
+"name": "lih_full",
+"kind": "molecule",
+"n": 12,
+"d": 4096,
+"E0": -3.7563595595274624,
+"tags": [
+"molecule",
+"qubit"
+],
+"HF_weight": 0.9752180833577656,
+"E_corr": 0.01998434930918247
+},
+"h6": {
+"name": "h6",
+"kind": "molecule",
+"n": 12,
+"d": 4096,
+"E0": -1.6458035323302096,
+"tags": [
+"molecule",
+"qubit"
+],
+"HF_weight": 0.6366436434810909,
+"E_corr": 0.24541538254888806
+},
+"beh2": {
+"name": "beh2",
+"kind": "molecule",
+"n": 14,
+"d": 16384,
+"E0": -6.884424613511769,
+"tags": [
+"molecule",
+"qubit"
+],
+"HF_weight": 0.9721710968984401,
+"E_corr": 0.035019183908755025
+},
+"h8": {
+"name": "h8",
+"kind": "molecule",
+"n": 16,
+"d": 65536,
+"E0": -3.9896006107475257,
+"tags": [
+"molecule",
+"qubit"
+],
+"HF_weight": 0.868439490264695,
+"E_corr": 0.1332017917378545
+},
+"h4_stretched": {
+"name": "h4-2",
+"kind": "molecule",
+"n": 8,
+"d": 256,
+"E0": -0.8423499623841166,
+"tags": [
+"molecule",
+"qubit"
+],
+"HF_weight": 0.4817746901886799,
+"E_corr": 0.3221641712720138
+},
+"h6_stretched": {
+"name": "h6-1.9",
+"kind": "molecule",
+"n": 12,
+"d": 4096,
+"E0": -1.3105653199739296,
+"tags": [
+"molecule",
+"qubit"
+],
+"HF_weight": 0.36921403403285075,
+"E_corr": 0.43002178400619506
+},
+"lih_stretched": {
+"name": "lih-3",
+"kind": "molecule",
+"n": 10,
+"d": 1024,
+"E0": -1.847218152570525,
+"tags": [
+"molecule",
+"qubit"
+],
+"HF_weight": 0.7208538883697626,
+"E_corr": 0.08767430554093725
+},
+"beh2_stretched": {
+"name": "beh2-2.5",
+"kind": "molecule",
+"n": 14,
+"d": 16384,
+"E0": -5.857900168425168,
+"tags": [
+"molecule",
+"qubit"
+],
+"HF_weight": 0.5428617396780515,
+"E_corr": 0.1887653687842139
+},
+"h8_stretched": {
+"name": "h8-1.25",
+"kind": "molecule",
+"n": 16,
+"d": 65536,
+"E0": -2.848945328087698,
+"tags": [
+"molecule",
+"qubit"
+],
+"HF_weight": 0.7328396459369235,
+"E_corr": 0.2089893021821716
+},
+"h2o": {
+"name": "h2o",
+"kind": "molecule",
+"n": 14,
+"d": 16384,
+"E0": -28.581938534980438,
+"tags": [
+"molecule",
+"qubit"
+],
+"HF_weight": 0.9733025879411372,
+"E_corr": 0.04983564987351485
+},
+"h2o_stretched": {
+"name": "h2o-1.5",
+"kind": "molecule",
+"n": 14,
+"d": 16384,
+"E0": -27.481970928880465,
+"tags": [
+"molecule",
+"qubit"
+],
+"HF_weight": 0.8076856137175913,
+"E_corr": 0.16927921316326433
+},
+"n2": {
+"name": "n2_cas",
+"kind": "molecule",
+"n": 12,
+"d": 4096,
+"E0": -2.8461048033468472,
+"tags": [
+"molecule",
+"qubit"
+],
+"HF_weight": 0.9252080594216063,
+"E_corr": 0.12660126377140557
+},
+"hubbard2x2": {
+"name": "hubbard2x2",
+"kind": "qubit",
+"n": 8,
+"d": 256,
+"E0": -2.102748483462076,
+"tags": [
+"hubbard",
+"qubit",
+"spin"
+]
+},
+"h2d": {
+"name": "h2d",
+"kind": "molecule",
+"n": 4,
+"d": 16,
+"E0": -1.0402175583935913,
+"tags": [
+"driver_start",
+"molecule",
+"qubit"
+],
+"HF_weight": 0.9873338733644411,
+"E_corr": 0.02052452715380748
+},
+"h4d": {
+"name": "h4d",
+"kind": "molecule",
+"n": 8,
+"d": 256,
+"E0": -1.0752072194485955,
+"tags": [
+"driver_start",
+"molecule",
+"qubit"
+],
+"HF_weight": 0.7496096263442438,
+"E_corr": 0.16701291368013238
+},
+"hubbard2x2d": {
+"name": "hubbard2x2d",
+"kind": "qubit",
+"n": 8,
+"d": 256,
+"E0": -2.102748483462076,
+"tags": [
+"driver_start",
+"hubbard",
+"qubit",
+"spin"
+]
+}
+}
+}

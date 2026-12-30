@@ -3,7 +3,7 @@
 PennyLane `qml.qchem.molecular_hamiltonian` (built-in Hartree-Fock, STO-3G, Jordan-Wigner). Wires alternate
 alpha, beta; the HF state occupies the first N_e wires (wire 0 = most significant bit). Target: FCI energy in
 the sector N = N_e, S_z = 0. Metrics: error (Ha), chemical accuracy flag, leak (probability outside the sector).
-Hamiltonians are cached on disk (~/.cache/hpcqc or $HPCQC_CACHE).
+Hamiltonians are cached on disk (.cache/ in the folder of the program, or $HPCQC_CACHE).
 """
 
 from __future__ import annotations
@@ -17,6 +17,7 @@ from functools import lru_cache
 import numpy as np
 import scipy.sparse as sp
 
+from hpcqc import paths
 from hpcqc.core.conventions import CHEM_ACC, wire_bit
 from hpcqc.core.generators import Antisym, PauliSum
 from hpcqc.problems import pools as P
@@ -60,7 +61,7 @@ def n_qubits(name: str) -> int:
 
 
 def cache_dir():
-    d = os.environ.get("HPCQC_CACHE", os.path.expanduser("~/.cache/hpcqc"))
+    d = os.environ.get("HPCQC_CACHE") or str(paths.CACHE)
     os.makedirs(d, exist_ok=True)
     return d
 

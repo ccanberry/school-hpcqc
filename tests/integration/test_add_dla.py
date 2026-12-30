@@ -111,7 +111,7 @@ def test_a_slow_closure_moves_to_the_gpu_with_the_same_dimension(monkeypatch, tm
     if get_xp("auto")[1] != "gpu":
         pytest.skip("no usable GPU in this process")
     monkeypatch.setattr(tracker, "GPU_AFTER_S", 0.05)
-    monkeypatch.setattr(gpulock.paths, "CACHE", tmp_path)
+    monkeypatch.setattr(gpulock.tempfile, "gettempdir", lambda: str(tmp_path))
     pr = make_problem({"preset": "heis6"})
     gens = [pr.H, pr.mixer]
 

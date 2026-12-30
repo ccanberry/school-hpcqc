@@ -5,6 +5,15 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>hpcqc lab</title>
 <link rel="stylesheet" href="/static/style.css">
+<script>
+  /* a new installation starts fresh: settings that this browser kept for another one are dropped */
+  try {
+    if (localStorage.getItem("hpcqc-installation") !== "INSTALLATION") {
+      Object.keys(localStorage).filter((k) => k.startsWith("hpcqc-")).forEach((k) => localStorage.removeItem(k));
+      localStorage.setItem("hpcqc-installation", "INSTALLATION");
+    }
+  } catch (e) { /* private mode: nothing is kept anyway */ }
+</script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%232a6fdb'/%3E%3Cpath d='M6 16 L10 9 L14 13 L18 7' stroke='white' stroke-width='2' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
 </head>
 <body>

@@ -1,7 +1,7 @@
 """Disk cache of parsed result folders (GUI Results / Explore / Live, `hpcqc figures`, `compare`, ...).
 
 Reading the 480 run files of results/thesis/e1_maxcut takes about 2.5 s (93 MB on the Windows drive) and building the
-step table another 3 s. The tables are kept per folder in ~/.cache/hpcqc/analysis (or $HPCQC_CACHE/analysis), keyed by
+step table another 3 s. The tables are kept per folder in .cache/analysis (or $HPCQC_CACHE/analysis), keyed by
 the name, modification time and size of every run file and by the source of the code that builds the tables, so a new,
 changed or deleted run file or a code change rebuilds them. The run JSONs stay the only source: deleting the cache
 folder loses nothing. HPCQC_NO_ANALYSIS_CACHE=1 switches it off.
@@ -14,11 +14,13 @@ import os
 import pickle
 import tempfile
 
+from hpcqc import paths
+
 MIN_BYTES = 1_000_000  # smaller folders parse faster than the cache file is written
 
 
 def _dir() -> str:
-    d = os.path.join(os.environ.get("HPCQC_CACHE", os.path.expanduser("~/.cache/hpcqc")), "analysis")
+    d = os.path.join(os.environ.get("HPCQC_CACHE") or paths.CACHE, "analysis")
     os.makedirs(d, exist_ok=True)
     return d
 

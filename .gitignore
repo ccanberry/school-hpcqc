@@ -12,12 +12,14 @@ wheels/
 # written by the program, and your own experiments (they can be a repository of their own)
 /experiments
 /plugins
+/.gui_folder
 /reports
 results/
 /configs/gui/
 adapters/*/vendor/
 adapters/*/.venv
 *.parquet
+/.cache
 .cache/
 .pytest_cache/
 .ruff_cache/

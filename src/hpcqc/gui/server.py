@@ -39,6 +39,18 @@ from hpcqc import paths
 
 STATIC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
 GUI_CONFIGS = paths.CONFIGS / "gui"
+PRESET_INFO = os.path.join(os.path.dirname(os.path.abspath(__file__)), "preset_info.json")
+
+
+def installation() -> str:
+    """A random name for this installation. The browser keeps the settings of the page as long as it is the same."""
+    f = paths.CACHE / "installation"
+    try:
+        return f.read_text(encoding="utf-8")
+    except OSError:
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(os.urandom(8).hex(), encoding="utf-8")
+        return f.read_text(encoding="utf-8")
 
 
 # --------------------------------------------------------------------------------------------- helpers
@@ -288,7 +300,11 @@ def _build_preset_compat() -> dict:
 
         sig = hashlib.sha1(json.dumps([_PRESET_INFO_VERSION, PRESETS], sort_keys=True, default=str).encode())
         path = os.path.join(cache_dir(), f"gui_preset_info_{sig.hexdigest()[:12]}.json")
-        if os.path.exists(path):
+        with open(PRESET_INFO, encoding="utf-8") as f:
+            ready = json.load(f)  # comes with the program, so that a new installation does not calculate for minutes
+        if ready["sig"] == sig.hexdigest():
+            infos = ready["info"]
+        elif os.path.exists(path):
             with open(path) as f:
                 infos = json.load(f)
         else:
@@ -1506,9 +1522,8 @@ def browse(body: dict) -> dict:
 
 
 def _chosen_file() -> Path:
-    import hashlib
-
-    return paths.CACHE / f"gui_folder_{hashlib.sha1(str(paths.ROOT).encode()).hexdigest()[:8]}.txt"
+    """Where the chosen folder is remembered: in the installation itself, so a new one starts fresh (git ignores it)."""
+    return paths.ROOT / ".gui_folder"
 
 
 def choose_folder(body: dict) -> dict:
@@ -1661,7 +1676,9 @@ class Handler(BaseHTTPRequestHandler):
         q = {k: v[-1] for k, v in parse_qs(u.query).items()}
         try:
             if u.path in ("/", "/index.html"):
-                return self._file(os.path.join(STATIC, "index.html"))
+                with open(os.path.join(STATIC, "index.html"), encoding="utf-8") as f:
+                    page = f.read().replace("INSTALLATION", installation())
+                return self._send(200, page.encode(), "text/html; charset=utf-8")
             if u.path.startswith("/static/"):
                 p = os.path.realpath(os.path.join(STATIC, unquote(u.path[len("/static/") :])))
                 if not p.startswith(os.path.realpath(STATIC)):

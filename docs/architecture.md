@@ -96,7 +96,7 @@ behave the same from any directory.
 |---|---|
 | `HPCQC_ROOT` | move the root |
 | `HPCQC_EXPERIMENTS`, `HPCQC_PLUGINS` | the folders `experiments/` and `plugins/` |
-| `HPCQC_CACHE` | molecule cache, default `~/.cache/hpcqc` |
+| `HPCQC_CACHE` | calculated molecules and tables, default `.cache/` in the folder of the program |
 | `HPCQC_THREADS` | BLAS threads, default 1 |
 | `HPCQC_DEVICE`, `HPCQC_GPU_MIN_DIM` | engine device |
 | `HPCQC_DLA_SPARSE=0` | force the dense DLA path |

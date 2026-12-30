@@ -43,6 +43,13 @@ GEOM = {  # angstrom: symbols, coordinates(bond), active electrons, active orbit
     # is not offered: PennyLane's SCF lands in a state whose determinant has weight 0.001 in the exact ground state.
     "H2O": (["O", "H", "H"], lambda r: [[0, 0, 0], [r * _SH, r * _CH, 0], [-r * _SH, r * _CH, 0]], 0.96, None, None),
     "N2_cas": (["N", "N"], lambda r: [[0, 0, 0], [0, 0, r]], 1.10, 6, 6),
+    # water from the standard start of PySCF (needs its integrals in the cache folder). At 2.4 A Hartree-Fock has
+    # several solutions: this one holds 29 % of the ground state, the one with
+    # the lowest energy (entry "H2O", also from PySCF) nothing
+    "H2O_std": (["O", "H", "H"], lambda r: [[0, 0, 0], [r * _SH, r * _CH, 0], [-r * _SH, r * _CH, 0]], 2.4, None, None),
+    # the main example of Pruned-ADAPT-VQE (Vaquero-Sabater 2025): 3-21G basis, 16 qubits. Integrals from PySCF (put
+    # into the cache folder); without them this entry cannot be built
+    "H4_321G": (["H"] * 4, lambda r: [[0, 0, r * k] for k in range(4)], 3.0, 4, 8),
 }
 
 
@@ -58,10 +65,21 @@ def cache_dir():
     return d
 
 
+def stored(kind: str, name: str, bond: float, folder: str | None = None) -> str:
+    """File with the integrals of a molecule: in the cache, or in a folder that the problem names (`integrals`). The
+    signs of the orbitals are free, so other integrals give other angles for the same energies."""
+    from hpcqc import paths
+
+    path = os.path.join(str(paths.resolve(folder)) if folder else cache_dir(), f"{kind}_{name}_{bond:.4f}.pkl")
+    if folder and not os.path.exists(path):
+        raise FileNotFoundError(f"no stored integrals of {name} at {bond} A in {folder} ({os.path.basename(path)})")
+    return path
+
+
 @lru_cache(maxsize=16)
-def hamiltonian_terms(name: str, bond: float):
+def hamiltonian_terms(name: str, bond: float, folder: str | None = None):
     """Returns (terms [(c, x, z)], n_qubits, n_electrons, sentences of excitations as JW dicts)."""
-    path = os.path.join(cache_dir(), f"mol_{name}_{bond:.4f}.pkl")
+    path = stored("mol", name, bond, folder)
     if os.path.exists(path):
         with open(path, "rb") as f:
             return pickle.load(f)
@@ -117,11 +135,11 @@ def _jw_dict(ps, nq):
 
 
 @lru_cache(maxsize=16)
-def fermionic_terms(name: str, bond: float):
+def fermionic_terms(name: str, bond: float, folder: str | None = None):
     """Second-quantised Hamiltonian as a list of (coeff, ((wire, '+'/'-'), ...)) in PennyLane's operator order
     (constant term excluded), same active space and wire order as `hamiltonian_terms`. Needed by HA-ADAPT
     (sub-Hamiltonians and excitation integrals). Cached on disk."""
-    path = os.path.join(cache_dir(), f"fermi_{name}_{bond:.4f}.pkl")
+    path = stored("fermi", name, bond, folder)
     if os.path.exists(path):
         with open(path, "rb") as f:
             return pickle.load(f)
@@ -286,6 +304,50 @@ def fermionic_gen_pool(nq):
     return out
 
 
+def fermionic_singlet_pool(nq, nel):
+    """Pool of Pruned-ADAPT-VQE (Vaquero-Sabater 2025, Eq. S1 to S6): occupied -> virtual excitations combined to spin
+    singlets, one parameter each. Written with the spin-summed excitation E_ai = a^+_a a_i (spin up) + the same (spin
+    down): single E_ai / 2; double from one pair into one orbital E_ai E_ai / (2 sqrt 2); E_ai E_bi / 2; E_ai E_aj / 2;
+    from i < j to a < b the two singlets (E_ai E_bj - E_aj E_bi) / (2 sqrt 6) and (E_ai E_bj + E_aj E_bi) / (2 sqrt
+    2)."""
+    import pennylane as qml
+
+    def hop(a, i):
+        T = None
+        for s in (0, 1):
+            op = qml.FermiC(2 * a + s) * qml.FermiA(2 * i + s)
+            M = _sentence_matrix(_jw_dict(qml.jordan_wigner(op, ps=True), nq), nq).real.tocsr()
+            T = M if T is None else T + M
+        return T
+
+    occ, virt = range(nel // 2), range(nel // 2, nq // 2)
+    E = {(a, i): hop(a, i) for i in occ for a in virt}
+    out = []
+
+    def add(name, T, kind):
+        A = (T - T.T).tocsr()
+        A.data[abs(A.data) < 1e-12] = 0
+        A.eliminate_zeros()
+        out.append(Antisym(name, A, n=nq, meta={"type": kind}, support=list(range(nq))))
+
+    for i in occ:
+        for a in virt:
+            add(f"s{i}-{a}", E[a, i] / 2, "single")
+    for i in occ:
+        for a in virt:
+            add(f"d{i}{i}-{a}{a}", E[a, i] @ E[a, i] / (2 * np.sqrt(2)), "double")
+        for a, b in itertools.combinations(virt, 2):
+            add(f"d{i}{i}-{a}{b}", E[a, i] @ E[b, i] / 2, "double")
+    for i, j in itertools.combinations(occ, 2):
+        for a in virt:
+            add(f"d{i}{j}-{a}{a}", E[a, i] @ E[a, j] / 2, "double")
+        for a, b in itertools.combinations(virt, 2):
+            one, two = E[a, i] @ E[b, j], E[a, j] @ E[b, i]
+            add(f"d{i}{j}-{a}{b}t", (one - two) / (2 * np.sqrt(6)), "double")
+            add(f"d{i}{j}-{a}{b}s", (one + two) / (2 * np.sqrt(2)), "double")
+    return out
+
+
 def qubit_pool(nq, exc):
     """Tang et al. 2021: distinct Pauli strings of the JW excitations with Z factors removed, odd number of Y.
     Generator G = P (Hermitian) <=> A = iP real antisymmetric (sign of theta irrelevant)."""
@@ -357,6 +419,32 @@ def qeb_all_pool(nq, nel=None):
     return out
 
 
+def qeb_sz_pool(nq):
+    """TETRIS-ADAPT pool (Anastasiou 2024, Sec. II D): single and double qubit excitations over all orbitals, "all
+    combinations of indices such that no spin flips are allowed"."""
+    out = [_qe(nq, [q], [p], f"q{p}-{q}") for p, q in itertools.combinations(range(nq), 2) if _spin(p) == _spin(q)]
+    for quad in itertools.combinations(range(nq), 4):
+        out += qe_doubles_of(nq, quad)
+    return out
+
+
+def qubit_even_pool(nq):
+    """Pauli strings of TETRIS-ADAPT (Anastasiou 2024, Eq. 11): X_i Y_j, one Y with three X and one X with three Y,
+    "all combinations of qubit indices such that their sum is an even number"."""
+    from hpcqc.core.generators import pauli_name
+
+    out = []
+    for q in itertools.chain(itertools.combinations(range(nq), 2), itertools.combinations(range(nq), 4)):
+        if sum(q) % 2:
+            continue
+        x = sum(wire_bit(w, nq) for w in q)
+        for k in range(1, len(q), 2):
+            for ys in itertools.combinations(q, k):
+                z = sum(wire_bit(w, nq) for w in ys)
+                out.append(PauliSum(pauli_name(x, z, nq), nq, [(1.0, x, z)], meta={"type": "qubit"}))
+    return out
+
+
 def ceo_pools(nq, nel=None):
     """OVP-CEO pool (Ramoa et al. 2025, Sec. II B 2-3; github.com/mafaldaramoa/ceo-adapt-vqe):
     - every S_z-conserving single QE over all orbitals (single QEs "trivially belong to the OVP-CEO set");
@@ -402,9 +490,24 @@ def driver_ground_state(Hd, sec, d):
 
 
 @register("molecule")
-def molecule(name="H2", geometry=None, bond=None, name_override=None, start="hf", allow_bad_scf=False, **_):
+def molecule(
+    name="H2",
+    geometry=None,
+    bond=None,
+    name_override=None,
+    start="hf",
+    allow_bad_scf=False,
+    target="energy",
+    integrals=None,
+    **_,
+):
+    """target: "energy" = chemical accuracy (1.6 mHa), as in the papers; "state" = chemical accuracy and at least 75 %
+    of the exact ground state, the rule of the MaxCut runs. With long
+    bonds several levels lie within 1.6 mHa (H4 at 3.0 A: 0.5, 1.0 and 1.2 mHa), so there the energy alone says little
+    about the state.
+    integrals: a folder with stored integrals (relative to the repository) instead of the cache of this computer."""
     bond = GEOM[name][2] if (geometry is None and bond is None) else float(geometry if geometry is not None else bond)
-    terms, const, nq, nel, exc = hamiltonian_terms(name, bond)
+    terms, const, nq, nel, exc = hamiltonian_terms(name, bond, integrals)
     H = PauliSum("H", nq, terms, generic=True, by_value=True)  # real integrals: value-keyed generic DLA weights
     sec = sector(nq, nel)
     Hs = sector_block(H, sec)
@@ -429,13 +532,16 @@ def molecule(name="H2", geometry=None, bond=None, name_override=None, start="hf"
 
     def metrics(psi):
         pr = np.abs(psi) ** 2
-        return {"leak": float(pr[~in_sec].sum())}
+        return {"leak": float(pr[~in_sec].sum()), "overlap": float(abs(np.vdot(v[:, 0], psi[sec])) ** 2)}
 
     pools = {
         "fermionic": lambda: fermionic_pool(nq, exc, nel),
+        "fermionic_singlet": lambda: fermionic_singlet_pool(nq, nel),
         "qubit": lambda: qubit_pool(nq, exc),
         "qeb": lambda: qeb_pool(nq, nel),
         "qeb_all": lambda: qeb_all_pool(nq),
+        "qeb_sz": lambda: qeb_sz_pool(nq),
+        "qubit_even": lambda: qubit_even_pool(nq),
         "fermionic_gen": lambda: fermionic_gen_pool(nq),
         "qubit_minimal": lambda: P.qubit_minimal(nq),
         "ceo_ovp": lambda: ceo_pools(nq),
@@ -456,7 +562,9 @@ def molecule(name="H2", geometry=None, bond=None, name_override=None, start="hf"
         default_pool="fermionic",
         E0=E_fci - const,
         metrics_fn=metrics,
-        target_fn=lambda m: abs(m.get("err", 1)) < CHEM_ACC,
+        target_fn=lambda m: (
+            abs(m.get("err", 1)) < CHEM_ACC and (target != "state" or m.get("overlap", 0) >= 0.75 - 1e-6)
+        ),
         labels_fn=lambda b: format(b, f"0{nq}b"),
         dla={"space": "sector", "sector": sec, "hf": hf, "structure": f"mol-{name}-{bond:g}"},
         tags={"molecule", "qubit"},
@@ -485,8 +593,8 @@ def molecule(name="H2", geometry=None, bond=None, name_override=None, start="hf"
                          f"{g_single:.2e} Ha violates Brillouin's theorem); pass allow_bad_scf: true to use it anyway")
     prob.offset = const
     prob.sector = sec
-    prob.fermionic = lambda: fermionic_terms(name, bond)
-    prob.fqa_driver = lambda: jw_pauli([t for t in fermionic_terms(name, bond) if len(t[1]) == 2], nq, "H1")
+    prob.fermionic = lambda: fermionic_terms(name, bond, integrals)
+    prob.fqa_driver = lambda: jw_pauli([t for t in prob.fermionic() if len(t[1]) == 2], nq, "H1")
     if start == "driver":
         # FQA (Larsen 2023 Sec. 2.5): start in the ground state of the driver H_1 (one-body part) in the N, S_z sector
         prob.psi0, gap = driver_ground_state(prob.fqa_driver(), sec, 1 << nq)

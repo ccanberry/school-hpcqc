@@ -1,0 +1,11 @@
+# hpcqc run experiments/00_example/configs/first_look.yaml
+name: first_look
+description: QAOA with 1 to 3 layers against ADAPT-QAOA on one graph with 6 nodes
+problems:
+  - preset: maxcut6
+methods:
+  - name: qaoa
+    params: {p: [1, 2, 3]}
+  - name: adapt_qaoa
+output:
+  dir: experiments/00_example/results/{name}

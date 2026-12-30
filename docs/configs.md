@@ -95,13 +95,17 @@ Values are read as YAML, so `false`, `1e-4`, `[city, pos]` and `null` work as wr
 
 | type | fields |
 |---|---|
-| `maxcut` | `n`, `graph` (3regular, ...), `weighted`, `seed`, `target_r` |
+| `maxcut` | `n`, `graph` (3regular, connected, er, ring, path, complete, spin_glass), `weighted`, `seed`, `target` (`r`: average cut / best cut ≥ `target_r`; `best_cut`: a cut within 1 % of the best in at least the share `target_p` = 0.75 of the shots) |
 | `tsp` | `cities`, `encoding` (feasible, onehot_penalty, onehot_ring_xy), `seed`, `penalty`, `target_p1`, `squared` |
 | `ring`, `path` | `n`, `weighted`, `seed`, `target_r` |
-| `tfim` | `n`, `h`, `start` |
-| `heisenberg` | `n`, `delta`, `start` |
+| `tfim` (also `J`, `coupling` X or Z, `periodic`) | `n`, `h`, `start` |
+| `heisenberg` | `n`, `delta`, `h` (field), `periodic`, `spread` (bonds of random strength), `start` |
 | `hubbard` | `nx`, `ny`, `t`, `u`, `start` (neel, driver) |
-| `molecule` | `name` (H2, H4, LiH, ...), `bond` / `geometry`, `start` (hf, driver) |
+| `molecule` | `name` (H2, H4, LiH, ...), `bond` / `geometry`, `start` (hf, driver), `target` (energy, state), `integrals` (folder with stored integrals; a config that names it can be repeated on another computer) |
+| `qubo` | `n`, `density`, `single` (factor on the terms of single variables), `seed`, `target_p` |
+| `mis`, `mis_qubo` | independent sets, with moves between allowed sets or with a penalty: `n`, `graph`, `p`, `seed`, `penalty`, `target_p` |
+| `maxsat` | `n`, `clauses` (signed numbers from 1, as in a DIMACS file), `target_p` |
+| `nae3sat` | `n`, `clauses`, `seed`, `target_p` |
 
 All types accept `name` (a label for results) and `seed`. Deterministic problems ignore the seed.
 

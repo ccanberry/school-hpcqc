@@ -181,27 +181,35 @@ class FeasibleSpace:
 def feasible_pools(S: FeasibleSpace):
     pairs_c = list(itertools.combinations(S.cities, 2))
     pairs_p = list(itertools.combinations(range(1, S.n), 2))
+    every = range(1, S.n)
+
+    def qubits(cities, positions):  # what a move touches in the usual encoding (TETRIS puts disjoint ones side by side)
+        return sorted(S.wire(u, i) for u in cities for i in positions)
 
     def city():
         return [
-            PermInvolution(f"S({u},{v})", S.city_swap(u, v), meta={"type": "city", "uv": (u, v)}) for u, v in pairs_c
+            PermInvolution(
+                f"S({u},{v})", S.city_swap(u, v), meta={"type": "city", "uv": (u, v)}, support=qubits((u, v), every)
+            )
+            for u, v in pairs_c
         ]
+
+    def pos_swap(i, j):
+        meta = {"type": "pos", "ij": (i, j)}
+        return PermInvolution(f"T({i},{j})", S.pos_swap(i, j), meta=meta, support=qubits(S.cities, (i, j)))
 
     def pos():
-        return [PermInvolution(f"T({i},{j})", S.pos_swap(i, j), meta={"type": "pos", "ij": (i, j)}) for i, j in pairs_p]
+        return [pos_swap(i, j) for i, j in pairs_p]
 
     def adj():
-        return [
-            PermInvolution(f"T({i},{i + 1})", S.pos_swap(i, i + 1), meta={"type": "pos", "ij": (i, i + 1)})
-            for i in range(1, S.n - 1)
-        ]
+        return [pos_swap(i, i + 1) for i in range(1, S.n - 1)]
 
     def G_all():
         out = []
         for u, v in pairs_c:
             for i, j in pairs_p:
                 perm, mask = S.elem_swap(u, v, i, j)
-                out.append(PermInvolution(f"G({u},{v},{i},{j})", perm, mask))
+                out.append(PermInvolution(f"G({u},{v},{i},{j})", perm, mask, support=qubits((u, v), (i, j))))
         return out
 
     def swap_mixer():
@@ -214,7 +222,12 @@ def feasible_pools(S: FeasibleSpace):
         symmetric costs), commutes with the cost and the start state, and so never has a gradient. On hardware V(i,j)
         is the product of the disjoint position swaps T(i+k, j-k): 16 (n-1) floor((j-i+1)/2) CNOTs."""
         return [
-            PermInvolution(f"V({i},{j})", S.seg_rev(i, j), meta={"type": "2opt", "ij": (i, j)})
+            PermInvolution(
+                f"V({i},{j})",
+                S.seg_rev(i, j),
+                meta={"type": "2opt", "ij": (i, j)},
+                support=qubits(S.cities, [k for k in range(i, j + 1) if 2 * k != i + j]),  # the middle one stays
+            )
             for i, j in pairs_p
             if (i, j) != (1, S.n - 1)
         ]

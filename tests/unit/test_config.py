@@ -91,3 +91,42 @@ def test_every_shipped_config_is_valid():
     assert files
     for f in files:
         assert validate(__import__("yaml").safe_load(open(f))) == [], f
+
+
+def test_numbers_without_a_dot_are_numbers(tmp_path):
+    """1e-5 was read as text and made every run fail"""
+    from hpcqc.experiments.config import parse_kv, read_yaml
+
+    f = tmp_path / "c.yaml"
+    f.write_text("name: c\nproblems: [{preset: maxcut6}]\nmethods: [{name: adapt_qaoa, params: {eps: 1e-3}}]\n"
+                 "optimizers: [{name: bfgs, gtol: 1e-5}]\nbudget: {B: 2E4}\n")  # fmt: skip
+    c = load_config(str(f))
+    assert c["methods"][0]["params"]["eps"] == 1e-3 and c["optimizers"][0]["gtol"] == 1e-5 and c["budget"]["B"] == 2e4
+    assert parse_kv(["dt=5e-2", "name=1e-5x"]) == {"dt": 0.05, "name": "1e-5x"}
+    assert read_yaml("[1e5a, e5, 12, 1.5e-3, '1e-3']") == ["1e5a", "e5", 12, 0.0015, "1e-3"]
+
+
+def test_dropout_is_skipped_on_valid_tours():
+    """it leaves out single terms of the cost, and valid tours have none: skipped with a reason, no crash"""
+    c = load_config({"name": "d", "problems": [{"preset": "tsp4f"}, {"preset": "tsp4p"}, {"preset": "maxcut6"}],
+                     "methods": [{"name": "quantum_dropout"}]})  # fmt: skip
+    runs, skipped = expand(c)
+    assert len(runs) == 2 and len(skipped) == 1 and "no terms" in str(skipped[0])
+
+
+def test_one_optimiser_with_several_settings():
+    """the settings that differ go into the run id; a single optimiser keeps the plain name"""
+    c = {"name": "o", "problems": [{"preset": "maxcut6"}], "methods": [{"name": "adapt_qaoa"}],
+         "optimizers": [*({"name": "sgd", "lr": lr, "epochs": 5} for lr in (0.1, 0.01)), {"name": "bfgs"}]}  # fmt: skip
+    ids = [r["run_id"].split("adapt_qaoa-")[1] for r in expand(load_config(c))[0]]
+    assert ids == ["sgd[lr0.1]-s0", "sgd[lr0.01]-s0", "bfgs-s0"]
+
+
+def test_methods_without_training_get_no_optimizer():
+    """NoVa-ADAPT is in family 1 (it chooses like ADAPT), but its run id must not name an optimiser"""
+    from hpcqc.methods.registry import get
+
+    names = ["nova_adapt", "falqon", "bls_falqon", "adapt_vqe", "adapt_qaoa"]
+    assert [get(n).uses_optimizer for n in names] == [False, False, False, True, True] and get("nova_adapt").family == 1
+    cfg = load_config({"name": "t", "problems": [{"preset": "h2"}], "methods": [{"name": "nova_adapt"}]})
+    assert expand(cfg)[0][0]["run_id"].endswith("-none-s0")

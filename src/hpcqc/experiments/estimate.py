@@ -54,7 +54,7 @@ RTX = {"name": "RTX 4070 Laptop", "gpu_gb": 8.0, "ram_gb": 15.0}
 A100 = {"name": "A100 80 GB", "gpu_gb": 80.0}
 GPU_FROM_QUBITS = 15  # device auto: the engine moves to the GPU from 2^15 amplitudes
 MOLECULE_QUBITS = {"H2": 4, "H4": 8, "LiH": 10, "LiH_full": 12, "H6": 12, "BeH2": 14, "H8": 16, "H10": 20, "N2": 20,
-                   "H2O": 14, "N2_cas": 12}
+                   "H2O": 14, "N2_cas": 12, "H4_321G": 16, "H2O_std": 14}
 
 # Measured inputs (probe P1 / P2): estimate_calibration.json. Keys are converted back to ints.
 CALIBRATION = _timing("estimate_calibration.json")

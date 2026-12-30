@@ -22,6 +22,7 @@ PRESETS = {
     "tsp3p": {"type": "tsp", "cities": 3, "encoding": "onehot_penalty", "seed": 9100, "name": "tsp3p"},
     "tsp4p": {"type": "tsp", "cities": 4, "encoding": "onehot_penalty", "seed": 9100, "name": "tsp4p"},
     "tsp4xy": {"type": "tsp", "cities": 4, "encoding": "onehot_ring_xy", "seed": 9100, "name": "tsp4xy"},
+    "mis8": {"type": "mis", "n": 8, "graph": "3regular", "seed": 9000, "name": "mis8"},  # largest independent set
     "ring6": {"type": "ring", "n": 6, "weighted": False, "name": "ring6"},
     "ring8": {"type": "ring", "n": 8, "weighted": False, "name": "ring8"},
     "path6": {"type": "path", "n": 6, "weighted": False, "name": "path6"},

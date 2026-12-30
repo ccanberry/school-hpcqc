@@ -23,6 +23,7 @@ import difflib
 import hashlib
 import itertools
 import json
+import re
 
 import yaml
 
@@ -109,6 +110,20 @@ class ConfigError(ValueError):
     pass
 
 
+class _Loader(yaml.SafeLoader):
+    """YAML 1.1 reads 1e-5 (without a dot) as text; here it is a number, as everybody expects."""
+
+
+_Loader.yaml_implicit_resolvers = {k: list(v) for k, v in yaml.SafeLoader.yaml_implicit_resolvers.items()}
+_EXP = re.compile(r"^[-+]?[0-9][0-9_]*[eE][-+]?[0-9]+$")
+_Loader.add_implicit_resolver("tag:yaml.org,2002:float", _EXP, list("-+0123456789"))
+
+
+def read_yaml(text):
+    """Every config goes through here (files, --set values, the text box of the GUI)."""
+    return yaml.load(text, Loader=_Loader)  # noqa: S506 - a SafeLoader with one more number format
+
+
 # ------------------------------------------------------------------ loading and overrides
 
 
@@ -129,7 +144,7 @@ def parse_kv(items) -> dict:
         if "=" not in it:
             raise ConfigError(f"expected key=value, got {it!r}")
         k, v = it.split("=", 1)
-        out[k.strip()] = yaml.safe_load(v)
+        out[k.strip()] = read_yaml(v)
     return out
 
 
@@ -147,7 +162,7 @@ def load_config(path_or_dict, overrides: dict | None = None, validate_cfg: bool 
     cfg = path_or_dict
     if isinstance(path_or_dict, str):
         with open(paths.resolve(path_or_dict), encoding="utf-8") as f:
-            cfg = yaml.safe_load(f) or {}
+            cfg = read_yaml(f) or {}
     cfg = copy.deepcopy(cfg)
     for k, v in (overrides or {}).items():
         set_path(cfg, k, v)
@@ -288,7 +303,8 @@ def validate(cfg: dict) -> list[str]:
 
 
 # list-valued problem fields that are ONE value (a graph, city positions, a cost matrix)
-NESTED = ("edges", "coords", "pos", "dist", "roads")
+NESTED = ("edges", "coords", "pos", "dist", "roads", "quadratic", "equalities", "clauses")
+FLAT = ("linear",)  # the same, but a plain list of numbers
 
 
 def _is_sweep(v):
@@ -317,6 +333,9 @@ def expand_problems(entries):
             g = e.get(k)
             if g is not None and not _is_sweep(g):
                 e[k] = [g]
+        for k in FLAT:
+            if e.get(k) and not isinstance(e[k][0], list):
+                e[k] = [e[k]]
         out.extend(_expand(e, keys_skip=("preset",)))
     return out
 
@@ -342,13 +361,16 @@ def problem_id(spec):
     if spec.get("type") == "molecule" and "preset" not in spec:
         parts.append(str(spec.get("name", "H2")))  # the molecule is the problem's identity
     for k in sorted(spec):
-        if k in ("type", "preset", "name"):
+        if k in ("type", "preset", "name", "integrals"):  # integrals: where a molecule is read from, not what it is
             continue
         if k in NESTED:  # explicit graph / positions: a short content hash keeps the run id readable
             if k == "pos":
                 continue  # drawing positions do not change the problem
             h = hashlib.sha1(str([list(e) for e in spec[k]]).encode()).hexdigest()[:8]
-            parts.append({"edges": "g", "coords": "c", "dist": "d", "roads": "r"}[k] + h)
+            parts.append(("g" if k == "edges" else k[0]) + h)
+            continue
+        if k in FLAT:
+            parts.append(k[0] + hashlib.sha1(str(spec[k]).encode()).hexdigest()[:8])
             continue
         parts.append(f"{k}{spec[k]}")
     return "_".join(parts).replace(" ", "")
@@ -374,6 +396,17 @@ def safe_id(s):
     if len(s) > 180:
         s = s[:150] + "-" + hashlib.sha1(s.encode()).hexdigest()[:10]
     return s
+
+
+def optimizer_ids(opts):
+    """Name of every optimiser for the run ids. The same optimiser with other settings gets those settings added, e.g.
+    sgd[lr0.1]; an optimiser that appears once keeps its plain name."""
+    out = []
+    for o in opts:
+        same = [x for x in opts if x["name"] == o["name"]]
+        keys = [k for k in sorted({k for x in same for k in x}) if len({str(x.get(k)) for x in same}) > 1]
+        out.append(o["name"] + ("[" + "_".join(f"{k}{o.get(k)}" for k in keys) + "]" if keys else ""))
+    return out
 
 
 def expand(cfg):
@@ -403,10 +436,11 @@ def expand(cfg):
                 if not ok:
                     skipped.append((pid, method_id(m), why))
                     continue
-                needs_opt = spec.family not in (3, 4)
-                for opt in cfg["optimizers"] if needs_opt else [{"name": "none"}]:
+                needs_opt = spec.uses_optimizer
+                opts = cfg["optimizers"] if needs_opt else [{"name": "none"}]
+                for opt, oid in zip(opts, optimizer_ids(opts)):
                     sd = m["params"].get("seed", 0)
-                    rid = f"{cfg['name']}-{pid}-{method_id(m)}-{opt['name']}-s{sd}"
+                    rid = f"{cfg['name']}-{pid}-{method_id(m)}-{oid}-s{sd}"
                     run = {"run_id": safe_id(rid), "problem": ps, "method": m, "optimizer": opt}
                     if "budget" in blk:
                         run["B"] = blk["budget"].get("B")

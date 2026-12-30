@@ -20,6 +20,8 @@ import warnings
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "_common"))
 import taskio  # noqa: E402
 
+if len(sys.argv) > 1 and not taskio.wants_gpu(taskio.load(sys.argv[1])):
+    os.environ["CUDA_VISIBLE_DEVICES"] = ""  # device: cpu (torchquantum opens the graphics card by itself, even if nothing runs there)
 warnings.filterwarnings("ignore")
 import numpy as np  # noqa: E402
 import torch  # noqa: E402
@@ -110,10 +112,12 @@ def main(task_path, out_path):
     bits = taskio.start_bits(task)
     B = int(task["budget_evals"])
     model = Model(n, n_blocks=int(task.get("n_blocks") or 4)).to(dev)
-    count = {"fwd": 0}
+    count = {"fwd": 0, "units": 0}
+    angles = lambda g: 3 * sum(g[: 2 * g[-1]])  # noqa: E731  (U3 and CU3 have 3 angles each; g[-1] = number of blocks, two layers per block)
 
     def energy(gene):
         count["fwd"] += 1
+        count["units"] += 1 + (2 * angles(gene) if torch.is_grad_enabled() else 0)
         model.set_sample_arch(gene)
         qdev = tq.QuantumDevice(n_wires=n, bsz=1, device=dev)
         if bits is None:
@@ -129,6 +133,12 @@ def main(task_path, out_path):
     hist = []
     # 1. SuperCircuit training
     sampler = ArchSampler(model, strategy={"name": "plain"}, n_layers_per_block=2)
+    if task.get("slopes") == "measured":  # budget in measured values: energy 1, every slope 2; 80 % of the passes need slopes
+        state = random.getstate(), np.random.get_state()
+        mean = float(np.mean([angles(sampler.get_uniform_sample_arch()) for _ in range(2000)]))
+        random.setstate(state[0])
+        np.random.set_state(state[1])
+        B = int(B / (0.2 + 0.8 * (1 + 2 * mean)))
     opt = torch.optim.Adam(model.parameters(), lr=0.05)
     for _ in range(int(0.4 * B)):
         e = energy(sampler.get_uniform_sample_arch())
@@ -184,7 +194,7 @@ def main(task_path, out_path):
     body = transpile(circ, basis_gates=["rx", "ry", "rz", "cx"], optimization_level=1)
     pruned = sum(int((~m).sum()) for m in masks.values())
     active = sum(int(s.sum()) for s in seen.values())
-    taskio.save(out_path, qasm2.dumps(body), E, hist, count["fwd"], t0, device=str(dev),
+    taskio.save(out_path, qasm2.dumps(body), E, hist, count["fwd"], t0, device=str(dev), units=count["units"],
                 notes=f"gene={gene} pruned {pruned}/{active} active angles; forward passes (each with backward "
                       f"in training) = evaluations")
 

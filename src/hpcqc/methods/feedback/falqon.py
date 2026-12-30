@@ -21,7 +21,6 @@ from __future__ import annotations
 import numpy as np
 
 from hpcqc.core.policy import Candidate, Layer, Policy, State
-from hpcqc.sim import numpy_sv as sv
 
 
 class FalqonPolicy(Policy):
@@ -81,8 +80,8 @@ class FalqonPolicy(Policy):
         )
         s.add_layer(L)
         # apply only the new layer to the current state (exact, O(1) per layer)
-        s.psi, s.E, A = sv.feedback_step(self.Hp, self.drivers, self.betas, dt, s.psi, ctx.problem.H)
-        ctx.budget.charge("falqon_feedback", len(self.drivers))
+        s.psi, s.E, A = ctx.engine.feedback_step(self.Hp, self.drivers, self.betas, dt, s.psi, ctx.problem.H)
+        ctx.budget.charge("falqon_feedback", 2 * len(self.drivers))  # each value is the slope of one driver
         self.betas.copy()
         self.betas = -A
         fb = (

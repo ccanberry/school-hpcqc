@@ -6,7 +6,7 @@
 | pool_candidate                | 2 per candidate gradient            |
 | metric_element (Geo full)     | 4 per independent element           |
 | metric_diag (Geo diagonal)    | 1 per candidate                     |
-| falqon_feedback               | 1 per feedback measurement          |
+| falqon_feedback               | 2 per feedback value (a slope), 1 per further expectation value or energy |
 SciPy runs are charged nfev * 1 + njev * 2p; Adam/SGD epochs 1 + 2p; SPSA epochs 2. Diagnostics are logged
 with charged=False. B = None: log only, never stop.
 """

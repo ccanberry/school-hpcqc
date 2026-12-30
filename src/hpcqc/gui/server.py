@@ -3,8 +3,9 @@
 Everything goes through the same code as the command line:
 - the forms are filled from the method catalogue, the problem presets and the config schema;
 - "Validate" is `hpcqc validate` (same errors, same run list, same time estimates);
-- "Run" writes the config to configs/gui/<name>.yaml and starts `hpcqc run` on it as a separate process, so a run
-  started here can be repeated from a terminal with the same file;
+- "Run" writes the config to configs/gui/<name>.yaml (or to the configs/ folder of the numbered experiment that is
+  chosen in step 4) and starts `hpcqc run` on it as a separate process, so a run started here can be repeated from a
+  terminal with the same file;
 - the live view follows the event files every run writes (results/<name>/live/<run_id>.jsonl), so it also shows
   runs started from a terminal, and finished runs are replayed from their JSON;
 - the results view is `hpcqc results` / `hpcqc compare`.
@@ -29,6 +30,7 @@ import threading
 import time
 import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
 import yaml
@@ -71,19 +73,34 @@ def dumps(obj) -> bytes:
 
 
 def _inside_root(p: str) -> str:
-    """Absolute path of p (relative paths from the project root); refuses anything outside the project."""
-    full = os.path.realpath(p if os.path.isabs(p) else os.path.join(paths.ROOT, p))
+    """Absolute path of p (relative paths from the project root); refuses anything outside the project and the
+    experiments folder."""
+    full = os.path.realpath(paths.locate(p))
     root = os.path.realpath(paths.ROOT)
-    if full != root and not full.startswith(root + os.sep):
+    if full != root and not full.startswith(root + os.sep) and not paths.in_experiments(full):
         raise PermissionError(f"{p} is outside the project")
     return full
 
 
-def _rel(p: str) -> str:
-    try:
-        return os.path.relpath(p, paths.ROOT)
-    except ValueError:
-        return p
+_rel = paths.relative
+
+
+def _own(d: str) -> str:
+    """Refuses to change files in the experiments folder: that is done in the file browser."""
+    if paths.in_experiments(d):
+        raise PermissionError(f"{_rel(d)} is in the experiments folder, which this page only shows and runs: "
+                              "delete or rename it in your file browser")  # fmt: skip
+    return d
+
+
+def _result_root(d: str) -> str | None:
+    """The results/ folder that `d` lies in (results/ itself or the one of a numbered experiment), else None."""
+    d = os.path.realpath(d)
+    for r in paths.result_roots():
+        r = os.path.realpath(str(r))
+        if d == r or d.startswith(r + os.sep):
+            return r
+    return None
 
 
 # --------------------------------------------------------------------------------------------- catalogue
@@ -145,12 +162,13 @@ def catalog() -> dict:
         return _CATALOG
     from hpcqc.experiments.config import DEFAULT_CFG, OPTIMIZER_KEYS, OPTIMIZERS, SEEDS
     from hpcqc.methods import hyper
-    from hpcqc.methods.registry import FAMILY_NAMES, load_methods
+    from hpcqc.methods.registry import FAMILY_NAMES, PLUGINS, load_methods
     from hpcqc.problems.base import load_problem_types, make_problem
     from hpcqc.problems.presets import PRESETS
 
-    methods = []
-    for s in sorted(load_methods().values(), key=lambda s: (s.family, s.is_variant, s.name)):
+    methods, reg = [], load_methods()
+    own = {m for names in PLUGINS.values() for m in names}
+    for s in sorted(reg.values(), key=lambda s: (s.family, s.is_variant, s.name)):
         params = [{**r, "default": _jsonable(s.params[r["name"]])} for r in hyper.describe(s)]
         demo = s.demo or ()
         methods.append(
@@ -163,6 +181,7 @@ def catalog() -> dict:
                 "applies": sorted(s.applies_to),
                 "needs": sorted(s.needs),
                 "variant": s.is_variant,
+                "plugin": s.name in own,
                 "task": method_task(s),
                 "demo_problem": demo[0] if demo else None,
                 "look_for": demo[2] if len(demo) > 2 else "",
@@ -243,13 +262,14 @@ _PRESET_COMPAT = None
 _PRESET_LOCK = threading.Lock()
 
 
-_PRESET_INFO_VERSION = 2  # bump when the preset summary changes (fields, E0, ...)
+_PRESET_INFO_VERSION = 3  # bump when the preset summary changes (fields, E0, ...)
 
 
 def preset_compat() -> dict:
     """Every preset built once: its summary and the methods that run on it (for the problem step of the GUI).
-    Building all presets takes a few minutes (molecule Hamiltonians, a 10-city TSP), so the result is cached on disk
-    under a key of the preset specs and the methods' run conditions; large problems are not kept in memory."""
+    Building all presets takes a few minutes (molecule Hamiltonians, a 10-city TSP), so the summaries are cached on disk
+    under a key of the preset specs; large problems are not kept in memory. Which methods run on them follows from the
+    summary, so a new method costs no time."""
     if _PRESET_COMPAT is None:
         with _PRESET_LOCK:  # the warm-up thread and the first page ask at the same time: build once
             return _build_preset_compat()
@@ -260,31 +280,37 @@ def _build_preset_compat() -> dict:
     global _PRESET_COMPAT
     if _PRESET_COMPAT is None:
         import hashlib
+        from types import SimpleNamespace
 
-        from hpcqc.methods.registry import load_methods
+        from hpcqc.methods.registry import compatible, load_methods
         from hpcqc.problems.molecules import cache_dir
         from hpcqc.problems.presets import PRESETS
 
-        meths = sorted((s.name, sorted(s.applies_to), sorted(s.needs)) for s in load_methods().values())
-        sig = hashlib.sha1(json.dumps([_PRESET_INFO_VERSION, PRESETS, meths], sort_keys=True, default=str).encode())
-        path = os.path.join(cache_dir(), f"gui_presets_{sig.hexdigest()[:12]}.json")
+        sig = hashlib.sha1(json.dumps([_PRESET_INFO_VERSION, PRESETS], sort_keys=True, default=str).encode())
+        path = os.path.join(cache_dir(), f"gui_preset_info_{sig.hexdigest()[:12]}.json")
         if os.path.exists(path):
             with open(path) as f:
-                _PRESET_COMPAT = json.load(f)
-            return _PRESET_COMPAT
-        out, failed = {}, False
-        for k in PRESETS:
-            try:
-                r = compat({"preset": k}, keep=False)
-                out[k] = {"info": r["problem"], "ok": sorted(m for m, v in r["methods"].items() if v["ok"]),
-                          "why": {m: v["why"] for m, v in r["methods"].items() if not v["ok"]}}
-            except Exception as e:  # noqa: BLE001
-                out[k] = {"info": {"error": f"{type(e).__name__}: {e}"}, "ok": [], "why": {}}
-                failed = True
+                infos = json.load(f)
+        else:
+            infos, failed = {}, False
+            for k in PRESETS:
+                try:
+                    infos[k] = compat({"preset": k}, keep=False)["problem"]
+                except Exception as e:  # noqa: BLE001
+                    infos[k], failed = {"error": f"{type(e).__name__}: {e}"}, True
+            if not failed:  # an error may be transient (memory): do not cache it
+                with open(path, "w") as f:
+                    json.dump(infos, f)
+        out = {}
+        for k, info in infos.items():
+            if "error" in info:
+                out[k] = {"info": info, "ok": [], "why": {}}
+                continue
+            t = SimpleNamespace(kind=info["kind"], tags=set(info["tags"]))
+            r = {s.name: compatible(s, t) for s in load_methods().values()}
+            out[k] = {"info": info, "ok": sorted(m for m, v in r.items() if v[0]),
+                      "why": {m: v[1] for m, v in r.items() if not v[0]}}
         _PRESET_COMPAT = out
-        if not failed:  # an error may be transient (memory): do not cache it
-            with open(path, "w") as f:
-                json.dump(out, f)
     return _PRESET_COMPAT
 
 
@@ -293,7 +319,9 @@ def _build_preset_compat() -> dict:
 
 def _cfg_from(body: dict) -> dict:
     if "yaml" in body and body["yaml"] is not None:
-        cfg = yaml.safe_load(body["yaml"]) or {}
+        from hpcqc.experiments.config import read_yaml
+
+        cfg = read_yaml(body["yaml"]) or {}
         if not isinstance(cfg, dict):
             raise ValueError("the YAML must be a mapping (name:, problems:, methods:, ...)")
         return cfg
@@ -473,6 +501,7 @@ def molecules() -> list[dict]:
                 "H8": "bond fixed near 1.0 Å: at 1.5 Å the built-in SCF does not converge",
                 "H2O": "water at the experimental angle 104.5°; the bond is the O–H length",
                 "N2_cas": "active space: 6 electrons in 6 orbitals (the triple bond); stay near 1.1 Å",
+                "H4_321G": "larger basis (3-21G); needs integrals from PySCF in the cache folder",
                 }.get(name, "")  # fmt: skip
         out.append({"name": name, "atoms": list(sym), "bond": bond, "qubits": 2 * orbitals, "electrons": electrons,
                     "note": note})  # fmt: skip
@@ -513,10 +542,114 @@ def method_info(name: str) -> dict:
 
 
 def config_files() -> list[dict]:
+    """Every config the page can load, with the group it is listed under: the numbered experiments first."""
     out = []
+    for d in paths.experiment_folders():
+        for f in sorted(glob.glob(str(d / "configs" / "**" / "*.yaml"), recursive=True)):
+            out.append({"path": _rel(f), "mtime": os.path.getmtime(f), "group": d.name, "name": os.path.basename(f)})
     for f in sorted(glob.glob(str(paths.CONFIGS / "**" / "*.yaml"), recursive=True)):
-        out.append({"path": _rel(f), "mtime": os.path.getmtime(f)})
+        out.append({"path": _rel(f), "mtime": os.path.getmtime(f), "group": _rel(os.path.dirname(f)),
+                    "name": os.path.basename(f)})  # fmt: skip
     return out
+
+
+def experiment_folders() -> dict:
+    """The experiments folder for the page: where it is, and its experiments (name, title = first heading of the
+    README). Read again at every call: the folders are managed in the file browser."""
+    out = []
+    for d in paths.experiment_folders():
+        title = ""
+        try:
+            with open(d / "README.md", encoding="utf-8") as f:
+                title = next((x.lstrip("# ").strip() for x in f if x.startswith("#")), "")
+        except OSError:
+            pass
+        out.append({"name": d.name, "title": title})
+    return {"root": str(paths.EXPERIMENTS), "exists": paths.EXPERIMENTS.is_dir(), "folders": out}
+
+
+_EXP_CFG: dict = {}  # config file -> (mtime, name, description, result folder, run ids)
+_EXP_LOCKS: dict = {}  # one lock per experiment: the page asks again at every focus, the configs are read once
+_EXP_FILE_LOCK = threading.Lock()
+_EXP_SIG = None
+
+
+def _config_cache(save: bool = False) -> None:
+    """The table above on disk. Reading 115 configs builds every problem and takes most of a minute, so a new server
+    takes over what an older one has read. The key covers the program files that make the run ids; a changed config
+    has another time."""
+    global _EXP_SIG
+    import hashlib
+
+    with _EXP_FILE_LOCK:
+        here = Path(__file__).resolve().parents[1]
+        # one file for each installation, experiments folder and plugins folder
+        place = hashlib.sha1(f"{here}|{paths.EXPERIMENTS}|{paths.PLUGINS}".encode()).hexdigest()[:8]
+        path = paths.CACHE / f"gui_configs_{place}.json"
+        if _EXP_SIG is None:
+            src = here
+            files = [src / "experiments" / "config.py", src / "paths.py"]
+            files += [*src.glob("methods/**/*.py"), *src.glob("problems/**/*.py")]
+            rows = [(str(f), f.stat().st_mtime_ns, f.stat().st_size) for f in [*sorted(files), *paths.plugin_files()]]
+            _EXP_SIG = hashlib.sha1(json.dumps(rows).encode()).hexdigest()
+        elif not save:
+            return
+        try:  # also before saving: another server may have written in between
+            old = json.loads(path.read_text(encoding="utf-8"))
+            if old["sig"] == _EXP_SIG:
+                for f, v in old["configs"].items():
+                    _EXP_CFG.setdefault(f, tuple(v))
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+        if save:
+            table = {f: v for f, v in list(_EXP_CFG.items()) if os.path.exists(f)}
+            try:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                tmp = path.with_suffix(f".{os.getpid()}.tmp")
+                tmp.write_text(json.dumps({"sig": _EXP_SIG, "configs": table}), encoding="utf-8")
+                os.replace(tmp, path)
+            except OSError:
+                pass  # without the file the page is only slower
+
+
+def experiment_page(name: str) -> dict:
+    """One numbered experiment for the page "Experiments": its README, and every config with how many runs are done."""
+    d = next((d for d in paths.experiment_folders() if d.name == name), None)
+    if d is None:
+        raise FileNotFoundError(f"no experiment folder {name!r}")
+    try:
+        readme = (d / "README.md").read_text(encoding="utf-8")
+    except OSError:
+        readme = f"# {name}\n\nThis folder has no README.md yet."
+    with _EXP_LOCKS.setdefault(str(d), threading.Lock()):
+        return _experiment_page(d, name, readme)
+
+
+def _experiment_page(d, name: str, readme: str) -> dict:
+    from hpcqc.experiments.config import expand, load_config, output_dir
+
+    _config_cache()
+    busy, cfgs, new = {os.path.realpath(j.out_dir) for j in JOBS.values() if j.alive()}, [], False
+    for f in sorted(glob.glob(str(d / "configs" / "**" / "*.yaml"), recursive=True)):
+        row, m = {"path": _rel(f), "file": os.path.basename(f)}, os.path.getmtime(f)
+        try:
+            if _EXP_CFG.get(f, (None,))[0] != m:
+                c = load_config(f)
+                _EXP_CFG[f] = (m, c["name"], c["description"], output_dir(c), [r["run_id"] for r in expand(c)[0]])
+                new = True
+            _, _, text, out, ids = _EXP_CFG[f]
+            try:
+                have = {e.name for e in os.scandir(out)}
+            except OSError:
+                have = set()
+            row.update(description=text, dir=_rel(out), total=len(ids), done=sum(i + ".json" in have for i in ids),
+                       running=os.path.realpath(out) in busy)  # fmt: skip
+        except Exception as e:  # noqa: BLE001 - one broken config must not hide the others
+            row["error"] = str(e)[:400]
+        cfgs.append(row)
+    if new:
+        _config_cache(save=True)
+    return {"name": name, "folder": _rel(str(d)), "readme": readme, "configs": cfgs}
 
 
 # --------------------------------------------------------------------------------------------- jobs
@@ -618,7 +751,7 @@ class Job:
 
 def attach_running():
     """After a server (re)start: re-attach to every GUI-started run that is still alive."""
-    for meta in glob.glob(str(paths.RESULTS / "**" / "gui_job.json"), recursive=True):
+    for meta in (m for r in paths.result_roots() for m in glob.glob(str(r / "**" / "gui_job.json"), recursive=True)):
         try:
             with open(meta, encoding="utf-8") as f:
                 m = json.load(f)
@@ -861,6 +994,56 @@ def dla_queue(body: dict) -> dict:
     return queue_status()
 
 
+_GUI_HEAD = "# written by `hpcqc gui`"
+
+
+def _settings(cfg: str | dict) -> dict | None:
+    """What a config runs: all defaults filled in, without the description and without empty entries (a missing limit
+    and `max_wall_s: null` mean the same). None if the file is missing or not readable."""
+    from hpcqc.experiments.config import load_config
+
+    def full(v):
+        if isinstance(v, dict):
+            return {k: full(x) for k, x in v.items() if x is not None and x != {}}
+        return [full(x) for x in v] if isinstance(v, list) else v
+
+    try:
+        return full({**load_config(cfg), "description": None})
+    except Exception:  # noqa: BLE001 - missing, broken or outdated: treated as not there
+        return None
+
+
+def compare_config(body: dict) -> dict:
+    """Do the steps of the page (cfg) say the same as the file they were filled from? differ: names of the settings
+    that would change."""
+
+    def walk(a, b, at):
+        if isinstance(a, dict) and isinstance(b, dict):
+            return [x for k in sorted(a.keys() | b.keys()) for x in walk(a.get(k), b.get(k), f"{at}.{k}" if at else k)]
+        if isinstance(a, list) and isinstance(b, list) and len(a) == len(b):
+            return [x for i, (u, v) in enumerate(zip(a, b)) for x in walk(u, v, f"{at}[{i + 1}]")]
+        return [] if a == b else [at]
+
+    return {"differ": walk(_settings(_inside_root(body["path"])), _settings(_cfg_from(body)), "")}
+
+
+def _by_gui(path: str) -> bool:
+    try:
+        with open(path, encoding="utf-8") as f:
+            return f.readline().startswith(_GUI_HEAD)
+    except OSError:
+        return False
+
+
+def _prepared(exp, name: str, want: dict | None) -> str | None:
+    """The config file of an experiment that has exactly these settings (the one with this name is tried first)."""
+    if exp is None or want is None:
+        return None
+    files = sorted(glob.glob(str(exp / "configs" / "**" / "*.yaml"), recursive=True))
+    files.sort(key=lambda f: os.path.basename(f) != f"{name}.yaml")
+    return next((f for f in files if _settings(f) == want), None)
+
+
 def start_job(body: dict) -> dict:
     from hpcqc.experiments.config import load_config, output_dir, safe_id
     from hpcqc.experiments.runner import default_jobs
@@ -876,11 +1059,24 @@ def start_job(body: dict) -> dict:
         os.path.realpath(x["dir"]) == d for x in EXP.waiting
     ):  # before its config file is overwritten
         return {"ok": False, "errors": [f"an experiment named {name!r} is running or waiting: choose another name"]}
-    GUI_CONFIGS.mkdir(parents=True, exist_ok=True)
-    cfg_path = str(GUI_CONFIGS / f"{name}.yaml")
-    with open(cfg_path, "w", encoding="utf-8") as f:
-        f.write(f"# written by `hpcqc gui` {time.strftime('%Y-%m-%d %H:%M:%S')}; rerun: hpcqc run {_rel(cfg_path)}\n")
-        f.write(to_yaml(raw))
+    if paths.in_experiments(out_dir):  # a prepared config: the file itself is run, nothing is written next to it
+        cfg_path = _prepared(paths.experiment_of(out_dir), name, _settings(raw))
+        if cfg_path is None:
+            return {"ok": False, "errors": [
+                f"these settings are in no config of {_rel(os.path.dirname(os.path.dirname(out_dir)))}, and this page "
+                "writes no files there. To run them as your own experiment, take the line `dir:` out of `output:`; to "
+                "change the prepared experiment, edit its YAML in configs/ with an editor"]}  # fmt: skip
+    else:
+        GUI_CONFIGS.mkdir(parents=True, exist_ok=True)
+        cfg_path = str(GUI_CONFIGS / f"{name}.yaml")
+        old = _settings(cfg_path)
+        if old is None or old != _settings(raw):  # the same settings: the file stays as it is, with its comments
+            if old is not None and not _by_gui(cfg_path):
+                return {"ok": False, "errors": [f"{_rel(cfg_path)} is a prepared config with other settings: give your "
+                                                "version another name, so that both stay"]}  # fmt: skip
+            with open(cfg_path, "w", encoding="utf-8") as f:
+                f.write(f"{_GUI_HEAD} {time.strftime('%Y-%m-%d %H:%M:%S')}; rerun: hpcqc run {_rel(cfg_path)}\n")
+                f.write(to_yaml(raw))
     argv = [sys.executable, "-m", "hpcqc.cli", "run", cfg_path, "--jobs", str(int(body.get("jobs") or default_jobs()))]
     if body.get("force"):
         argv.append("--force")
@@ -945,7 +1141,7 @@ def _scan_experiments() -> dict:
     run file; still about 1.5 s for 240 folders on the Windows drive."""
     out = {}
     with _DIR_LOCK:
-        todo = [(str(paths.RESULTS), 0)]
+        todo = [(str(r), 0) for r in paths.result_roots()]
         while todo:
             d, depth = todo.pop()
             entry, subs = _scan_dir(d)
@@ -965,9 +1161,9 @@ def _refresh_experiments():
 
 
 def experiments(cached: bool = False) -> list[dict]:
-    """Result directories (any folder under results/ holding run JSONs or live event files), newest first, from a new
-    scan. cached=True (the page's periodic refresh) returns the last scan at once and renews it in the background when
-    it is older than EXP_MAX_AGE_S."""
+    """Result directories (any folder that holds run JSONs or live event files, under results/ or under the results/ of
+    a numbered experiment), newest first, from a new scan. cached=True (the page's periodic refresh) returns the last
+    scan at once and renews it in the background when it is older than EXP_MAX_AGE_S."""
     out = _EXP["rows"]
     if out is None or not cached:
         out = _scan_experiments()
@@ -1150,10 +1346,10 @@ def explore(body: dict) -> dict | bytes:
 
 def delete_experiment(body: dict) -> dict:
     """Move a result folder to results/_deleted/<name>-<time> (not erased: restore by moving it back, empty the
-    folder by hand). Only folders inside results/, never one a running job writes to."""
-    d = _inside_root(body["dir"])
-    res = os.path.realpath(str(paths.RESULTS))
-    if not d.startswith(res + os.sep) or os.path.basename(os.path.dirname(d)) == "_deleted":
+    folder by hand). Only folders inside results/, never one a running job writes to and never one in experiments/."""
+    d = _own(_inside_root(body["dir"]))
+    res = _result_root(d)
+    if res is None or d == res or os.path.basename(os.path.dirname(d)) == "_deleted":
         raise PermissionError("only result folders under results/ can be deleted")
     running = {os.path.realpath(j.out_dir) for j in JOBS.values() if j.alive()}
     if any(r == d or r.startswith(d + os.sep) for r in running):
@@ -1180,8 +1376,9 @@ def _config_of(d: str) -> str | None:
             return p
     except (OSError, ValueError):
         pass
-    name = os.path.basename(d)
-    return next((p for p in sorted(glob.glob(str(paths.CONFIGS / "**" / f"{name}.yaml"), recursive=True))), None)
+    name, exp = os.path.basename(d), paths.experiment_of(d)
+    roots = [exp / "configs"] if exp else [paths.CONFIGS]
+    return next((p for r in roots for p in sorted(glob.glob(str(r / "**" / f"{name}.yaml"), recursive=True))), None)
 
 
 def run_again(body: dict) -> dict:
@@ -1194,7 +1391,7 @@ def run_again(body: dict) -> dict:
         raise RuntimeError("this experiment is still running: wait for it or stop it first")
     cfg_path = _config_of(d)
     if cfg_path is None:
-        raise FileNotFoundError(f"no config found for {_rel(d)} (looked for configs/**/{os.path.basename(d)}.yaml)")
+        raise FileNotFoundError(f"no config found for {_rel(d)} (looked for {os.path.basename(d)}.yaml)")
     cfg = load_config(cfg_path)
     if os.path.realpath(output_dir(cfg)) != d:
         raise RuntimeError(f"{_rel(cfg_path)} now writes to {_rel(output_dir(cfg))}, not to this folder")
@@ -1205,7 +1402,7 @@ def run_again(body: dict) -> dict:
     argv = [sys.executable, "-m", "hpcqc.cli", "run", cfg_path, "--force"]
     before = None
     if only or body.get("fresh"):
-        before = lambda: delete_runs({"dir": d, "runs": only or ids})  # noqa: E731
+        before = lambda: _move_runs(d, only or ids)  # noqa: E731
     else:
         if all(os.path.exists(os.path.join(d, i + ".json")) for i in ids):
             raise RuntimeError("every run of this experiment is finished; use “Run all again” to repeat them")
@@ -1220,8 +1417,7 @@ def save_graph(body: dict) -> dict:
     import base64
 
     d = _inside_root(body["dir"])
-    res = os.path.realpath(str(paths.RESULTS))
-    if d != res and not d.startswith(res + os.sep):
+    if _result_root(d) is None:
         raise PermissionError("graphs are stored in result folders only")
     ext = body.get("ext")
     if ext not in ("png", "svg", "csv"):
@@ -1265,17 +1461,20 @@ def open_folder(body: dict) -> dict:
 
 
 def delete_runs(body: dict) -> dict:
+    return _move_runs(_own(_inside_root(body["dir"])), body.get("runs") or [])
+
+
+def _move_runs(d: str, runs: list) -> dict:
     """Move single runs (JSON, live file, trace) to results/_deleted/<folder>-runs-<time>. A run that a job is still
     writing is kept. Returns {"deleted": [...], "kept": [...], "moved_to": ...}."""
-    d = _inside_root(body["dir"])
-    res = os.path.realpath(str(paths.RESULTS))
-    if not d.startswith(res + os.sep) or d.startswith(os.path.join(res, "_deleted")):
+    res = _result_root(d)
+    if res is None or d == res or d.startswith(os.path.join(res, "_deleted")):
         raise PermissionError("only runs in result folders under results/ can be deleted")
     busy = any(os.path.realpath(j.out_dir) == d and j.alive() for j in JOBS.values())
     rel = os.path.relpath(d, res).replace(os.sep, "__")
     dest = os.path.join(res, "_deleted", f"{rel}-runs-{time.strftime('%Y%m%d-%H%M%S')}")
     deleted, kept = [], []
-    for rid in body.get("runs") or []:
+    for rid in runs:
         rid = str(rid)
         if not rid or rid in (".", "..") or any(c in rid for c in "/\\\0"):
             raise PermissionError(f"not a run id: {rid!r}")
@@ -1308,8 +1507,27 @@ def make_figures(body: dict) -> dict:
     from hpcqc.analysis.figures import make_figures as mk
 
     dirs = [_inside_root(x) for x in body.get("dirs") or []]
-    out = os.path.join(dirs[0], "figures") if len(dirs) == 1 else str(paths.RESULTS / "gui_figures")
+    out, exps = str(paths.RESULTS / "gui_figures"), {paths.experiment_of(d) for d in dirs}
+    if len(dirs) == 1:
+        out = os.path.join(dirs[0], "figures")
+    elif len(exps) == 1 and None not in exps:  # several folders of one numbered experiment: its own figures/ folder
+        out = str(exps.pop() / "figures")
     return {"figures": [_rel(p) for p in mk(dirs, out_dir=out)]}
+
+
+def import_method(body: dict) -> dict:
+    """A Python file of the user becomes a method: checked, kept in plugins/methods/, and in the list at once."""
+    global _CATALOG, _PRESET_COMPAT, _EXP_SIG
+    from hpcqc.methods import plugins
+
+    try:
+        r = plugins.install(str(body["name"]), str(body["code"]), bool(body.get("replace")))
+    except plugins.PluginError as e:
+        return {"ok": False, "why": str(e)}
+    if "exists" in r:
+        return {"ok": False, **r}
+    _CATALOG = _PRESET_COMPAT = _EXP_SIG = None
+    return {"ok": True, "methods": r["methods"], "file": _rel(r["file"])}
 
 
 # --------------------------------------------------------------------------------------------- HTTP
@@ -1336,6 +1554,14 @@ class Handler(BaseHTTPRequestHandler):
 
     def _json(self, obj, code=200):
         self._send(code, obj if isinstance(obj, bytes) else dumps(obj))
+
+    def _own_page(self) -> bool:
+        """Is this a request of the page itself, on this computer? Needed where a request can bring a program: the name
+        in Host must be local (another name could be a foreign page that points to this computer)."""
+        host = urlparse("//" + (self.headers.get("Host") or "")).hostname
+        return (host in ("localhost", "127.0.0.1", "::1") and self.client_address[0] in ("127.0.0.1", "::1")
+                and self.headers.get("Origin") is not None
+                and self.headers.get("Content-Type", "").startswith("application/json"))
 
     def _body(self):
         n = int(self.headers.get("Content-Length") or 0)
@@ -1365,7 +1591,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self._file(p)
             if u.path.startswith("/files/"):
                 p = _inside_root(unquote(u.path[len("/files/") :]))
-                if not (p.startswith(str(paths.RESULTS)) or p.startswith(str(paths.REPORTS))):
+                exp = paths.experiment_of(p)
+                ok = _result_root(p) or p.startswith(os.path.realpath(paths.REPORTS)) or (
+                    exp and p.startswith(os.path.realpath(exp / "figures") + os.sep))  # fmt: skip
+                if not ok:
                     return self._send(403, b"forbidden", "text/plain")
                 return self._file(p)
             if u.path == "/api/catalog":
@@ -1400,11 +1629,17 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(experiments(cached=q.get("cached") == "1"))
             if u.path == "/api/configs":
                 return self._json(config_files())
+            if u.path == "/api/experiment":
+                return self._json(experiment_page(q["name"]))
+            if u.path == "/api/folders":  # the experiments folder and what is in it
+                return self._json(experiment_folders())
             if u.path == "/api/config":
                 p = _inside_root(q["path"])
                 text = open(p, encoding="utf-8").read()
                 try:  # parsed too, so the wizard can fill its steps from the file
-                    cfg = yaml.safe_load(text)
+                    from hpcqc.experiments.config import read_yaml
+
+                    cfg = read_yaml(text)
                 except yaml.YAMLError:
                     cfg = None
                 return self._json({"path": _rel(p), "yaml": text, "cfg": cfg if isinstance(cfg, dict) else None})
@@ -1414,6 +1649,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):  # noqa: N802
         u = urlparse(self.path)
+        origin = self.headers.get("Origin")
+        if origin and urlparse(origin).netloc != self.headers.get("Host"):  # somebody else's page
+            return self._json({"error": "this request does not come from the page of this program"}, 403)
         try:
             body = self._body()
             if u.path == "/api/yaml":
@@ -1427,6 +1665,12 @@ class Handler(BaseHTTPRequestHandler):
                 if j:
                     j.stop()
                 return self._json({"ok": bool(j)})
+            if u.path == "/api/import_method":
+                if not self._own_page():
+                    return self._json({"error": "only the page on this computer can import a method"}, 403)
+                return self._json(import_method(body))
+            if u.path == "/api/compare_config":
+                return self._json(compare_config(body))
             if u.path == "/api/compat":
                 return self._json(compat(body["problem"]))
             if u.path == "/api/instance":
@@ -1469,7 +1713,14 @@ def serve(host="127.0.0.1", port=8765, open_browser=False):
     DLA.attach()
     EXP.load(port)
     threading.Thread(target=_queue_loop, daemon=True).start()
-    warm = lambda: (_scan_experiments(), catalog(), preset_compat())  # noqa: E731 - while the page loads
+
+    def warm():  # while the page loads
+        _scan_experiments()
+        catalog()
+        preset_compat()
+        for d in paths.experiment_folders():
+            experiment_page(d.name)
+
     threading.Thread(target=warm, daemon=True).start()
     httpd = ThreadingHTTPServer((host, port), Handler)
     httpd.daemon_threads = True

@@ -27,7 +27,16 @@ One iteration (qvans main.py loop = paper Alg. 1 lines 6-10):
        w = 2 / a; take the admissible one with the lowest energy, simplify (rules 1-5), repeat until none is
        admissible. E_ref = the energy after step 3.
     6. back to the best circuit after `wait` (25) iterations without a new best (qvans wait_to_get_back).
-Start circuit: RZ RX RZ on every qubit, angles +-epsilon. At the end the best circuit found is returned.
+Start state |0..0> on every problem, because rules r1 and r3 are only true there ("Here we assume that the circuit is
+initialized to |0>", Sec. II C). A problem with another product start (|+..+> of MaxCut, Hartree-Fock) gets fixed gates
+in front that turn it back into |0..0>; an entangled start (a mixture of valid tours) is refused. Until 2026-12-28 the
+circuit started in the state of the problem. On MaxCut and one-hot problems the rules then destroyed the state in every
+round, so that only the first training counted (FINDINGS 25.78).
+Start circuit: RZ RX RZ on every qubit. "Randomly initialize the parameters" (Alg. 1): 4 pi N(0, 1) as in qvans
+(variational.py), so anywhere on the circle. Until 2026-12-28 they were +-epsilon like those of a new block; without
+CNOTs the signs do not matter for a cost of Z terms, so all seeds began at the same point.
+disturb: qvans adds 4 pi N(0, 1) min(1, |N(0, 0.5)|) to all angles before a training with probability 0.5. The paper
+does not mention it, so it is off (0) here. At the end the best circuit found is returned.
 The DLA uses the gate-level rule (conjugation through CNOTs).
 """
 
@@ -64,13 +73,42 @@ def zxz_angles(U):
     return c, b, a
 
 
+def to_zero(psi0, n):
+    """[(gate, qubit)] that turn a start state made of |0>, |1> and |+> into |0..0>; None for any other state"""
+    psi, out = np.asarray(psi0, dtype=complex).ravel(), []
+    for q in range(n):
+        v = psi.reshape(1 << q, 2, -1)
+        zero, one = v[:, 0, :], v[:, 1, :]
+        if np.abs(one).max() < 1e-9:
+            continue
+        if np.abs(zero).max() < 1e-9:
+            out.append(("x", q))
+        elif np.abs(zero - one).max() < 1e-9:
+            out.append(("h", q))
+        else:
+            return None
+    return out
+
+
 class VansPolicy(Policy):
     """VAns: identity-block insertion, simplification, threshold acceptance, informed gate removal (qvans)."""
 
     dla_rule = "gate-level: rotations conjugated through later Clifford gates (plan 4.6)"
     defaults = dict(
-        iterations=40, seed=0, epsilon=0.1, rate=1.5, p_two=0.8, accept=0.01, accept_decay=0.9, wait=25, max_gates=300
+        iterations=40,
+        seed=0,
+        epsilon=0.1,
+        disturb=0.0,
+        rate=1.5,
+        p_two=0.8,
+        accept=0.01,
+        accept_decay=0.9,
+        wait=25,
+        max_gates=300,
+        stop_at_target=False,
     )
+    start = ()  # fixed gates that turn the start state of the problem into |0..0>
+    _cx = {}  # (control, target) -> the gate; every new one would make its own table of 2^n numbers
 
     def _kick(self):
         e = self.p["epsilon"]
@@ -81,10 +119,14 @@ class VansPolicy(Policy):
         pr = ctx.problem
         self.n = pr.n
         self.rng = np.random.default_rng(self.p["seed"])
+        undo = to_zero(pr.psi0, self.n)
+        if undo is None:
+            raise ValueError("VAns starts in |0..0>; the start state of this problem is entangled")
+        self.start, self._cx = [FixedGate(g, (q,), self.n) for g, q in undo], {}
         self.gates = []
         for q in range(self.n):
-            v = self._kick()
-            self.gates += [["rz", (q,), v(0)], ["rx", (q,), v(1)], ["rz", (q,), v(2)]]
+            v = [float(x) for x in 4 * np.pi * self.rng.standard_normal(3)]
+            self.gates += [["rz", (q,), v[0]], ["rx", (q,), v[1]], ["rz", (q,), v[2]]]
         self._rot = {}
         s = self._build(pr)
         ctx.optimize(s)
@@ -108,11 +150,15 @@ class VansPolicy(Policy):
         """State of the gate list; with ctx the state and energy are computed (otherwise only on optimise)."""
         gates = self.gates if gates is None else gates
         s = State(pr)
+        if self.start:
+            s.add_layer(Layer([(g, None, 1.0, 0.0) for g in self.start], [], "to |0..0>", "gate"))
         for g in gates:
             if g[0] in ("rx", "ry", "rz"):
                 s.add_layer(Layer([(self._rotgen(g[0][1], g[1][0]), 0, 0.5, 0.0)], [g[2]], f"{g[0]}{g[1][0]}", "gate"))
             else:
-                s.add_layer(Layer([(FixedGate("cx", g[1], self.n), None, 1.0, 0.0)], [], f"cx{g[1]}", "gate"))
+                if tuple(g[1]) not in self._cx:
+                    self._cx[tuple(g[1])] = FixedGate("cx", g[1], self.n)
+                s.add_layer(Layer([(self._cx[tuple(g[1])], None, 1.0, 0.0)], [], f"cx{g[1]}", "gate"))
         if ctx is not None:
             s.refresh(ctx)
         return s
@@ -129,6 +175,8 @@ class VansPolicy(Policy):
         return self._build(ctx.problem, gates, ctx).E
 
     def done(self, s, ctx):
+        if self.p["stop_at_target"] and s.history and s.history[-1]["reached"]:
+            return True, "target reached"
         if s.step >= self.p["iterations"]:
             if self.best[0] < s.E - 1e-12:  # return the best circuit found
                 self.gates = [list(g) for g in self.best[1]]
@@ -202,7 +250,7 @@ class VansPolicy(Policy):
                     continue
                 E = self._energy(ctx, trial)
                 ctx.budget.charge("expectation", 1)
-                ok = E <= E_ref or self.rng.random() < np.exp(-abs((E - E_ref) / E_ref) * w)
+                ok = E <= E_ref or self.rng.random() < np.exp(-abs(E - E_ref) / max(abs(E_ref), 1e-12) * w)
                 if ok and (best is None or E < best[0]):
                     best = (E, k)
             if best is None:
@@ -214,15 +262,18 @@ class VansPolicy(Policy):
     def accept(self, s, chosen, ctx):
         pr = ctx.problem
         E_best = self.best[0]
-        T = 1.0 if abs((s.E - E_best) / E_best) < 0.1 else 10.0
+        T = 1.0 if abs(s.E - E_best) < 0.1 * abs(E_best) else 10.0  # relative change, also for E_best = 0
         new = [list(g) for g in self.gates]
         desc = self._insert(new, T)
         fired = simplify(new, self.n)
         s2 = self._build(pr, new)
+        if self.p["disturb"] and self.rng.random() < self.p["disturb"]:
+            size = min(1.0, abs(self.rng.normal(scale=0.5)))
+            s2.params = s2.params + size * 4 * np.pi * self.rng.standard_normal(len(s2.params))
         ctx.optimize(s2)
         self._read(s2, new)
         E_ms = s2.E
-        acc = (E_ms - E_best) / abs(E_best) < self.a and len(new) <= self.p["max_gates"]
+        acc = E_ms - E_best < self.a * abs(E_best) and len(new) <= self.p["max_gates"]
         info = f"inserted {', '.join(desc)}; rules: {fired or 'none'}; E {s.E:.6f} -> {E_ms:.6f} (best {E_best:.6f})"
         if acc:
             fired6 = self._kill(ctx, new, E_ms)

@@ -217,8 +217,12 @@ def test_delete_a_run_and_the_folder(page):
             time.sleep(0.3)
         expect(rows.filter(has_text="ceo_adapt").locator(".st")).to_have_text("✓ target", timeout=60000)
         expect(rows).to_have_count(1)
-        page.wait_for_timeout(1500)  # the page hears of it with its next poll
-        page.click("#l-dir", button="right")
+        for _ in range(15):  # the page hears of it with its next poll; a busy computer needs a few seconds
+            page.click("#l-dir", button="right")
+            if page.locator("#ctx-menu >> text=Delete folder…").count():
+                break
+            page.keyboard.press("Escape")
+            page.wait_for_timeout(1000)
         page.shots("folder_menu")
         page.click("#ctx-menu >> text=Delete folder…")
         expect(page.locator(f'#l-dir option[value="results/{name}"]')).to_have_count(0, timeout=15000)

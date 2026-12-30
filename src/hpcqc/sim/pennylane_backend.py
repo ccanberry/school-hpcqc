@@ -5,7 +5,9 @@ optimisation "levels" (0 autograd, 1 JAX interface, 2 + optax, 3 + JIT fori_loop
 Gate translation:
     PauliSum, single string         exp(-i s t c P)  -> qml.PauliRot(2 s t c, word)
     PauliSum, commuting terms       product of PauliRot
-    PauliSum, general / Antisym / SparseHermitian / Diagonal / PermInvolution -> qml.exp or QubitUnitary (small n)
+    Antisym (excitations)           its Pauli strings; they commute for all excitation pools -> product of PauliRot
+    everything else (parts that do not commute, for example the ring mixer) -> its exact matrix as a QubitUnitary
+                                    (small n); a circuit that trains such an angle runs on default.qubit with backprop
     FixedGate                       CNOT, CZ, Hadamard, PauliX, S, SWAP
 """
 
@@ -28,6 +30,31 @@ def _word(x, z, n):
     return w, wires
 
 
+def excitation_terms(g, n):
+    """An Antisym generator iA as Pauli terms [(c, x, z)], from its matrix (one Walsh-Hadamard transform per flip mask);
+    None if the strings do not commute. Kept on the generator."""
+    if hasattr(g, "_pauli_terms"):
+        return g._pauli_terms
+    A, D, out = g.A.tocoo(), 1 << n, []
+    for x in np.unique(A.row ^ A.col):
+        on = (A.row ^ A.col) == x
+        v = np.zeros(D, dtype=complex)
+        v[A.col[on]] = 1j * A.data[on]  # <b xor x| iA |b>
+        h = 1
+        while h < D:  # sum over b of v[b] (-1)^(b.z), for every z
+            v = v.reshape(-1, 2, h)
+            v = np.stack([v[:, 0] + v[:, 1], v[:, 0] - v[:, 1]], 1).reshape(-1)
+            h *= 2
+        for z in np.flatnonzero(abs(v) > 1e-12 * D):
+            c = v[z] / D / 1j ** (int(x) & int(z)).bit_count()
+            assert abs(c.imag) < 1e-12
+            out.append((float(c.real), int(x), int(z)))
+    clash = any(((x1 & z2).bit_count() + (z1 & x2).bit_count()) & 1
+                for i, (_, x1, z1) in enumerate(out) for _, x2, z2 in out[:i])  # fmt: skip
+    g._pauli_terms = None if clash else out
+    return g._pauli_terms
+
+
 def apply_op_qml(op, theta, n, qml, np_):
     g = op.gen
     if isinstance(g, FixedGate):
@@ -48,22 +75,40 @@ def apply_op_qml(op, theta, n, qml, np_):
             raise ValueError(name)
         return
     kind = getattr(g, "kind", "")
+    terms = None
     if kind == "pauli" and (len(g.terms) == 1 or g._commuting or g._diag_only):
-        for c, x, z in g.terms:
+        terms = g.terms
+    elif kind == "antisym":
+        terms = excitation_terms(g, n)
+    if terms is not None:
+        for c, x, z in terms:
             w, wires = _word(int(x), int(z), n)
             if not w:
                 continue
             qml.PauliRot(2 * c * theta, w, wires=wires)
         return
-    # general: exact unitary (small n only)
-    from scipy.linalg import expm
+    # general: exp(-i theta G) = V exp(-i theta w) V^dag, exact and differentiable (small n only)
+    if not hasattr(g, "_eigen"):
+        g._eigen = np.linalg.eigh(g.dense())
+    w, V = g._eigen
+    qml.QubitUnitary(np_.dot(V * np_.exp(-1j * theta * w), V.conj().T), wires=range(n))
 
-    M = g.dense()
-    qml.QubitUnitary(expm(-1j * float(theta) * M), wires=range(n))
+
+def is_rotation(g, n):
+    """True if apply_op_qml writes this generator as fixed gates or Pauli rotations, False if as an exact matrix"""
+    if isinstance(g, FixedGate):
+        return True
+    if g.kind == "pauli":
+        return len(g.terms) == 1 or bool(g._commuting or g._diag_only)
+    return g.kind == "antisym" and excitation_terms(g, n) is not None
 
 
 class PennyLaneEngine:
-    """Engine with the numpy_sv interface (run, energy, energy_grad, cand_grads) on a PennyLane device."""
+    """Engine with the numpy_sv interface (run, step, energy, energy_grad, cand_grads, feedback_step) on a PennyLane
+    device: states, energies, the slopes for training, the slopes of the pool and the feedback signals all come from
+    PennyLane. What a method works out from a state afterwards (the metric of Geo-ADAPT, the second-order terms of
+    SO-FALQON, the short terms of HA-ADAPT) stays our own linear algebra. Qubit problems only: the short form of the TSP
+    with valid tours has no qubits."""
 
     def __init__(self, device="default.qubit", interface="autograd", diff_method="best"):
         self.device_name, self.interface, self.diff_method = device, interface, diff_method
@@ -79,13 +124,25 @@ class PennyLaneEngine:
                 self._cache[n] = qml.device("default.qubit", wires=n)
         return self._cache[n]
 
+    @staticmethod
+    def _qubits(psi):
+        n = int(np.log2(len(psi)))
+        if 1 << n != len(psi):
+            raise ValueError(
+                "PennyLane engine: this problem is kept in a short form without qubits (TSP, valid tours only); "
+                "use engine: numpy, or the encoding onehot_penalty / onehot_ring_xy"
+            )
+        return n
+
     def _qnodes(self, ops, n, psi0, H):
         import pennylane as qml
         from pennylane import numpy as pnp
 
         from hpcqc.core.generators import to_pennylane
 
-        dev = self._dev(n)
+        dev, diff = self._dev(n), self.diff_method
+        if any(op.param is not None and not is_rotation(op.gen, n) for op in ops):
+            dev, diff = qml.device("default.qubit", wires=n), "backprop"
         Hq = to_pennylane(H)
 
         def circuit(x):
@@ -94,7 +151,7 @@ class PennyLaneEngine:
                 t = (x[op.param] if op.param is not None else op.angle) * op.scale
                 apply_op_qml(op, t, n, qml, pnp)
 
-        @qml.qnode(dev, interface=self.interface, diff_method=self.diff_method)
+        @qml.qnode(dev, interface=self.interface, diff_method=diff)
         def energy(x):
             circuit(x)
             return qml.expval(Hq)
@@ -107,14 +164,14 @@ class PennyLaneEngine:
         return energy, state
 
     def run(self, ops, params, psi0):
-        n = int(np.log2(len(psi0)))
+        n = self._qubits(psi0)
         from hpcqc.core.generators import PauliSum
 
         _, st = self._qnodes(ops, n, psi0, PauliSum("I", n, [(1.0, 0, wire_bit(0, n))]))
         return np.asarray(st(np.asarray(params, dtype=float)))
 
     def energy(self, ops, params, psi0, H):
-        n = int(np.log2(len(psi0)))
+        n = self._qubits(psi0)
         e, _ = self._qnodes(ops, n, psi0, H)
         return float(e(np.asarray(params, dtype=float)))
 
@@ -122,7 +179,7 @@ class PennyLaneEngine:
         import pennylane as qml
         from pennylane import numpy as pnp
 
-        n = int(np.log2(len(psi0)))
+        n = self._qubits(psi0)
         e, _ = self._qnodes(ops, n, psi0, H)
         x = pnp.array(np.asarray(params, dtype=float), requires_grad=True)
         if len(x) == 0:
@@ -131,10 +188,27 @@ class PennyLaneEngine:
         g = np.asarray(qml.grad(e)(x), dtype=float)
         return E, g
 
-    def cand_grads(self, psi, H, gens, Hpsi=None):
-        from hpcqc.sim.numpy_sv import cand_grads
+    def step(self, gen, theta, psi):
+        from hpcqc.core.ir import Op
 
-        return cand_grads(psi, H, gens, Hpsi)
+        return self.run([Op(gen, 0)], [theta], psi)
+
+    def cand_grads(self, psi, H, gens, Hpsi=None):
+        """Slope of the energy for every candidate, appended at angle 0. All of them stand in one circuit behind the
+        state: at angle 0 the others do nothing, so one automatic differentiation gives every slope."""
+        from hpcqc.core.ir import Op
+
+        if not gens:
+            return np.zeros(0)
+        return self.energy_grad([Op(g, j) for j, g in enumerate(gens)], np.zeros(len(gens)), psi, H)[1]
+
+    def feedback_step(self, Hp, drivers, betas, dt, psi, H):
+        """as numpy_sv.feedback_step: one layer of FALQON type, its energy, and the next feedback signals"""
+        from hpcqc.core.ir import Op
+
+        ops = [Op(Hp, 0)] + [Op(G, j + 1) for j, G in enumerate(drivers)]
+        psi = self.run(ops, [dt] + [float(b) * dt for b in betas], psi)
+        return psi, self.energy([], [], psi, H), self.cand_grads(psi, Hp, list(drivers))
 
 
 def run_level(

@@ -8,6 +8,8 @@ Ground energies by sparse diagonalisation. Start state: |0...0> (TFIM) or Neel |
 
 from __future__ import annotations
 
+from functools import partial
+
 import numpy as np
 import scipy.sparse.linalg as spla
 
@@ -33,7 +35,7 @@ def basis_state(n, bits):
     return psi
 
 
-def _problem(name, H, n, start, tags, meta):
+def _problem(name, H, n, start, tags, meta, periodic=False):
     if start == "zero":
         psi0 = basis_state(n, [0] * n)
     elif start == "neel":
@@ -51,7 +53,7 @@ def _problem(name, H, n, start, tags, meta):
         H=H,
         psi0=psi0,
         mixer=P.sum_x(n),
-        pools=P.qubit_pools(n),
+        pools={**P.qubit_pools(n), "tiled": partial(P.tiled_chain, n, periodic)},
         default_pool="hea_pauli",
         E0=E0,
         metrics_fn=lambda psi: {},
@@ -64,21 +66,50 @@ def _problem(name, H, n, start, tags, meta):
 
 
 @register("tfim")
-def tfim(n=4, h=0.5, start="zero", name=None):
-    terms = [(-1.0, *pauli_masks(f"Z{i}Z{i + 1}", n)) for i in range(n - 1)]
-    terms += [(-h, *pauli_masks(f"X{i}", n)) for i in range(n)]
+def tfim(n=4, h=0.5, start="zero", name=None, J=1.0, coupling="Z", periodic=False):
+    """H = -J sum ZZ - h sum X, open chain. coupling "X": -J sum XX - h sum Z (the same model seen from the side, but
+    |0...0> is then the ground state of the field); periodic: the last spin is joined to the first."""
+    if coupling not in ("X", "Z"):
+        raise ValueError("coupling must be X or Z")
+    field = "X" if coupling == "Z" else "Z"
+    bonds = [(i, (i + 1) % n) for i in range(n if periodic and n > 2 else n - 1)]
+    terms = [(-float(J), *pauli_masks(f"{coupling}{a}{coupling}{b}", n)) for a, b in bonds]
+    terms += [(-h, *pauli_masks(f"{field}{i}", n)) for i in range(n)]
     H = PauliSum("H", n, terms)
-    return _problem(name or f"tfim{n}", H, n, start, {"tfim"}, {"h": h})
+    plain = J == 1.0 and coupling == "Z" and not periodic
+    tag = "" if plain else f"-J{J:g}h{h:g}{coupling}{'-ring' if periodic else ''}"
+    meta = {"h": h} if plain else {"h": h, "J": J, "coupling": coupling, "periodic": periodic}
+    return _problem(name or f"tfim{n}{tag}", H, n, start, {"tfim"}, meta, periodic)
 
 
 @register("heisenberg")
-def heisenberg(n=6, delta=1.5, start="neel", name=None):
+def heisenberg(n=6, delta=1.5, start="neel", name=None, periodic=False, h=0.0, spread=0.0, seed=None):
+    """H = sum XX + YY + delta ZZ, open chain. periodic: the last spin is joined to the first; h: + h sum Z (both as in
+    the
+    second example of the VAns paper, Bilkis 2023, Eq. 8). spread: every bond gets a strength drawn uniformly from
+    [1 - spread, 1 + spread] with the seed (0: all bonds alike)."""
+    bonds = [(i, (i + 1) % n) for i in range(n if periodic and n > 2 else n - 1)]
+    J = (
+        np.random.default_rng([int(seed or 0), 21]).uniform(1 - spread, 1 + spread, len(bonds))
+        if spread
+        else np.ones(len(bonds))
+    )
     terms = []
-    for i in range(n - 1):
+    for (a, b), w in zip(bonds, J):
         for o, c in (("X", 1.0), ("Y", 1.0), ("Z", delta)):
-            terms.append((c, *pauli_masks(f"{o}{i}{o}{i + 1}", n)))
+            terms.append((float(w * c), *pauli_masks(f"{o}{a}{o}{b}", n)))
+    terms += [(float(h), *pauli_masks(f"Z{i}", n)) for i in range(n)] if h else []
     H = PauliSum("H", n, terms)
-    return _problem(name or f"heis{n}", H, n, start, {"heisenberg"}, {"delta": delta})
+    plain = not periodic and not h and not spread
+    tag = (
+        "" if plain else f"-d{delta:g}h{h:g}{'-ring' if periodic else ''}" + (f"-r{spread:g}s{seed}" if spread else "")
+    )
+    meta = (
+        {"delta": delta}
+        if plain
+        else {"delta": delta, "h": h, "periodic": periodic, **({"bonds": J.tolist()} if spread else {})}
+    )
+    return _problem(name or f"heis{n}{tag}", H, n, start, {"heisenberg"}, meta, periodic)
 
 
 @register("hubbard")

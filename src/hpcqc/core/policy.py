@@ -53,6 +53,7 @@ class State:
         self.step = 0
         self.info = {}
         self.history = []
+        self.idle = None  # s -> bool for every angle: gates that the paper of the method leaves out of the circuit
 
     # --- structure
     def offsets(self):
@@ -106,6 +107,10 @@ class State:
         Ops whose angle is 0 and frozen (inactive PECT parameters) are skipped unless the layer says
         `count_zero`. Gate-level circuits (fixed Clifford gates present): every rotation generator is
         conjugated by all fixed gates applied after it (plan 4.6), so the algebra is that of the circuit."""
+        if self.layers and self.layers[-1].kind == "feedback":
+            fast = self._feedback_counter()
+            if fast is not None:
+                return fast
         c = Counter()
         self.gen_objs = {}
         has_fixed = any(isinstance(g, FixedGate) for L in self.layers for g, *_ in L.ops)
@@ -137,6 +142,42 @@ class State:
                 c[g.name] += 1
                 self.gen_objs[g.name] = g
         return c
+
+    def _feedback_counter(self):
+        """gen_counter for circuits made of feedback layers only: such layers are never changed or removed, so only the
+        new ones are counted (2,000 layers: 0.01 s instead of 15 s). None: not such a circuit."""
+        n, last, c, objs = getattr(self, "_fb_count", (0, None, Counter(), {}))
+        if n > len(self.layers) or (n and self.layers[n - 1] is not last):
+            n, c, objs = 0, Counter(), {}
+        for L in self.layers[n:]:
+            if L.kind != "feedback" or not L.meta.get("count_zero"):
+                return None
+            for g, slot, _sc, fa in L.ops:
+                if isinstance(g, FixedGate):
+                    return None
+                if slot is None and fa == 0:
+                    continue
+                c[g.name] += 1
+                objs[g.name] = g
+        self._fb_count = (len(self.layers), self.layers[-1], c, objs)
+        self.gen_objs = dict(objs)
+        return Counter(c)
+
+    def cnots(self):
+        """CNOTs of the whole circuit (core/circuit_cost.py), None if an operator has no qubit form. Counted once per
+        layer; a layer whose operators change is counted again."""
+        from hpcqc.core.circuit_cost import circuit_cnots
+
+        tot = 0
+        for L in self.layers:
+            key = len(L.ops) if L.kind == "feedback" else tuple(id(o[0]) for o in L.ops)
+            seen = L.__dict__.get("_cnots")
+            if seen is None or seen[0] != key:
+                seen = L.__dict__["_cnots"] = (key, circuit_cnots(L.ops))
+            if seen[1] is None:
+                return None
+            tot += seen[1]
+        return tot
 
     def refresh(self, ctx):
         self.psi = ctx.engine.run(self.ops(), self.params, self.problem.psi0)
@@ -355,7 +396,7 @@ def _jsonable(d):
     return out
 
 
-def grow(policy: Policy, ctx: Ctx, max_steps: int = 10_000):
+def grow(policy: Policy, ctx: Ctx, max_steps: int = 1_000_000):
     """Run a policy to completion. Returns the final State (logger holds the record)."""
     progress.phase("preparing the start state", step=0)
     s = policy.init_state(ctx)
@@ -440,12 +481,17 @@ def _after_step(policy, s, ctx, gens_prev, initial=False):
         except Exception:
             rank = None
     try:  # circuit cost: Pauli-gadget CNOTs on qubit problems; the problem's own hardware circuit where it has one
-        from hpcqc.core.circuit_cost import circuit_cnots
-
         hw = getattr(pr, "circuit_cnots", None)  # e.g. TSP tour encoding: the one-hot circuit (tsp_circuits.py)
-        cnots = hw(s.ops())[0] if hw is not None else (circuit_cnots(s.ops()) if pr.kind != "feasible" else None)
+        cnots = hw(s.ops())[0] if hw is not None else (s.cnots() if pr.kind != "feasible" else None)
     except Exception:
         cnots = None
+    all_gates = None
+    if s.idle is not None and cnots is not None:  # a paper that leaves gates of angle zero out is counted without them
+        from hpcqc.core.circuit_cost import circuit_cnots
+
+        off, all_gates = s.idle(s), cnots
+        ops = [o for o in s.ops() if o.param is None or not off[o.param]]
+        cnots = hw(ops)[0] if hw is not None else circuit_cnots(ops)
     dH = None
     try:  # energy spread dH = sqrt(<H^2> - <H>^2): 0 exactly at an eigenstate (diagnostic, not charged)
         from hpcqc.sim import device as _D
@@ -464,6 +510,7 @@ def _after_step(policy, s, ctx, gens_prev, initial=False):
         "n_params": s.n_params,
         "n_layers": len(s.layers),
         "cnots": cnots,
+        **({} if all_gates is None else {"cnots_all_gates": all_gates}),
         "n_cost_layers": sum(1 for L in s.layers if L.kind == "qaoa" or L.meta.get("cost")),
         "budget": ctx.budget.used,
         "budget_step": s.info.get("budget_step", 0),

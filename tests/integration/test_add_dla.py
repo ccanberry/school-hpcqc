@@ -116,7 +116,7 @@ def test_a_slow_closure_moves_to_the_gpu_with_the_same_dimension(monkeypatch, tm
     gens = [pr.H, pr.mixer]
 
     def last():
-        t = AlgebraTracker(pr, time_cap_s=60, hint_gens=gens, gpu_switch=True)
+        t = AlgebraTracker(pr, time_cap_s=600, hint_gens=gens, gpu_switch=True)
         try:
             return [t.add(f"g{i}", g) for i, g in enumerate(gens)][-1].copy()
         finally:

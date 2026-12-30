@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import sys
+import time
 
 import numpy as np
 
@@ -43,6 +44,7 @@ class Trace:
         self.v = verbosity
         self.tag = tag
         self.f = open(file, "w", encoding="utf-8") if file else None
+        self.flushed = 0.0
         self.stream = stream or sys.stdout
         self.E = []
         self.policy = None  # set by the runner; enables the teaching narration at -vv
@@ -51,7 +53,9 @@ class Trace:
     def out(self, line, level=1):
         if self.f is not None:
             self.f.write(line + "\n")
-            self.f.flush()
+            if time.monotonic() - self.flushed > 1.0:  # not after every line: 3 ms each on a Windows disk under WSL
+                self.f.flush()
+                self.flushed = time.monotonic()
         if self.v >= level:
             print(line, file=self.stream, flush=True)
 

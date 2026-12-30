@@ -6,7 +6,9 @@ from __future__ import annotations
 def tetris_pick(cands, g, order, eps_t=1e-6):
     """Greedy: walk candidates by |g| (descending); add each with |g| > eps_t whose qubit support is disjoint
     from the operators already added in this step. All new angles start at 0, then everything is re-optimised.
-    For generators without a qubit support (feasible TSP) only the best candidate is taken."""
+    On valid tours the support of a swap are the qubits that it moves in the usual encoding (two rows for two cities),
+    so two swaps of four different cities fit side by side (since 28 December 2026; before that only the best swap was
+    taken, which is ADAPT-QAOA). For generators without a support only the best candidate is taken."""
     chosen, used = [], set()
     for i in order:
         if abs(g[i]) <= eps_t:

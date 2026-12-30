@@ -56,6 +56,24 @@ review & run.
 Under **Results**, tick folders and press **Compare**. This gives medians over seeds per problem and method, the
 run table, and **Make figures**.
 
+### The page "Experiments" and a second opinion
+
+- **One folder per experiment.** The page shows what is in the folder `experiments/`: each experiment is a folder with a `README.md` (its first heading is the
+  title) and `configs/*.yaml`; its runs go to `results/` next to them. **run** starts a config as it is, **results** opens its runs in Live, **look at it** fills
+  steps 1 to 4 of *New experiment* from the file.
+- **You manage the files, the page only shows and runs them.** Add, rename and delete experiments and YAML files in your file browser ("open folder"). The page
+  reads the folder again when you come back to it. If you change a loaded config in the steps, your version becomes an experiment of your own in `results/`.
+- **Your experiments are a folder of their own.** The program has none, only an example (`examples/experiments`). Make a folder `experiments/` next to it (git
+  ignores it, so it can be a repository of its own), or attach a folder from anywhere: `hpcqc gui --experiments DIR` (or `$HPCQC_EXPERIMENTS`). Whoever gets
+  the folder sees the same experiments and results. In the configs, `output: {dir: "experiments/<name>/results/{name}"}` means this folder.
+- **A method of your own is a plugin.** *New experiment*, step 1, **Import a method**: choose a Python file (the same dialog has a template to start from), or in
+  the terminal `hpcqc import-method my_method.py`. The file is checked and kept in `plugins/methods/`, which git ignores. A plugin can also be a folder there, with
+  an `__init__.py`. `plugins/commands/` holds commands of your own. A plugin is a program: use only files that you trust. `hpcqc gui --no-plugins` starts without them.
+- **Is the simulator right?** `hpcqc replay results/my_experiment --with qiskit,pennylane` computes every finished circuit again in Qiskit and PennyLane and compares
+  energy, chance of the best answer and all slopes (setup: `adapters/replay/setup.sh`). It writes
+  one row per run into the folder; with `--missing` it computes only runs without a row, or runs that changed since. For a large folder
+  `hpcqc replay ... --missing --at-most 100` does the next 100 runs and stores them, so it can be repeated until nothing is left.
+
 ### Example: static against the four dynamic families (about 5 minutes)
 
 `configs/learn/families_maxcut10.yaml` runs five methods on the same 10-node weighted MaxCut graph (`maxcut10`):

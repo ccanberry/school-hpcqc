@@ -33,6 +33,7 @@ Tools and studies
 from __future__ import annotations
 
 import argparse
+import importlib
 import os
 import sys
 
@@ -276,7 +277,27 @@ def cmd_probe(a):
     probe_main(a)
 
 
+def cmd_import_method(a):
+    from hpcqc.methods import plugins
+
+    try:
+        with open(a.file, encoding="utf-8") as f:
+            r = plugins.install(os.path.basename(a.file), f.read(), a.replace)
+    except (OSError, plugins.PluginError) as e:
+        raise SystemExit(f"not imported: {e}") from None
+    if "exists" in r:
+        raise SystemExit(f"{r['exists']} exists already in plugins/methods/ (--replace: use the new file)")
+    print(f"imported: {', '.join(r['methods'])}   ({r['file']})")
+
+
 def cmd_gui(a):
+    if a.experiments:  # before the server is loaded; the runs it starts get it from the environment
+        d = os.path.abspath(a.experiments)
+        if not os.path.isdir(d):
+            raise SystemExit(f"no such folder: {d}")
+        paths.attach(experiments=d)
+    if a.no_plugins:
+        paths.attach(plugins=os.devnull)
     from hpcqc.gui.server import serve
 
     serve(a.host, a.port, a.open)
@@ -371,6 +392,7 @@ def build_parser():
     from hpcqc.experiments.add_dla import add_parser as _add_dla
     from hpcqc.experiments.demo import add_parser as _demo
     from hpcqc.experiments.estimate import add_parser as _estimate
+    from hpcqc.experiments.replay import add_parser as _replay
 
     _results(sub)
     _figures(sub)
@@ -379,6 +401,9 @@ def build_parser():
     _demo(sub)
     _add_dla(sub)
     _estimate(sub)
+    _replay(sub)
+    for f in sorted((paths.PLUGINS / "commands").glob("*.py")):
+        importlib.import_module(f"hpcqc.experiments.{f.stem}").add_parser(sub)
 
     p = sub.add_parser("dla", help="dim of the Lie algebra of a generator set")
     p.add_argument("--preset", required=True)
@@ -412,10 +437,16 @@ def build_parser():
     p.add_argument("--mem-cap", type=float, default=None, help="P2 only: GB per case (default 10)")
     p.set_defaults(f=cmd_probe)
 
+    p = sub.add_parser("import-method", help="check a file with a method of your own and keep it in plugins/methods/")
+    p.add_argument("file")
+    p.add_argument("--replace", action="store_true", help="replace a plugin of this name (the old one stays as .bak)")
+    p.set_defaults(f=cmd_import_method)
     p = sub.add_parser("gui", help="web page: configure, run and watch experiments live; compare results")
     p.add_argument("--port", type=int, default=8765)
     p.add_argument("--host", default="127.0.0.1", help="interface to listen on (default: this machine only)")
     p.add_argument("--open", action="store_true", help="open the page in the default browser")
+    p.add_argument("--experiments", metavar="DIR", help="folder with the prepared experiments (default: experiments/)")
+    p.add_argument("--no-plugins", action="store_true", help="without the methods in plugins/")
     p.set_defaults(f=cmd_gui)
     p = sub.add_parser("report", help="D1 benchmark / feasibility report (reports/generated/)")
     p.add_argument("which", choices=["d1", "feasibility"])

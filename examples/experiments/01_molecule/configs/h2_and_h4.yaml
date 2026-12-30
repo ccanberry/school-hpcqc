@@ -1,0 +1,10 @@
+# hpcqc run experiments/01_molecule/configs/h2_and_h4.yaml
+name: h2_and_h4
+description: ADAPT-VQE on H2 (4 qubits) and H4 (8 qubits)
+problems:
+  - preset: h2
+  - preset: h4
+methods:
+  - name: adapt_vqe
+output:
+  dir: experiments/01_molecule/results/{name}

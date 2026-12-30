@@ -391,7 +391,7 @@
     const ds = X.dirs.filter((d) => !q || d.dir.toLowerCase().includes(q));
     const top = [], groups = new Map();
     for (const d of ds) {
-      const parts = d.dir.replace(/^results\//, "").split("/");
+      const parts = expName(d.dir).split("/");
       if (parts.length === 1) top.push([d, parts[0]]);
       else { const g = parts[0]; if (!groups.has(g)) groups.set(g, []); groups.get(g).push([d, parts.slice(1).join("/")]); }
     }
@@ -410,7 +410,7 @@
   }
   function renderChosen() {
     $("#x-sel").textContent = X.sel.size ? `${X.sel.size} selected` : "";
-    $("#x-chosen").innerHTML = [...X.sel].map((d) => `<span data-d="${esc(d)}" data-tip="remove from the plot">${esc(d.replace(/^results\//, ""))} ×</span>`).join("");
+    $("#x-chosen").innerHTML = [...X.sel].map((d) => `<span data-d="${esc(d)}" data-tip="remove from the plot">${esc(expName(d))} ×</span>`).join("");
     $$("#x-chosen span").forEach((s) => s.onclick = () => { X.sel.delete(s.dataset.d); renderDirs(); load(); });
   }
   let first = true;

@@ -15,6 +15,7 @@
   </div>
   <nav class="tabs">
     <button data-view="configure" class="active">New experiment</button>
+    <button data-view="experiments" id="tab-experiments">Experiments</button>
     <button data-view="live">Live <span class="dot hidden" id="live-dot"></span></button>
     <button data-view="results">Results</button>
     <button data-view="explore">Explore</button>
@@ -59,6 +60,8 @@
           <div class="seg" id="m-fams"></div>
           <div class="search" style="flex:1;min-width:220px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input class="input" id="m-search" placeholder="Search by name, paper or rule"></div>
           <label class="switch" title="show variants (DLA-in-the-loop, ablations)"><input type="checkbox" id="m-variants"><i></i>variants</label>
+          <button class="btn sm" id="m-import" data-tip="Add a method of your own: a Python file. It is checked, kept in the folder plugins/methods and appears in this list.">+ Import a method</button>
+          <input type="file" id="m-file" accept=".py" class="hidden">
         </div>
         <div class="tiles" id="m-list"></div>
         <div id="m-selected"></div>
@@ -156,7 +159,7 @@
             <span class="hint">to start from a saved file, use “load a saved config…” at the top</span></div>
           <pre class="yaml" id="y-preview"></pre>
           <textarea class="input yaml hidden" id="y-text" spellcheck="false"></textarea>
-          <div class="hint" style="margin-top:6px">The same file runs from a terminal: <code>hpcqc run configs/gui/&lt;name&gt;.yaml</code></div>
+          <div class="hint" style="margin-top:6px">The same file runs from a terminal: <code id="y-cli">hpcqc run configs/gui/&lt;name&gt;.yaml</code></div>
         </details>
       </div>
 
@@ -173,6 +176,17 @@
 </section>
 
 <!-- ============================================================== LIVE -->
+<section class="view" id="view-experiments">
+  <div class="results-grid e-grid">
+    <div class="card" id="e-list-card"><div class="hd"><button class="collapse-btn" data-collapse="e-list-card"></button><h2>Experiments</h2><div class="spacer"></div><button class="btn sm" id="e-root" data-tip="Show the experiments folder in the file browser (Explorer, Finder, …).">open folder</button></div>
+      <div class="bd"><div class="e-list" id="e-list"></div><div class="hint" id="e-where"></div></div></div>
+    <div class="stack">
+      <div class="card" id="e-configs-card"><div class="hd"><button class="collapse-btn" data-collapse="e-configs-card"></button><h2 id="e-title">Pick an experiment</h2><span class="sub" id="e-count"></span><div class="spacer"></div><button class="btn sm hidden" id="e-open">open folder</button></div><div class="bd" id="e-configs"></div></div>
+      <div class="card" id="e-readme-card"><div class="hd"><button class="collapse-btn" data-collapse="e-readme-card"></button><h2>README</h2><span class="sub">explains everything about this experiment</span></div><div class="bd md" id="e-readme"></div></div>
+    </div>
+  </div>
+</section>
+
 <section class="view" id="view-live">
   <div class="live-top">
     <select class="input" id="l-dir" style="width:auto;min-width:300px"></select>
@@ -312,5 +326,6 @@
 <script src="/static/math.js"></script>
 <script src="/static/app.js"></script>
 <script src="/static/explorer.js"></script>
+<script src="/static/experiments.js"></script>
 </body>
 </html>

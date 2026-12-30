@@ -16,6 +16,7 @@ from __future__ import annotations
 import time
 
 import numpy as np
+from scipy.sparse import coo_matrix
 
 from hpcqc.core.circuit_cost import _wht
 from hpcqc.core.generators import PauliSum
@@ -38,9 +39,13 @@ def pauli_terms(g, tol=1e-10):
     if kind == "diag":
         c = _wht(g.diag) / g.d
         return [(float(c[z]), 0, int(z)) for z in np.flatnonzero(np.abs(c) > tol)]
-    if kind not in ("antisym", "sparse"):
+    if kind not in ("antisym", "sparse", "perm"):
         raise ValueError(f"no gate list for the operator {g.name!r} (kind {kind!r})")
-    M = (g.A * 1j if kind == "antisym" else g.H).tocoo()
+    if kind == "perm":  # exchanges on one-hot qubits (AHWO-QAOA): a table of partners, 0 outside its mask
+        j = np.arange(g.d) if g.mask is None else np.flatnonzero(g.mask)
+        M = coo_matrix((np.ones(len(j)), (g.perm[j], j)), shape=(g.d, g.d))
+    else:
+        M = (g.A * 1j if kind == "antisym" else g.H).tocoo()
     out, xs = [], M.row ^ M.col
     for x in np.unique(xs):
         s = xs == x

@@ -24,7 +24,7 @@ def make_graph(n: int, graph: str = "3regular", seed: int = 0, p_edge: float = 0
         G = nx.cycle_graph(n)
     elif graph == "path":
         G = nx.path_graph(n)
-    elif graph == "complete":
+    elif graph in ("complete", "spin_glass"):
         G = nx.complete_graph(n)
     elif graph == "connected":  # connectivity p_edge: a random spanning tree + every other pair with probability p
         return connected_graph(n, p_edge, seed)
@@ -49,7 +49,9 @@ def connected_graph(n: int, p: float, seed: int):
     return sorted(E)
 
 
-def edge_weights(edges, weighted: bool, seed: int, low: float = 0.0):
+def edge_weights(edges, weighted: bool, seed: int, low: float = 0.0, graph: str = ""):
+    if graph == "spin_glass":  # Sherrington-Kirkpatrick: every pair joined, weights normal(0, 1), so about half < 0
+        return np.random.default_rng(seed).normal(size=len(edges))
     if not weighted:
         return np.ones(len(edges))
     rng = np.random.default_rng(seed)
@@ -97,18 +99,23 @@ def greedy_cut(n, edges, weights, trials=10, seed=0):
     return best
 
 
-def build(n, edges, weights, name, seed=None, graph="custom", target_r=0.95):
+def build(n, edges, weights, name, seed=None, graph="custom", target_r=0.95, target="r", target_p=0.75):
+    """target: when a run counts as solved. "r" = average cut / best cut >= target_r; "best_cut" = a cut within 1 % of
+    the best one appears in at least the share target_p of the shots (metric p1). r is only an average, so the
+    second target asks for the best answer itself."""
+    if target not in ("r", "best_cut"):
+        raise ValueError(f"target must be r or best_cut, not {target!r}")
     HC = zz_hamiltonian(n, edges, weights)
     C = cut_values(n, edges, weights)
     W = float(np.sum(weights))
     Cmax = float(C.max())
-    opt = np.isclose(C, Cmax)
+    opt, near = np.isclose(C, Cmax), C >= 0.99 * Cmax - 1e-12
     psi0 = np.full(1 << n, (1 << n) ** -0.5, dtype=complex)
 
     def metrics(psi):
         pr = np.abs(psi) ** 2
         Cexp = float(pr @ C)
-        return {"cut": Cexp, "r": Cexp / Cmax, "p_opt": float(pr[opt].sum())}
+        return {"cut": Cexp, "r": Cexp / Cmax, "p_opt": float(pr[opt].sum()), "p1": float(pr[near].sum())}
 
     pools = P.qubit_pools(n)
     prob = Problem(
@@ -120,10 +127,11 @@ def build(n, edges, weights, name, seed=None, graph="custom", target_r=0.95):
         psi0=psi0,
         mixer=P.sum_x(n),
         pools=pools,
-        default_pool="multi_qubit",
+        default_pool="multi_qubit_z2",  # as in Zhu 2022: strings with an odd number of Y and Z never have a slope
         E0=W - 2 * Cmax,
         metrics_fn=metrics,
-        target_fn=lambda m: m.get("r", 0) >= target_r,
+        target_fn=(lambda m: m.get("r", 0) >= target_r) if target == "r" else (
+            lambda m: m.get("p1", 0) >= target_p - 1e-6),
         labels_fn=lambda b: format(b, f"0{n}b"),
         dla={"space": "full", "structure": f"maxcut-{graph}-{n}-{hash(tuple(edges)) & 0xFFFF:x}", "spin_flip": True},
         tags={"maxcut"},
@@ -141,11 +149,14 @@ def build(n, edges, weights, name, seed=None, graph="custom", target_r=0.95):
 
 
 @register("maxcut")
-def maxcut(n=6, graph="3regular", weighted=True, seed=9000, target_r=0.95, name=None, edges=None, pos=None, p=None):
+def maxcut(n=6, graph="3regular", weighted=True, seed=9000, target_r=0.95, name=None, edges=None, pos=None, p=None,
+           target="r", target_p=0.75):  # fmt: skip
     """graph: 3regular | connected (connectivity `p` in [0, 1], 1 = complete) | er (Erdős–Rényi G(n, p)) | ring |
-    path | complete.
+    path | complete | spin_glass (every pair joined, weights from a normal distribution, so also negative ones).
+    `target`: r (average cut) or best_cut (chance of a cut within 1 % of the best one, at least `target_p`).
     `edges` gives the graph explicitly (graph label 'custom'): [a, b] pairs, whose weights are then drawn from
-    `seed` (or 1 if not weighted), or [a, b, w] triples with your own weights (every edge needs one; w > 0).
+    `seed` (or 1 if not weighted), or [a, b, w] triples with your own weights (every edge needs one; w > 0, with
+    graph: spin_glass also w < 0).
     `pos` (optional [[x, y], ...], from the GUI problem builder) is only used to draw the graph."""
     w_given = None
     if edges is not None:
@@ -157,8 +168,8 @@ def maxcut(n=6, graph="3regular", weighted=True, seed=9000, target_r=0.95, name=
         edges = [(a, b) for a, b, _ in trip]
         if all(has_w) and trip:
             w_given = np.array([x for _, _, x in trip])
-            if (w_given <= 0).any():
-                raise ValueError("edge weights must be > 0")
+            if (w_given == 0).any() or (w_given < 0).any() and graph != "spin_glass":
+                raise ValueError("edge weights must be > 0 (graph: spin_glass allows negative ones)")
             weighted = bool(len(set(w_given.tolist())) > 1) or weighted
         graph = "custom" if graph == "3regular" else graph
         if name is None:
@@ -171,9 +182,12 @@ def maxcut(n=6, graph="3regular", weighted=True, seed=9000, target_r=0.95, name=
         edges = make_graph(n, graph, seed, 0.5 if p is None else float(p))
     if edges and max(max(e) for e in edges) >= n:
         raise ValueError(f"edge node index >= n = {n}")
-    w = w_given if w_given is not None else edge_weights(edges, weighted, seed)
+    w = w_given if w_given is not None else edge_weights(edges, weighted, seed, graph=graph)
     gtag = f"{graph}{p:g}" if p is not None and graph in ("connected", "er") else graph
-    prob = build(n, edges, w, name or f"maxcut{n}{'w' if weighted else ''}-{gtag}-s{seed}", seed, graph, target_r)
+    prob = build(n, edges, w, name or f"maxcut{n}{'w' if weighted else ''}-{gtag}-s{seed}", seed, graph, target_r,
+                 target, target_p)  # fmt: skip
+    if target != "r":
+        prob.meta["target"] = f"P(cut within 1 %) >= {target_p:g}"
     if p is not None:
         prob.meta["p"] = float(p)
     if pos is not None:

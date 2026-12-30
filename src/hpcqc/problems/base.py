@@ -83,7 +83,7 @@ def _jsonable(v):
 
 def default_cost_layer(problem):
     """Does a QAOA-style cost layer exp(-i gamma H_C) belong in front of each mixer for this problem?"""
-    return problem.kind in ("qubit", "feasible") and bool(problem.tags & {"maxcut", "tsp", "chain"})
+    return problem.kind in ("qubit", "feasible") and bool(problem.tags & {"maxcut", "tsp", "chain", "qubo"})
 
 
 def default_pmax(problem, pool_name):
@@ -110,7 +110,7 @@ def register(name):
 
 
 def load_problem_types() -> dict[str, Callable[..., Problem]]:
-    from hpcqc.problems import chains, maxcut, molecules, spin, tsp  # noqa: F401  (registration)
+    from hpcqc.problems import chains, maxcut, maxsat, mis, molecules, nae3sat, qcbo, qubo, spin, tsp  # noqa: F401  (registration)
 
     return PROBLEM_TYPES
 

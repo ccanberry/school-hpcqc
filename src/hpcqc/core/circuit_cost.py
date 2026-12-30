@@ -6,7 +6,8 @@ Rule (uncompiled upper bound, the same for every method so the comparison is fai
 - a sum of strings is charged string by string (one first-order Trotter step; commuting strings are not merged);
 - fixed CNOT / CZ gates count 1; single-qubit gates 0.
 Pauli strings come from the generator itself: PauliSum terms; a Diagonal via its Walsh-Hadamard transform (the Z
-strings of H_C); Antisym / SparseHermitian via the transform of each off-diagonal band i -> i ^ x.
+strings of H_C); Antisym / SparseHermitian / PermInvolution on qubits via the transform of each off-diagonal band
+i -> i ^ x.
 Feasible-subspace TSP generators (permutations on tours) have no qubit circuit here: the count is None.
 Compiled circuits (shared ladders, QEB/CEO efficient circuits, routing) are cheaper; use this as a relative measure.
 """
@@ -57,9 +58,13 @@ def generator_cnots(g, tol=1e-10):
         c = _wht(g.diag) / g.d
         idx = np.nonzero(np.abs(c) > tol)[0]
         val = _gadget(_popcount(i) for i in idx if i)
-    elif kind in ("antisym", "sparse") and g.n:
-        M = (g.A if kind == "antisym" else g.H).tocoo()
-        rows, cols, vals = M.row, M.col, M.data
+    elif kind in ("antisym", "sparse", "perm") and g.n:
+        if kind == "perm":  # an exchange of basis states (Hamming Weight Operators, one-hot swaps)
+            rows = np.arange(g.d) if g.mask is None else np.flatnonzero(g.mask)
+            cols, vals = g.perm[rows], np.ones(len(rows))
+        else:
+            M = (g.A if kind == "antisym" else g.H).tocoo()
+            rows, cols, vals = M.row, M.col, M.data
         xs = np.unique(rows ^ cols)
         weights = []
         for x in xs:

@@ -29,7 +29,7 @@ these units, not in wall time.
 | one pool-candidate gradient (selection) | 2 |
 | one independent element of the pool metric (Geo-ADAPT, full) | 4 |
 | one diagonal metric element (Geo-ADAPT, diagonal) | 1 |
-| one feedback measurement (FALQON-type) | 1 |
+| one feedback value (FALQON-type; it is the slope of the driver) | 2 |
 
 SciPy optimisations are charged `nfev × 1 + njev × 2p`; Adam/SGD epochs `1 + 2p`; SPSA epochs 2. Diagnostics (the
 DLA, the metric rank) are logged but never charged. With `budget.B` set, a run stops when the budget is used up.

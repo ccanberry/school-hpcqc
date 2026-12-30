@@ -91,6 +91,9 @@ class PectPolicy(Policy):
         )
         s.trainable[:] = False
         s.trainable[act] = True
+        # Sec. II: gates outside the active subset "are replaced by the identity operation, resulting in shorter
+        # circuits"
+        s.idle = lambda s: ~s.trainable & (s.params == 0)
         lo, hi = (-0.1, 0.1) if self.p["init"] == "small" else (0.0, 4 * np.pi)
         s.params[act] = self.rng.uniform(lo, hi, size=len(act))
         s.refresh(ctx)

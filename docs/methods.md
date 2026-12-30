@@ -5,11 +5,11 @@ entry in [`src/hpcqc/methods/catalog.py`](../src/hpcqc/methods/catalog.py).
 
 | family | paper methods | variants (spec, earlier or our rules) |
 |---|---|---|
-| 0 static and controls | `qaoa`, `qaoa_layerwise`, `hea_vqe`, `random_adapt` | |
-| 1 grow from a pool | `adapt_vqe`, `adapt_qaoa`, `qubit_adapt`, `qeb_adapt`, `ceo_adapt`, `tetris_adapt`, `geo_adapt`, `dynamic_adapt_qaoa`, `ahwo_qaoa` | `ceo_adapt_ovp`, `geo_adapt_bfgs`, `geo_adapt_spec`, `geo_adapt_diag`, `ahwo_adapt_qaoa` |
+| 0 static and controls | `qaoa`, `qaoa_layerwise`, `ma_qaoa` (an angle for every edge and node), `xqaoa` (with `cost: false`: no two-qubit gate at all), `hva` (spin models), `uccsd` (molecules), `hea_vqe`, `random_adapt` | |
+| 1 grow from a pool | `adapt_vqe`, `adapt_qaoa`, `qubit_adapt`, `qeb_adapt`, `ceo_adapt`, `tetris_adapt`, `geo_adapt`, `dynamic_adapt_qaoa`, `ahwo_qaoa`, `ama_qaoa_plus`, `nova_adapt` | `ceo_adapt_ovp`, `geo_adapt_bfgs`, `geo_adapt_spec`, `geo_adapt_diag`, `ahwo_adapt_qaoa`, `nova_adapt_newton`, `nova_adapt_linesearch` |
 | 1 DLA in the loop (plan P4) | | `adapt_dla_weight`, `adapt_algebra_aware`, `adapt_sat_reuse`, `adapt_sat_feedback` |
 | 2 grow and prune | `pruned_adapt`, `ha_adapt`, `pect`, `quantum_dropout`, `vans` | `pruned_adapt_spec`, `ha_adapt_placeholder`, `algebraic_prune` |
-| 3 feedback | `falqon`, `fqa`, `falqon_c`, `nova_adapt` | `fqa_multi` (App. B), `fqa_pool`, `nova_adapt_newton`, `nova_adapt_linesearch` |
+| 3 feedback | `falqon`, `fqa`, `falqon_c`, `so_falqon`, `bls_falqon` | `fqa_multi` (App. B), `fqa_pool` |
 | 4 outer search (official codes) | `rl_qas`, `crlqas`, `tensorrl_qas`, `gqe`, `conditional_gqe`, `dqas`, `evqe`, `quantumnas` | |
 
 **Paper rules and variants.**
@@ -17,6 +17,23 @@ entry in [`src/hpcqc/methods/catalog.py`](../src/hpcqc/methods/catalog.py).
   implements.
 - Each paper method carries the paper's name. The earlier or spec rules stay under their own names, so older
   numbers remain reproducible.
+
+**New starts.** Methods with random start angles take another `seed`. A growing method always goes the same way;
+with `first_operator: drawn` its first operator is drawn (chance proportional to its slope, seed of the run) and
+everything after it is as published.
+
+**Rules on problems that their papers do not have.** A rule can be right on the example of its paper and fail on
+another kind of problem. These cases are known and handled:
+- `vans` begins in |0...0>, because two of its rules for removing gates are only true there. A first layer turns the
+  start state of the problem into |0...0>; an entangled start is refused.
+- `so_falqon` changes the sign of its formula when the curvature is negative (the paper says so; on its graphs it never
+  happens, on tours it does).
+- `tetris_adapt` on valid tours: a swap of two cities acts on the qubits of both cities in the usual encoding, so two
+  swaps of four different cities fit into one step.
+- `nova_adapt_newton` divides the slope by the curvature. The paper does not say what to do if it is negative or zero:
+  we use its absolute value, so that every step goes downhill, and the first rule of the paper where it is zero.
+- `dynamic_adapt_qaoa` makes its test for the cost layer only for Pauli strings, as in the paper. `dyn_swaps: true` makes
+  it for swaps of two cities, too (ours; the proof of the paper covers it).
 
 **Requirements.**
 - `fqa` needs a driver-start preset (`h2d`, `h4d`, `hubbard2x2d`).
@@ -70,3 +87,7 @@ How the families map onto this loop:
    - `hpcqc try my_method -vv`;
    - `make test`. `tests/integration/test_every_method.py` runs every catalogue entry on its demo problem with
      the exact DLA on, and the architecture test checks that the entry is complete.
+   - `tests/integration/test_audit.py` runs every method on every kind of problem that it can play and calculates every
+     decision again (operator, angle, removal, stop, price) with a second calculator that shares no code with the
+     simulator (`tests/audit/`). If your method has a rule of its own, write the rule once more in
+     `tests/audit/audit_rules.py`, from the formula of the paper.

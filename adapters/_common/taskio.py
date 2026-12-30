@@ -4,6 +4,8 @@ task.json (written by hpcqc.methods.search.adapter_base):
     n_qubits, terms [[coeff, "X0 Z1 ..."], ...] (wire q = qubit q), offset, start (basis index | "plus"),
     gate_set, budget_evals, seed, E0, device (cpu | gpu | auto; auto = GPU when the adapter's framework sees one)
 Basis-index convention: wire q is bit (n-1-q) of the index (wire 0 = most significant bit).
+units (optional): the search in measured values, 1 per energy and 2 per slope, as hpcqc counts every other method. `slopes: measured` in the task
+(DQAS, QuantumNAS) means that budget_evals is meant in these units; `free` is the count of the authors' programs, energy and all slopes together = 1.
 out.json (read back by hpcqc): qasm (OpenQASM 2 in the basis rx ry rz cx cz swap h x s sdg z, WITHOUT the
 start-state preparation: hpcqc applies it to the problem's own start state), energy, history, evaluations,
 wall_s, notes.
@@ -60,8 +62,8 @@ def terms_sparse(task):
     return out
 
 
-def save(path, qasm, energy, history, evaluations, t0, notes="", device=None):
+def save(path, qasm, energy, history, evaluations, t0, notes="", device=None, units=None):
     with open(path, "w") as f:
         json.dump({"qasm": qasm, "energy": float(energy), "history": [float(x) for x in history],
                    "evaluations": int(evaluations), "wall_s": round(time.time() - t0, 2), "notes": notes,
-                   "device": device}, f)
+                   "device": device, "units": None if units is None else int(units)}, f)

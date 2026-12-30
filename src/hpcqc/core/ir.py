@@ -213,19 +213,21 @@ def from_qasm(text):
 
 
 def circuit_json(ops, params):
-    """Serializable description of a circuit (final IR in result files)."""
-    out = []
+    """Serializable description of a circuit (final IR in result files). It is complete for qubit circuits: fixed gates
+    carry their wires, and `gens` defines every operator that is not one Pauli string named after itself."""
+    from hpcqc.core.generators import pauli_name
+
+    out, gens = [], {}
     for o in ops:
-        out.append(
-            {
-                "gen": getattr(o.gen, "name", str(o.gen)),
-                "param": o.param,
-                "scale": o.scale,
-                "angle": o.angle,
-                "tag": o.tag,
-            }
-        )
-    return {"ops": out, "params": [float(x) for x in params]}
+        name, terms = getattr(o.gen, "name", str(o.gen)), getattr(o.gen, "terms", None)
+        out.append({"gen": name, "param": o.param, "scale": o.scale, "angle": o.angle, "tag": o.tag})
+        if isinstance(o.gen, FixedGate):
+            out[-1]["wires"] = list(o.gen.wires)
+        elif terms is not None and name not in gens:
+            words = [(float(c), pauli_name(x, z, o.gen.n)) for c, x, z in terms]
+            if words != [(1.0, name)]:
+                gens[name] = " + ".join(f"{c!r} {w}" for c, w in words)
+    return {"ops": out, "params": [float(x) for x in params], **({"gens": gens} if gens else {})}
 
 
 def dumps(ops, params):

@@ -6,8 +6,12 @@ Paper (Eq. 4-10): psi_n = exp(i eta_n A_n) psi_{n-1},  eta_n = -gamma dE/dtheta|
                                                                            nova_eta = gamma (default 1)
     gamma* = -(d^2E/d eta^2|_0)^-1, the Newton step (2 extra energies)  -> angle_rule = newton
 In our convention the gate is exp(-i theta G) and g = dE/dtheta at theta = 0, so theta = -gamma g.
-newton: E'' from a central difference with h = 1e-3 (exact statevector); if E'' <= 0 the Newton step is not a
-minimum and gamma = nova_eta is used instead (the paper does not discuss this case).
+newton: the paper puts a parabola through the energy at the old state and takes its lowest point. It does not say what
+to do when the curvature E'' is negative (then this point is a highest one) or zero. We use |E''|, so that the step
+always goes downhill, and the first rule with gamma = nova_eta where |E''| < 1e-5. Before 28 December 2026 a negative
+curvature got the first rule, and E'' came from a difference of energies: where it is zero, rounding gave angles like
+-5961 (FINDINGS 25.79, 25.80). Now it is exact, E'' = 2 <G H G> - 2 Re <H G^2>. Price: two energies (for G^2 = 1 the
+energy now and after a quarter turn).
 angle_rule = exact_1d is OUR addition (not in the paper; an exact line search, stronger than the paper's rules):
     involutory G (G^2 = I): E = a + b cos 2t + c sin 2t from E(0), E(+-pi/4) (2 units), closed-form minimum;
     G^3 = G (fermionic excitations): E = a0 + a1 cos t + b1 sin t + a2 cos 2t + b2 sin 2t from 5 equispaced
@@ -18,6 +22,9 @@ Checked against the paper 2026-12-08 (FINDINGS 3.6): before that the default was
 from __future__ import annotations
 
 import numpy as np
+
+from hpcqc.core.ir import FixedGate, Op
+from hpcqc.sim.device import xp_of
 
 
 def set_new_angles(pol, s, L, ctx):
@@ -30,30 +37,38 @@ def set_new_angles(pol, s, L, ctx):
     if L.meta.get("cost"):
         s.params[off] = pol.p["gamma0"] * getattr(pol, "_gunit", 1.0) / getattr(pol, "_cscale", 1.0)
     s.trainable[off : off + len(L.params)] = False
-    ops = s.ops()
-    g_new = ctx.engine.energy_grad(ops, s.params, pr.psi0, pr.H)[1][k]  # derivative wrt the new angle
+    # Old angles never change, so s.psi is still the state in front of the new layer: only this layer is calculated (the
+    # same arithmetic as the whole circuit, 100 times faster on long ones)
+    ops = [
+        Op(g, None, tag="fixed")
+        if isinstance(g, FixedGate)
+        else Op(g, j, sc, fa, tag=L.kind)
+        if j is None
+        else Op(g, j, sc, tag=L.kind)
+        for g, j, sc, fa in L.ops
+    ]
+    before, x0, k = s.psi, s.params[off : off + len(L.params)].copy(), slot
+    g_new = ctx.engine.energy_grad(ops, x0, before, pr.H)[1][k]  # derivative wrt the new angle
     if rule == "gradient_step":
         theta = -pol.p["nova_eta"] * g_new
     elif rule == "newton":
-        h = 1e-3
-        x = s.params.copy()
-        x[k] = h
-        Ep = ctx.engine.energy(ops, x, pr.psi0, pr.H)
-        x[k] = -h
-        Em = ctx.engine.energy(ops, x, pr.psi0, pr.H)
-        E0 = ctx.engine.energy(ops, s.params, pr.psi0, pr.H)
+        gen = L.ops[slot][0]
+        psi = ctx.engine.run(ops[:slot], x0, before) if slot else before  # in front of the new gate
+        vdot = xp_of(psi).vdot
+        turned, pulled = gen.matvec(psi), pr.H.matvec(psi)
+        bend = 2 * float(vdot(turned, pr.H.matvec(turned)).real - vdot(pulled, gen.matvec(turned)).real)
         ctx.budget.charge("expectation", 2)
-        d2 = (Ep - 2 * E0 + Em) / h**2
-        gamma = 1.0 / d2 if d2 > 1e-12 else pol.p["nova_eta"]
-        theta = -gamma * g_new
+        flat = abs(bend) < 1e-5
+        theta = -pol.p["nova_eta"] * g_new if flat else -g_new / abs(bend)
+        rule = f"newton, curvature {bend:.3g}" + (": gradient step" if flat else "")
     else:
         gen = L.ops[slot][0]
-        E0 = s.E if False else ctx.engine.energy(ops, s.params, pr.psi0, pr.H)
+        E0 = ctx.engine.energy(ops, x0, before, pr.H)
 
         def E(t):
-            x = s.params.copy()
+            x = x0.copy()
             x[k] = t
-            return ctx.engine.energy(ops, x, pr.psi0, pr.H)
+            return ctx.engine.energy(ops, x, before, pr.H)
 
         if gen.involutory:
             Ep, Em = E(np.pi / 4), E(-np.pi / 4)
@@ -70,8 +85,9 @@ def set_new_angles(pol, s, L, ctx):
             Es = [E(t) for t in ts]
             ctx.budget.charge("expectation", 5)
             theta = ts[int(np.argmin(Es))]
-    s.params[k] = theta
-    s.refresh(ctx)
+    s.params[off + k] = x0[k] = theta
+    s.psi = ctx.engine.run(ops, x0, before)
+    s.E = pr.energy(s.psi)
     s.info["extra"] = {"nova": f"{L.name}: g={g_new:.4g} -> theta={theta:.4g} ({rule})"}
 
 

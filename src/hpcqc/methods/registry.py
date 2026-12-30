@@ -6,6 +6,8 @@ about methods (runner, demo, estimates, export, CLI) reads this registry; nothin
 
 from __future__ import annotations
 
+import sys
+import threading
 from dataclasses import dataclass, field
 
 FAMILY_NAMES = {
@@ -39,6 +41,12 @@ class MethodSpec:
         return {**(getattr(self.factory, "defaults", {}) or {}), **self.defaults}
 
     @property
+    def uses_optimizer(self) -> bool:
+        """False for feedback methods, for outer searches (they bring their own) and for NoVa-ADAPT, which grows like
+        ADAPT but never trains."""
+        return self.family not in (3, 4) and self.params.get("reopt") != "none"
+
+    @property
     def is_variant(self) -> bool:
         return (
             "variant" in self.code_source
@@ -48,6 +56,11 @@ class MethodSpec:
 
 
 REGISTRY: dict[str, MethodSpec] = {}
+_LOADED: list = []  # not empty: the catalogue and methods/extra have been imported
+_LOADING: list = []  # not empty: the import is going on (a module that asks for the registry then gets it as it is)
+PLUGINS: dict[str, list[str]] = {}  # file in plugins/methods/ -> the methods it registered
+PLUGIN_ERRORS: dict[str, str] = {}  # file -> why it could not be loaded (the program works without it)
+_LOAD_LOCK = threading.RLock()  # the GUI asks from several threads: the others wait until the registry is complete
 
 
 def add(
@@ -87,10 +100,50 @@ def add(
 
 
 def load_methods() -> dict[str, MethodSpec]:
-    """Import the catalogue once; returns the registry."""
-    if not REGISTRY:
-        from hpcqc.methods import catalog  # noqa: F401
+    """Import the catalogue and the own methods in methods/extra once; returns the registry."""
+    if not _LOADED:
+        with _LOAD_LOCK:
+            if not _LOADED and not _LOADING:
+                import importlib
+                import pkgutil
+
+                _LOADING.append(True)
+                try:
+                    from hpcqc import paths
+                    from hpcqc.methods import catalog, extra  # noqa: F401
+
+                    own = set(paths.plugin_path(extra.__name__))
+                    for m in pkgutil.iter_modules([x for x in extra.__path__ if x not in own]):
+                        importlib.import_module(f"{extra.__name__}.{m.name}")
+                    for m in pkgutil.iter_modules(sorted(own)):
+                        load_plugin(m.name)
+                    _LOADED.append(True)
+                finally:
+                    _LOADING.clear()
     return REGISTRY
+
+
+def load_plugin(stem: str) -> list[str]:
+    """Import plugins/methods/<stem>.py (again, if it changed) and return the methods that it registers. A plugin with
+    a mistake is left out and named in PLUGIN_ERRORS: it must not stop the whole program."""
+    import importlib
+
+    for name in PLUGINS.pop(stem, []):
+        REGISTRY.pop(name, None)
+    PLUGIN_ERRORS.pop(stem, None)
+    before, module = set(REGISTRY), f"hpcqc.methods.extra.{stem}"
+    sys.modules.pop(module, None)
+    importlib.invalidate_caches()
+    try:
+        importlib.import_module(module)
+    except Exception as e:  # noqa: BLE001 - whatever is wrong in a file of somebody else
+        for name in set(REGISTRY) - before:
+            REGISTRY.pop(name)
+        PLUGIN_ERRORS[stem] = f"{type(e).__name__}: {e}"
+        print(f"hpcqc: the plugin methods/{stem}.py was not loaded: {PLUGIN_ERRORS[stem]}", file=sys.stderr)
+        return []
+    PLUGINS[stem] = sorted(set(REGISTRY) - before)
+    return PLUGINS[stem]
 
 
 def get(name: str) -> MethodSpec:
@@ -106,12 +159,19 @@ def get(name: str) -> MethodSpec:
     return reg[name]
 
 
+WITH_COST = {"maxcut", "tsp", "chain", "qcbo", "nae3sat", "maxsat", "qubo"}  # problems that have a cost function
+
+
 def compatible(spec: MethodSpec, problem) -> tuple[bool, str]:
     if not (spec.applies_to & problem.tags):
         return False, f"{spec.name} applies to {sorted(spec.applies_to)}, problem is {sorted(problem.tags)}"
     for need in spec.needs:
+        if need == "cost_terms":  # the clauses of the cost function, e.g. one per edge
+            if problem.kind != "qubit" or not problem.tags & WITH_COST:
+                return False, f"{spec.name} leaves out terms of the cost; valid tours have no terms, only a length"
+            continue
         if need not in problem.tags and not (
-            need == "cost" and problem.kind in ("qubit", "feasible") and problem.tags & {"maxcut", "tsp", "chain"}
+            need == "cost" and problem.kind in ("qubit", "feasible") and problem.tags & WITH_COST
         ):
             return False, f"{spec.name} needs {need}"
     return True, ""

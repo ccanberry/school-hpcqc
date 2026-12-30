@@ -271,7 +271,7 @@ svg .axis line, svg .axis path { stroke: var(--axis); }
 .figs img { width: 100%; border-radius: 8px; border: 1px solid var(--border); background: #fff; }
 .tbl-wrap { overflow: auto; max-height: 520px; }
 
-.toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: var(--ink); color: var(--bg); padding: 9px 16px; border-radius: 9px; box-shadow: var(--shadow-lg); z-index: 60; font-weight: 550; font-size: 12.5px; }
+.toast { white-space: pre-line; max-width: min(720px, 92vw); position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: var(--ink); color: var(--bg); padding: 9px 16px; border-radius: 9px; box-shadow: var(--shadow-lg); z-index: 60; font-weight: 550; font-size: 12.5px; }
 .toast.bad { background: var(--bad); color: #fff; }
 
 /* ---------------------------------------------------------------- new experiment: stepper + steps */
@@ -608,3 +608,21 @@ details.hp-card:not([open]) > summary { border-bottom: 0; }
 .ask p { margin: 0 0 12px; }
 .ask-opts { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
 .ask .hint { margin-top: 4px; }
+
+/* page "Experiments" */
+.e-list { display: flex; flex-direction: column; gap: 4px; max-height: calc(100vh - 250px); overflow: auto; }
+#e-where { margin-top: 10px; overflow-wrap: anywhere; }
+.e-grid.list-off { grid-template-columns: minmax(0, 1fr); }
+.e-list button { display: grid; gap: 2px; text-align: left; padding: 8px 10px; border: 1px solid transparent; border-radius: 8px; background: none; color: var(--ink); font: inherit; font-weight: 550; cursor: pointer; }
+.e-list button .faint { font-size: 11px; font-weight: 400; }
+.e-list button:hover { background: var(--surface-2, var(--bg)); }
+.e-list button.on { border-color: var(--accent); background: var(--accent-soft, var(--bg)); }
+.e-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 9px 0; border-bottom: 1px solid var(--border); }
+.e-row:last-child { border-bottom: 0; }
+.e-btns { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.md { line-height: 1.55; max-width: 980px; }
+.md h1 { font-size: 20px; margin: 4px 0 10px; } .md h2 { font-size: 16px; margin: 22px 0 8px; padding-bottom: 4px; border-bottom: 1px solid var(--border); }
+.md h3 { font-size: 14px; margin: 18px 0 6px; } .md h4 { font-size: 13px; margin: 14px 0 6px; } .md p { margin: 0 0 10px; }
+.md img { max-width: 100%; background: #fff; border-radius: 8px; } .md code { font-family: var(--mono); font-size: .92em; }
+.md .tbl-wrap { max-height: none; margin: 0 0 12px; } .md .tbl td { white-space: normal; vertical-align: top; }
+.md blockquote { margin: 0 0 10px; padding: 6px 12px; border-left: 3px solid var(--accent); }

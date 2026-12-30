@@ -134,6 +134,8 @@ class AdapterPolicy(Policy):
             hist_x = list(range(len(hist)))
         s.info["extra"] = {
             "offline_cost": out.get("evaluations"),
+            # the same search in measured values, 1 per energy and 2 per slope (None: the adapter does not count them)
+            "offline_units": out.get("units"),
             "adapter_wall_s": round(time.time() - t0, 2),
             "adapter_E": out.get("energy"),
             "adapter_device": out.get("device"),

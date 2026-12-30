@@ -25,6 +25,7 @@ import numpy as np
 from scipy.optimize import minimize
 
 from hpcqc.core.policy import Candidate
+from hpcqc.core.ties import ranking
 from hpcqc.methods.grow.adapt import AdaptPolicy
 from hpcqc.methods.grow.rules.prune import _remove_with_merge
 
@@ -100,7 +101,7 @@ class HaAdaptPolicy(AdaptPolicy):
 
     def select(self, s, cands, scores, ctx):
         nrm = float(np.linalg.norm(self._theta))
-        order = np.argsort(-scores, kind="stable")
+        order = ranking(scores, self.p["ties"], self._draw(s, len(cands)))
         s.info["selection"] = {
             "top": [[cands[i].name, float(scores[i]), float(self._theta[i])] for i in order[:10]],
             "rule": "ha: |h sin 2 theta*|",

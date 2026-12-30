@@ -24,12 +24,13 @@ import numpy as np
 
 from hpcqc.core.generators import PauliSum
 from hpcqc.core.policy import Candidate, Layer, Policy, State
+from hpcqc.core.ties import ranking
 
 
 class AhwoPolicy(Policy):
     """AHWO-QAOA: multi-angle QAOA whose mixer sum grows by Hamming Weight Operators (energy-based selection)."""
 
-    defaults = dict(p=2, pool="hw_chain", select="energy", tol=1e-6, p_max=None, seed=0, init_range=0.1)
+    defaults = dict(p=2, pool="hw_chain", select="energy", ties=None, tol=1e-6, p_max=None, seed=0, init_range=0.1)
 
     def init_state(self, ctx):
         pr = ctx.problem
@@ -121,7 +122,8 @@ class AhwoPolicy(Policy):
     def select(self, s, cands, scores, ctx):
         if not cands:
             return [], "pool used up"
-        order = np.argsort(-scores, kind="stable")
+        draw = self.rng.permutation(len(cands)) if self.p["ties"] == "random" else None
+        order = ranking(scores, self.p["ties"], draw)
         s.info["selection"] = {
             "top": [[cands[i].name, float(-scores[i]), 0.0] for i in order[:10]],
             "rule": f"ahwo {self.p['select']}: lowest energy",

@@ -19,6 +19,7 @@ from fractions import Fraction
 import numpy as np
 import scipy.sparse as sp
 import scipy.sparse.linalg as spla
+from scipy.sparse.csgraph import connected_components
 
 from hpcqc.core.conventions import DTYPE, P_DEFAULT, wire_bit
 from hpcqc.sim.device import host, on_gpu, once, xp_of
@@ -138,6 +139,41 @@ class Generator:
         return f"<{self.kind} {self.name}>"
 
 
+FAST_FROM = 13  # qubits; below, mixer and cost layer keep the old path, so that finished runs repeat to the last digit
+
+
+class SingleX:
+    """sum_q c_q X_q (the mixer) on many qubits at once: four neighbouring qubits per small matrix. The state is a
+    table with the four qubits as rows; after each step it is turned, so that the next four are the rows, and after the
+    last step the order is the old one. Same result up to rounding (tests/unit/test_fast_mixer.py)."""
+
+    def __init__(self, coeffs):
+        self.groups = [coeffs[q : q + 4] for q in range(0, len(coeffs), 4)]
+
+    def expm(self, theta, psi):
+        for cs in self.groups:
+            M = np.ones((1, 1), dtype=DTYPE)
+            for c in cs:
+                a = theta * c
+                M = np.kron(M, np.array([[np.cos(a), -1j * np.sin(a)], [-1j * np.sin(a), np.cos(a)]]))
+            psi = (psi.reshape(len(M), -1).T @ M.T).reshape(-1)
+        return psi
+
+    def matvec(self, psi):
+        out = np.zeros(len(psi), dtype=DTYPE)
+        for cs in self.groups:
+            k = 1 << len(cs)
+            M = np.zeros((k, k), dtype=DTYPE)
+            for j, c in enumerate(cs):
+                M[np.arange(k), np.arange(k) ^ (k >> (j + 1))] += c
+            T = psi.reshape(k, -1).T
+            out, psi = (out.reshape(k, -1).T + T @ M.T).reshape(-1), T.reshape(-1)
+        return out
+
+
+TABLE_FROM = 200  # strings: from here on a sum on the CPU is applied as one sparse table (PauliSum.table)
+
+
 class PauliSum(Generator):
     """sum_k c_k P(x_k, z_k), P Hermitian (Y on a wire = both bits set)."""
 
@@ -177,6 +213,13 @@ class PauliSum(Generator):
         self._pre_tried = False
         self._sparse = None
         self._eig = None
+        self._table = None
+        self._single_x = None
+        if n >= FAST_FROM and len(terms) > 1 and all(z == 0 and x and not x & (x - 1) for _, x, z in terms):
+            coeffs = [0.0] * n
+            for c, x, _ in terms:
+                coeffs[n - x.bit_length()] += c  # wire 0 = most significant bit
+            self._single_x = SingleX(coeffs)
 
     @staticmethod
     def from_string(name, n, spec: str, coeff: float = 1.0, **kw):
@@ -208,12 +251,21 @@ class PauliSum(Generator):
             return _gpu().matvec(self, psi)
         if self._diag_only:
             return self.diag * psi
+        if self._single_x is not None and psi.ndim == 1:
+            return self._single_x.matvec(psi)
         if len(self.terms) >= 32 and psi.ndim == 1:
             # a large Hamiltonian on a host vector (energies and dH in the metrics and the selection): H8 has 2 912
             # terms, 1 s on the CPU under WSL, 4 s on Windows, 0.02 s on the GPU with both transfers
             dev = once(psi)
             if dev is not None:
                 return host(_gpu().matvec(self, dev))
+            if len(self.terms) >= TABLE_FROM and self.d >= 1024:
+                M = self.table()
+                if np.iscomplexobj(M.data):
+                    return M @ psi
+                out = np.empty(self.d, dtype=DTYPE)
+                out.real, out.imag = M @ np.real(psi), M @ np.imag(psi)
+                return out
         out = np.zeros_like(psi, dtype=DTYPE)
         for k in range(len(self.terms)):
             out += self.c[k] * self.term_apply(k, psi)
@@ -228,11 +280,20 @@ class PauliSum(Generator):
         otherwise an upper bound, which still keeps |g| / (2 dH ||G||) <= 1."""
         return float(np.sum(np.abs(self.c))) if len(self.terms) else 0.0
 
+    def _phase(self, theta):
+        if self.n < FAST_FROM:
+            return np.exp(-1j * theta * self.diag)
+        a, out = theta * self.diag, np.empty(self.d, dtype=DTYPE)  # the same, without the slow complex exponential
+        out.real, out.imag = np.cos(a), -np.sin(a)
+        return out
+
     def expm(self, theta, psi):
         if on_gpu(psi):
             return _gpu().expm(self, theta, psi)
         if self._diag_only:
-            return np.exp(-1j * theta * self.diag) * psi
+            return self._phase(theta) * psi
+        if self._single_x is not None and psi.ndim == 1:
+            return self._single_x.expm(theta, psi)
         if self._commuting:
             out = psi
             for k in range(len(self.terms)):
@@ -240,6 +301,30 @@ class PauliSum(Generator):
                 out = np.cos(a) * out - 1j * np.sin(a) * self.term_apply(k, out)
             return out
         return self._expm_general(theta, psi)
+
+    def table(self):
+        """The whole sum as one sparse matrix without its zeros, built once. For the Hamiltonians of molecules: H4 in
+        the 3-21G basis has 2,912 strings on 16 qubits, but strings
+        that flip the same qubits cancel on most answers (electrons cannot appear or vanish). Same numbers up to
+        rounding, one application 0.03 s instead of 1 s."""
+        if self._table is None:
+            groups, b = {}, self._b.astype(np.int64)
+            for k in range(len(self.terms)):
+                groups.setdefault(int(self.x[k]), []).append(k)
+            rows, cols, vals = [], [], []
+            for x, ks in groups.items():
+                j, v = b ^ x, np.zeros(self.d, dtype=DTYPE)
+                for k in ks:
+                    z = int(self.z[k])
+                    v += self.c[k] * (1j) ** ((x & z).bit_count() % 4) * (1 - 2 * (_pc(j & z) & 1).astype(np.int64))
+                keep = np.flatnonzero(np.abs(v) > 1e-14 * sum(abs(self.c[k]) for k in ks))
+                rows.append(keep)
+                cols.append(j[keep])
+                vals.append(v[keep])
+            v = np.concatenate(vals)
+            v = v if np.abs(v.imag).max(initial=0.0) else v.real
+            self._table = sp.csr_matrix((v, (np.concatenate(rows), np.concatenate(cols))), shape=(self.d, self.d))
+        return self._table
 
     def sparse(self):
         if self._sparse is None:
@@ -406,6 +491,7 @@ class Antisym(Generator):
         super().__init__(name, A.shape[0], n, support, False, meta)
         self.A = A
         self._A2 = self._flags = None
+        self._levels = 0  # not computed yet
 
     # A^2 and the two structure flags are computed on first use: the CEO pool of H8 has 2 464 operators and only the
     # selected ones are ever exponentiated (storing every A^2 took 1.8 GB; H8 runs started at 8 GB of RAM).
@@ -451,7 +537,55 @@ class Antisym(Generator):
             return _gpu().expm(self, theta, psi)
         if self._cubic:
             return psi + np.sin(theta) * (self.A @ psi) + (1 - np.cos(theta)) * (self.A2 @ psi)
-        return spla.expm_multiply(theta * self.A, psi)
+        L = self.levels()
+        if L is None:
+            return spla.expm_multiply(theta * self.A, psi)
+        # exact: exp(theta A) = C(A^2) + A S(A^2), where C and S are the polynomials through cos(theta l) and sin(theta
+        # l) / l at y = -l^2 for every level l (Newton's form)
+        y = -(L**2)
+        c = np.cos(theta * L)
+        t = np.array([theta if x == 0 else np.sin(theta * x) / x for x in L])
+        for k in range(1, len(L)):  # divided differences
+            c[k:] = (c[k:] - c[k - 1 : -1]) / (y[k:] - y[:-k])
+            t[k:] = (t[k:] - t[k - 1 : -1]) / (y[k:] - y[:-k])
+        v, C, S = psi, c[0] * psi, t[0] * psi
+        for k in range(1, len(L)):
+            v = self.A @ (self.A @ v) - y[k - 1] * v
+            C, S = C + c[k] * v, S + t[k] * v
+        return C + self.A @ S
+
+    def levels(self):
+        """The different values l of the eigenvalues +- i l of A, from its small blocks. Sums of a few excitations
+        (spin pairs, spin singlets) have only a handful.
+        None: large blocks or many levels, then the general routine is used."""
+        if isinstance(self._levels, int):
+            self._levels = None
+            on = np.flatnonzero(np.diff(self.A.indptr))
+            M = self.A[on][:, on].tocoo()
+            count, label = connected_components(M, directed=False)
+            size = np.bincount(label, minlength=count)
+            if size.max(initial=0) <= 64:
+                first = np.concatenate([[0], np.cumsum(size)[:-1]])
+                place = np.empty(len(on), dtype=np.int64)
+                place[np.argsort(label, kind="stable")] = np.arange(len(on))
+                place -= first[label]  # position of a row inside its block
+                found = [np.zeros(1)]
+                for k in np.unique(size):
+                    which = np.flatnonzero(size == k)
+                    number = np.full(count, -1)
+                    number[which] = np.arange(len(which))
+                    use = number[label[M.row]] >= 0
+                    B = np.zeros((len(which), k, k))
+                    B[number[label[M.row[use]]], place[M.row[use]], place[M.col[use]]] = M.data[use]
+                    found.append(np.abs(np.linalg.eigvalsh(1j * np.unique(B, axis=0))).ravel())
+                L = np.sort(np.concatenate(found))
+                L = np.array(
+                    [g.mean() for g in np.split(L, np.flatnonzero(np.diff(L) > 1e-8) + 1)]
+                )  # equal up to rounding: one level
+                L[0] = 0.0
+                if len(L) <= 12:
+                    self._levels = L
+        return self._levels
 
     def dense(self):
         return 1j * self.A.toarray()

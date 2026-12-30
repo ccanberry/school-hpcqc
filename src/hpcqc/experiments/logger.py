@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import json
 import os
 import platform
@@ -34,6 +35,34 @@ def _clean(o):
     return o
 
 
+@functools.lru_cache(maxsize=1)
+def code_state() -> dict:
+    """The exact program: git commit, and a fingerprint of src/ (also right while changes are not committed yet)."""
+    import hashlib
+    import subprocess
+    from pathlib import Path
+
+    from hpcqc import paths
+
+    src, h = Path(__file__).resolve().parents[1], hashlib.sha1()
+    for f in sorted(src.rglob("*.py")):
+        h.update(f.relative_to(src).as_posix().encode() + b"\0" + f.read_bytes())
+    out = {"source": h.hexdigest()[:12]}
+    if own := paths.plugin_files():
+        o = hashlib.sha1()
+        for f in own:
+            o.update(f.name.encode() + b"\0" + f.read_bytes())
+        out["plugins"] = o.hexdigest()[:12]
+    try:
+        cmd = ["git", "rev-parse", "--short=12", "HEAD"]
+        g = subprocess.run(cmd, cwd=src, capture_output=True, text=True, timeout=5)
+        if g.returncode == 0:
+            out["commit"] = g.stdout.strip()
+    except (OSError, subprocess.SubprocessError):  # no git (installed copy): the fingerprint is enough
+        pass
+    return out
+
+
 def versions():
     out = {"python": platform.python_version(), "machine": platform.node()}
     from importlib import metadata
@@ -53,7 +82,7 @@ def versions():
         out["hpcqc"] = hpcqc.__version__
     except Exception:
         pass
-    return out
+    return {**out, **code_state()}
 
 
 class RunLogger:
@@ -132,7 +161,7 @@ class RunLogger:
         os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
         tmp = path + ".tmp"
         with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(_clean(self.rec), f, indent=1)
+            f.write(json.dumps(_clean(self.rec), indent=1))  # in one piece: many small writes are slow on /mnt/c
         os.replace(tmp, path)
 
     def as_dict(self):

@@ -368,3 +368,21 @@ def test_connected_maxcut_graph_and_builder_instance():
     assert t["name"] == "tsp5f-s9101" and t["qubits"] == 17
     assert abs(length(t["view"]["opt_tour"]) - t["L_opt"]) < 1e-9
     assert abs(min(length([0, *q]) for q in itertools.permutations(range(1, 5))) - t["L_opt"]) < 1e-9
+
+
+def test_method_list_is_complete_for_every_thread():
+    """The page can ask for the methods while the server still loads them: nobody may get an empty list."""
+    import subprocess
+    import sys
+
+    code = (
+        "import threading, sys\n"
+        "from hpcqc.methods.registry import load_methods\n"
+        "sys.setswitchinterval(1e-5)\n"
+        "n = []\n"
+        "t = [threading.Thread(target=lambda: n.append(len(load_methods()))) for _ in range(8)]\n"
+        "[x.start() for x in t]; [x.join() for x in t]\n"
+        "assert len(n) == 8 and len(set(n)) == 1 and n[0] > 20, n\n"
+    )
+    r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, r.stderr

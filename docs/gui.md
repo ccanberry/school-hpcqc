@@ -161,13 +161,21 @@ Metrics added for this view (logged per step from 2026-12-14; older runs simply 
 `s_chosen` and `sel_dH` (gradient split of the chosen operator, ADAPT-type), and the derived `dE`, `dH_rel`,
 `sel_margin`, `redundant` (parameters − metric rank), `budget_sel_share`, `stop_class`.
 
+## Experiments
+
+The folder `experiments/` as a page: the list on the left, the configs of the chosen experiment with their state (not run, 3 of 8, running, done) and its README.
+Every box folds with the arrow in its title. The page shows and runs, it does not manage files: there is no "save in", "rename" or "delete" for this folder, and the
+server refuses them too. "Run again" moves the old runs to `results/_deleted/` of the experiment first. More in [USER_GUIDE.md](USER_GUIDE.md).
+
 ## How it is built
 
 ```
 hpcqc/gui/server.py     standard-library HTTP server + JSON API (catalog, explain, compat, yaml, validate, run,
-                        stop, jobs, experiments, live, results, figures, system, explore, delete_experiment)
+                        stop, jobs, folders, experiment, experiments, live, results, figures, system, explore,
+                        delete_experiment)
 hpcqc/gui/system.py     machine sampler (psutil + nvidia-smi), 1 s
-hpcqc/gui/static/       index.html, style.css, charts.js (small SVG charts), app.js, explorer.js (Explore tab)
+hpcqc/gui/static/       index.html, style.css, charts.js (small SVG charts), app.js, experiments.js
+                        (Experiments tab), explorer.js (Explore tab)
 hpcqc/experiments/live.py   the event stream every run writes (output.events, default on)
 ```
 

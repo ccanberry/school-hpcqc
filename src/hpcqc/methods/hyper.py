@@ -53,6 +53,15 @@ H: dict[str, tuple] = {
                   "Published: stop when the largest gradient is below a fixed number. The right number depends on the energy scale of the problem. "
                   "Relative: compare with the start of the run; it also tells a finished run from a stuck one.", O,
                   "", {"choices": [["abs", "fixed limit (published)"], ["relative", "relative (variant)"]]}),
+    "ties": ("rules", "Equally good operators", "choice",
+             "Symmetric operators often have exactly the same score. Then rounding decides, and another computer may choose differently. "
+             "With “the first one in the list” the run is the same everywhere. “By chance” is what noise does on a real machine: use several "
+             "seeds. On graphs with equal weights the two can end very differently.", O, "",
+             {"choices": [[None, "rounding decides"], ["first", "the first one in the list"], ["random", "by chance (seed)"]]}),
+    "first_operator": ("extra", "First operator", "choice",
+                       "A growing method always goes the same way. If its run ends early, a new start brings nothing. With “drawn” the first "
+                       "operator is drawn, with a chance proportional to its slope, and everything after it is as published. Use several seeds.", O,
+                       "Published: the best one.", {"choices": [["best", "the best one (published)"], ["drawn", "drawn (seed)"]]}),
     "stop_delta": ("extra", "Relative rule: converged below", "num", "Energy spread compared with the first step.", O, "", {"when": {"stop_rule": ["relative"]}}),
     "stop_tau": ("extra", "Relative rule: stalled below", "num", "How visible the best operator still is (0 to 1).", O, "", {"when": {"stop_rule": ["relative"]}}),
     "iterations": ("stop", "Number of rounds", "int", "One round = insert gates, simplify, optimise, accept or reject.", O, "The paper shows runs of 30 to 50 rounds.", {}),
@@ -60,6 +69,10 @@ H: dict[str, tuple] = {
     "tol": ("stop", "Stop when a round gains less than", "num", "Energy gain that still counts as progress.", O, "", {}),
     "patience": ("stop", "Rounds without progress before stopping", "int", "", O, "", {}),
     "budget_evals": ("stop", "Circuit evaluations for the search", "int", "How many circuits the official code may try.", O, "The papers train far longer.", {}),
+    "slopes": ("stop", "Price of a slope during the search", "choice",
+               "A simulator gives all slopes of a circuit together with one energy, so the authors' programs count both as one evaluation. A real machine "
+               "has to measure every slope. “Measured” charges 2 per slope, as for every other method here, so the search gets far fewer steps.", O, "",
+               {"choices": [["free", "free (as in the authors' programs)"], ["measured", "2 measured values each"]]}),
     "timeout_s": ("stop", "Time limit of the search (seconds)", "int", "", O, "", {}),
     # ------------------------------------------------------------ choose
     "pool": ("choose", "Operator pool", "pool", "The building blocks the method may add.", O, "The paper's pool where it names one.", {"auto": POOL}),
@@ -80,6 +93,7 @@ H: dict[str, tuple] = {
     "dyn_gamma": ("choose", "Trial angle when testing the cost layer", "num", "", P, "Dynamic-ADAPT-QAOA, simulation parameters: 0.1.", {}),
     "dyn_delta1": ("choose", "Cost layer is dropped if its curvature is below", "num", "", O, "The paper sets 0; this is 0 up to rounding.", {}),
     "dyn_delta2": ("choose", "… and the product of slopes is above", "num", "Must be above 0: at 0, rounding noise drops every cost layer.", O, "The paper tunes it per graph between 0 and 0.0001; 1e-6 is used for all graphs.", {}),
+    "dyn_swaps": ("choose", "Make this test for swaps of two cities, too", "bool", "Only for valid tours.", O, "The paper makes the test for Pauli strings only; its proof also holds for a swap.", {}),
     "dyn_eps_E": ("stop", "Stop when a step changes the energy by less than", "num", "0 = never, it runs to the last step.", P, "Dynamic-ADAPT-QAOA, simulation parameters: 0.", {}),
     "rate": ("choose", "Average number of blocks inserted per round", "num", "", C, "github.com/matibilkis/qvans.", {}),
     "p_two": ("choose", "Share of two-qubit blocks", "num", "The rest are single-qubit blocks.", C, "github.com/matibilkis/qvans.", {}),
@@ -93,6 +107,10 @@ H: dict[str, tuple] = {
     "prune_kappa": ("remove", "Remove if the angle is below this share of the average", "num", "0.1 = ten times smaller than the recent ones.", P, "Pruned-ADAPT-VQE, Eq. 5: 0.1.", {}),
     "prune_alpha": ("remove", "Preference for old operators", "num", "Larger = early operators are removed first.", P, "Pruned-ADAPT-VQE, Sec. 3: about 10.", {"when": {"prune": ["pruned_adapt"]}}),
     "prune_zero_tol": ("remove", "An angle counts as zero below", "num", "A new operator with angle zero ends the run.", O, "The paper says: zero.", {}),
+    "prune_cycle_stop": ("remove", "Also stop when the circuit has the same operators as at an earlier time", "switch",
+                         "Ends runs that remove and add the same operators again and again.", P,
+                         "Off, as in the paper: it stops only when the last operator is removed again (Sec. 2, criterion 3).",
+                         {"when": {"prune": ["pruned_adapt"]}}),
     "prune_undo_tol": ("remove", "Put it back if the energy rises by more than", "num", "", O, "", {"when": {"prune": ["pruned_adapt_spec", "ha_adapt_placeholder", "algebraic"]}}),
     "ha_alpha": ("remove", "Removal threshold, as a share of the largest gradient", "num", "", O, "", {}),
     "ha_eps": ("stop", "Stop when the gradient norm is below", "num", "", P, "HA-ADAPT-VQE, numerical setup: 10^-4.", {}),
@@ -114,11 +132,21 @@ H: dict[str, tuple] = {
     "angle_rule": ("rules", "Angle of the new operator", "choice", "", P, "NoVa-ADAPT, Eq. 5 and 10.", {"choices": [["gradient_step", "step along the gradient"], ["newton", "Newton step"], ["exact_1d", "best angle (this thesis)"]]}),
     "nova_eta": ("angles", "Step along the gradient", "num", "New angle = minus this number times the gradient.", P, "NoVa-ADAPT: 1 (and 0.75).", {"when": {"angle_rule": ["gradient_step", "newton"]}}),
     "dt": ("angles", "Time step", "num", "Larger = faster descent, but too large and the energy can rise.", O, "", {}),
+    "f1": ("choose", "Weight of the slope in the score", "num", "The rest is the weight of the energy.", P, "AMA-QAOA+: 1/3.", {}),
+    "signed": ("choose", "Average the slopes with their sign", "bool", "Off: their size is averaged.", O, "AMA-QAOA+, Eq. 15, can be read both ways.", {}),
+    "samples": ("choose", "Random angles per score", "int", "Slope and energy are averaged over them.", P, "AMA-QAOA+: 10.", {}),
+    "train": ("angles", "Training of the angles", "choice", "", P, "AMA-QAOA+: Adam, stopped early.", {"choices": [["paper", "as in the paper (Adam, stopped early)"], ["full", "to the end, with the optimizer of the run"]]}),
+    "lr": ("angles", "Learning rate", "num", "", O, "The paper does not state it.", {}),
+    "inner_tol": ("angles", "Training stops when the energy changes less than", "num", "Three steps in a row.", P, "AMA-QAOA+: 0.01.", {}),
+    "tau": ("angles", "Factor of a step back", "num", "When the energy rises, the last angle is multiplied by this. Negative: it is also turned around.", P, "BLS-FALQON: -1/4.", {}),
+    "tries": ("angles", "Most steps back per layer", "int", "", O, "The paper has no limit; without one the method can hang.", {}),
+    "remeasure": ("angles", "Measure the slope again after a step back", "bool", "", P, "BLS-FALQON, Algorithm 3: no.", {}),
     "K": ("angles", "Strength of the feedback", "num", "", P, "FALQON-C, simulations: 1.", {}),
     "center": ("angles", "Shift the costs to average zero (tours)", "switch", "Only changes the overall phase.", O, "", {"scope": "cost"}),
     # ------------------------------------------------------------ circuit
     "p": ("circuit", "Layers", "int", "More layers can represent better solutions but have more angles.", O, "The papers use several depths.", {}),
     "layers": ("circuit", "Layers", "int", "", O, "", {}),
+    "cost": ("circuit", "Two-qubit gates", "switch", "Off: the classical control, only one angle for every node.", O, "", {}),
     "reps": ("circuit", "Copies of the pool in the circuit", "int", "Used for molecules.", O, "", {}),
     "sparsity": ("circuit", "Share of the angles that is switched off", "num", "0.5 = half of the gates are inactive at any time.", O, "The paper tunes it per circuit (Table I: 0.1 to 0.6).", {}),
     "ansatz": ("circuit", "Fixed circuit", "text", "", O, "", {}),
@@ -138,14 +166,20 @@ H: dict[str, tuple] = {
     # ------------------------------------------------------------ start
     "init_gamma": ("start", "First angle of a new cost layer", "num", "", P, "ADAPT-QAOA: 0.01, because 0 is a critical point.", {"scope": "cost"}),
     "init_beta": ("start", "First angle of a new operator", "num", "0 = the circuit starts where the last step ended.", O, "", {"scope": "cost"}),
-    "param_init": ("start", "Start angles", "choice", "", O, "", {"choices": [["linear_ramp", "ramp (like slow annealing)"], ["heuristic", "the two values below"], ["random", "random"]]}),
+    "param_init": ("start", "Start angles", "choice", "", O, "", {"choices": [["linear_ramp", "ramp (like slow annealing)"], ["heuristic", "the two values below"], ["random", "random"], ["small", "random, close to 0 (-0.1 to 0.1)"]]}),
+    "multi_angle": ("angles", "One angle per term", "bool", "Every term of the cost and of the mixer gets an angle of its own (ma-QAOA): fewer layers, many more angles.", O, "Off: plain QAOA.", {}),
     "gamma": ("start", "Start angle of the cost layers", "num", "", O, "", {}),
     "beta": ("start", "Start angle of the mixer layers", "num", "", O, "", {}),
     "init_seed": ("start", "Random start of the first layer: seed", "int", "", O, "", {"auto": "automatic: fixed start values"}),
     "init_scale": ("start", "Spread of the random start angles", "num", "", O, "", {}),
+    "start": ("start", "Start angles of a new layer", "choice", "Multi-angle QAOA has many angles, so the training can end in different valleys.", O,
+              "Random angles as in the usual tests; the published start at multiples of π/8 solved no more of our calibration graphs.",
+              {"choices": [["small", "random, close to 0"], ["ramp", "ramp of QAOA (like slow annealing)"], ["eighths", "random multiples of π/8"]]}),
+    "free": ("circuit", "Every bond has its own angles", "switch", "Off: all bonds of the same kind share one angle.", O, "Off, as in the paper. On: more angles, fewer layers.", {}),
     "init_range": ("start", "Start angles are random up to ±", "num", "", P, "AHWO-QAOA: uniform in (-0.1, 0.1).", {}),
     "init": ("start", "Start angles", "choice", "", P, "PECT, Sec. II.", {"choices": [["small", "small (-0.1 to 0.1)"], ["wide", "wide (0 to 4π)"]]}),
     "epsilon": ("start", "Start angle of new gates (±)", "num", "", C, "github.com/matibilkis/qvans.", {}),
+    "disturb": ("start", "Chance to disturb all angles before a training", "num", "0 = never, as in the paper. The program of the authors uses 0.5.", C, "github.com/matibilkis/qvans (variational.py); the paper does not mention it.", {}),
     # ------------------------------------------------------------ additions of this thesis
     "gamma0_unit": ("extra", "Trial angle measured in", "choice",
                     "Operators are ranked after a small cost step, the trial angle. In units of the energy spread, the ranking stays the same when all costs are multiplied by 10.", O, "", {"choices": [["abs", "plain angle (published)"], ["dH0", "units of the problem's energy spread"]]}),
@@ -199,6 +233,14 @@ SPECIAL: dict[tuple[str, str], tuple] = {
     ("falqon", "layers"): (O, "The paper's Fig. 4 shows 400 layers."),
     ("falqon_c", "layers"): (O, "The paper uses 200 layers."),
     ("falqon_c", "gamma"): (O, "", "Penalty for breaking a constraint", None),
+    ("hva", "layers"): (O, "", None, "0 = one more layer per step. A number = a circuit of this length, trained once."),
+    ("ma_qaoa", "layers"): (O, "", None, "0 = one more layer per step. A number = a circuit of this length, trained once."),
+    ("ma_qaoa", "dt"): (O, "", "Size of the start ramp", "Only for the start “ramp”: the first angles grow from 0 to this value."),
+    ("xqaoa", "layers"): (O, "", None, "The paper uses one layer. 0 = one more layer per step."),
+    ("xqaoa", "mixer"): (P, "XQAOA, Fig. 3: X = Y is the best of the three.", "Rotations on every node", None, {
+        "kind": "choice", "choices": [["x=y", "X and Y with one angle"], ["xy", "X and Y, two angles"], ["y", "only Y"]]}),
+    ("xqaoa", "start"): (P, "XQAOA: random start values.", "Start angles", None, {
+        "choices": [["random", "anywhere on the circle"], ["small", "random, close to 0"]]}),
     ("ahwo_qaoa", "p_max"): (O, "", "Most operators", None),
 }
 AUTO = {("falqon_c", "gamma"): "automatic: the penalty weight of the problem"}
@@ -218,7 +260,8 @@ RULE_OF = {
 # settings a method inherits from the ADAPT loop and never reads
 _NO_POOL = {"pool", "repeat", "select", "step_rule", "gamma0", "gamma0_unit", "pool_filter", "eps", "stop_rule", "ceo_variant",
             "stall_escape", "sat_stop", "cost_layer"}  # fmt: skip
-UNUSED = {"qaoa_layerwise": _NO_POOL, "random_adapt": {"eps", "gamma0", "gamma0_unit", "stop_rule", "stall_escape"}}
+UNUSED = {"qaoa_layerwise": _NO_POOL | {"ties", "first_operator"}, "ha_adapt": {"first_operator"},
+          "random_adapt": {"eps", "gamma0", "gamma0_unit", "stop_rule", "stall_escape", "ties", "first_operator"}}  # fmt: skip
 
 
 # The thesis experiments are built into the ADAPT loop. Where one has no effect, or would break the run, the GUI shows
@@ -273,15 +316,24 @@ def not_for(spec) -> list[dict]:
             for k in SWITCHES if k not in spec.params]  # fmt: skip
 
 
+def _of_a_plugin(name, default) -> tuple:
+    """A setting that is not in the table: it belongs to a method of the user."""
+    kinds = {bool: "switch", int: "int", float: "num"}
+    more = {"kind": kinds.get(type(default), "text")}
+    return "rules", name.replace("_", " ").capitalize(), more["kind"], "A setting of this plugin.", O, "", more
+
+
 def describe(spec) -> list[dict]:
     """One record per parameter of a method (see the module text)."""
     out = []
     for name in spec.params:
-        group, label, kind, text, src, note, more = H[name]
+        group, label, kind, text, src, note, more = H.get(name) or _of_a_plugin(name, spec.params[name])
         sp = SPECIAL.get((spec.name, name))
         if sp:
             src, note = sp[0], sp[1]
             label, text = (sp[2] or label, sp[3] or text) if len(sp) > 2 else (label, text)
+            more = {**more, **(sp[4] if len(sp) > 4 else {})}  # its own choices
+            kind = more.get("kind", kind)
         r = {"name": name, "label": label, "help": text, "group": group, "kind": kind, "src": src, "note": note}
         r.update({k: more[k] for k in ("choices", "scope", "auto") if k in more})
         rule = next((c for start, c in RULE_OF.items() if name.startswith(start)), {})

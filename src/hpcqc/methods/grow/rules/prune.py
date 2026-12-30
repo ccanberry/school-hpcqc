@@ -7,8 +7,9 @@ pruned_adapt  Vaquero-Sabater et al. 2025 (arXiv:2504.04652), Sec. 3, Eq. 2-5, A
               iteration; no re-optimisation and no undo (the energy is re-evaluated once, 1 unit).
               Stops (paper Sec. 2, criteria 1 and 3): the newest operator's optimised coefficient is zero
               (|theta| < 1e-8), or the removed operator is the newest one (the ansatz is back to its previous form,
-              so the same operator would be selected and removed again). Ours: criterion 3 also fires when the
-              ansatz after a removal equals any earlier form (H4 showed a 2-cycle A,B -> B -> B,A -> A -> A,B).
+              so the same operator would be selected and removed again). `prune_cycle_stop` (ours, off): also stop when
+              the ansatz after a removal has the same operators as at any earlier time (H4 showed a 2-cycle A,B -> B ->
+              B,A -> A -> A,B). It was always on before 27 December 2026 and also ended runs that still improved.
               For QAOA-type layers theta is the mixer angle and the removed layer's gamma is added to the next
               cost layer (our extension; the paper is VQE only).
 pruned_adapt_spec  the spec 7 rule (the pre-2026-12-08 implementation): among operators older than the last m
@@ -22,6 +23,13 @@ algebraic     pruned_adapt_spec, but remove only if the removal does not shrink 
 from __future__ import annotations
 
 import numpy as np
+
+from hpcqc.core.ties import best
+
+
+def _fixed(pol):
+    """chance only decides between new operators; between equally good candidates for removal the first one goes"""
+    return "first" if pol.p["ties"] == "random" else pol.p["ties"]
 
 
 def _mixer_slot(L):
@@ -64,7 +72,7 @@ def apply(rule, pol, s, ctx):
         allb = np.array([abs(_beta(s, i)) for i in range(n)])
         x = np.arange(1, n + 1) / n
         f = np.exp(-pol.p["prune_alpha"] * x) / np.maximum(allb, 1e-150) ** 2
-        i = int(np.argmax(f))
+        i = best(f, _fixed(pol))
         thr = pol.p["prune_kappa"] * float(np.mean(allb[-m:]))
         rec.update(candidate=s.layers[i].name, position=i + 1, value=float(allb[i]), f=float(f[i]), threshold=thr)
         if allb[i] >= thr:
@@ -79,7 +87,9 @@ def apply(rule, pol, s, ctx):
             pol._prune_stop = "the last operator was removed (Vaquero-Sabater 2025 criterion 3)"
         sig = tuple(L.name for L in s.layers)
         seen = pol.__dict__.setdefault("_prune_seen", set())
-        if sig in seen:  # criterion 3 generalised (ours): the ansatz repeats an earlier form -> add/remove cycle
+        if (
+            pol.p["prune_cycle_stop"] and sig in seen
+        ):  # criterion 3 generalised (ours): the ansatz repeats an earlier form -> add/remove cycle
             pol._prune_stop = "the ansatz returned to an earlier form (criterion 3, generalised to cycles)"
         seen.add(sig)
         s.info["prune"] = rec
@@ -88,7 +98,7 @@ def apply(rule, pol, s, ctx):
         return s
     if rule in ("pruned_adapt_spec", "algebraic"):
         betas = np.array([abs(_beta(s, i)) for i in old])
-        j = int(np.argmin(betas))
+        j = best(-betas, _fixed(pol))
         i = old[j]
         thr = pol.p["prune_kappa"] * float(np.mean([abs(_beta(s, k)) for k in recent]))
         rec.update(candidate=s.layers[i].name, value=float(betas[j]), threshold=thr)
@@ -113,7 +123,7 @@ def apply(rule, pol, s, ctx):
             x[off + sl] = 0.0
             dE.append(ctx.engine.energy(ops, x, pr.psi0, pr.H) - s.E)
         ctx.budget.charge("expectation", len(old))
-        j = int(np.argmin(dE))
+        j = best(-np.array(dE), _fixed(pol))
         i = old[j]
         rec.update(candidate=s.layers[i].name, value=float(dE[j]), threshold=tau)
         if dE[j] >= tau:

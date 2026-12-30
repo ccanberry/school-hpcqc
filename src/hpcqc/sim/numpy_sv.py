@@ -94,6 +94,11 @@ def cand_grads(psi, H, gens, Hpsi=None):
     return _stack_host(xp, out)
 
 
+def step(gen, theta, psi):
+    """exp(-i theta G) applied to one state (the trial state with a new cost layer)."""
+    return gen.expm(theta, psi)
+
+
 def feedback_step(Hp, drivers, betas, dt, psi, H):
     """One FALQON-type layer prod_j exp(-i beta_j dt H_j) exp(-i dt H_p) on psi, then the next feedback signals
     A_j = 2 Im <psi|H_p H_j|psi>. Returns (psi, E = <H>, A) on the host."""
@@ -197,8 +202,13 @@ def pool_metric(psi, gens, full=True):
     """Geo-ADAPT pool metric F_jk = Re<psi|G_j G_k|psi> - <G_j><G_k> (spec 7) on the trial state psi."""
     psi = D.put(psi)
     xp = D.xp_of(psi)
-    V = xp.stack([g.matvec(psi) for g in gens])  # rows G_j psi
-    ex = xp.real(V.conj() @ psi)  # <G_j>   (= <psi|G_j psi>)
-    if full:
-        return D.host(xp.real(V.conj() @ V.T) - xp.outer(ex, ex))
-    return D.host(xp.real(xp.einsum("ij,ij->i", V.conj(), V)) - ex**2)
+    # the diagonal in blocks of at most 256 MB: with 18 qubits the vectors of all operators together need 3 GB
+    k = len(gens) if full else max(1, (1 << 24) // psi.size)
+    out = []
+    for i in range(0, len(gens), k):
+        V = xp.stack([g.matvec(psi) for g in gens[i : i + k]])  # rows G_j psi
+        ex = xp.real(V.conj() @ psi)  # <G_j>   (= <psi|G_j psi>)
+        if full:
+            return D.host(xp.real(V.conj() @ V.T) - xp.outer(ex, ex))
+        out.append(D.host(xp.real(xp.einsum("ij,ij->i", V.conj(), V)) - ex**2))
+    return np.concatenate(out) if out else np.zeros(0)

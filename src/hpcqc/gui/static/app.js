@@ -137,6 +137,8 @@ async function initConfigure() {
   $$("#m-fams button").forEach((c) => c.onclick = () => { S.fam = c.dataset.f || null; $$("#m-fams button").forEach((x) => x.classList.toggle("on", x === c)); renderMethodList(); });
   $("#m-search").oninput = renderMethodList;
   $("#m-variants").onchange = renderMethodList;
+  $("#m-import").onclick = importMethod;
+  $("#m-file").onchange = async (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) sendMethod(f.name, await f.text()); };
   // problem step
   $("#p-search").oninput = renderPresets;
   $("#p-all").onchange = renderPresets;
@@ -169,12 +171,22 @@ async function initConfigure() {
   $("#btn-run").onclick = run;
   $("#y-edit").onclick = toggleYaml;
   $("#y-load").onchange = loadConfigFile;
-  const cfgs = await api.get("/api/configs");
-  $("#y-load").innerHTML = `<option value="">load a saved config…</option>` + cfgs.map((c) => `<option>${esc(c.path)}</option>`).join("");
+  await renderConfigList();
   renderMethodList(); renderMethods(); renderProblems(); goStep(0);
   S.defaults = snapshotSettings();
   api.get("/api/presets").then((r) => { S.presetCompat = r; renderPresets(); renderSummary(); }).catch((e) => toast("could not check the presets: " + e.message, true));
 }
+
+/* the saved configs, grouped: the numbered experiments first, then the examples and your own */
+async function renderConfigList() {
+  const groups = new Map();
+  for (const c of await api.get("/api/configs")) { if (!groups.has(c.group)) groups.set(c.group, []); groups.get(c.group).push(c); }
+  $("#y-load").innerHTML = `<option value="">load a saved config…</option>` + [...groups].map(([g, cs]) => `<optgroup label="${esc(g)}">${cs.map((c) => `<option value="${esc(c.path)}">${esc(c.name)}</option>`).join("")}</optgroup>`).join("");
+}
+/* A prepared config (from the experiments folder) runs as its own file, with its results next to it, as long as the
+   steps still say the same. Changed, it is an experiment of your own: configs/gui/ and results/. */
+const home = () => (S.home && S.home.steps === JSON.stringify(stepsCfg()) ? S.home : null);
+const inExperiments = (dir) => /^experiments(\/|$)/.test(String(dir || ""));  // files there are managed in the file browser
 
 /* ---------------------------------------------------------------- navigation */
 function stepBlock(i) {
@@ -232,7 +244,7 @@ function renderMethodList() {
     n++;
     const fit = methodFits(m.name);
     html += `<button class="tile ${selected.has(m.name) ? "sel" : ""} ${fit.ok ? "" : "dim"}" data-m="${m.name}" title="${esc(fit.ok ? m.doc : fit.why)}">
-      <span class="tt"><span class="nm">${esc(m.name)}</span>${m.variant ? `<span class="badge var">variant</span>` : ""}<span class="tick">✓</span></span>
+      <span class="tt"><span class="nm">${esc(m.name)}</span>${m.variant ? `<span class="badge var">variant</span>` : ""}${m.plugin ? `<span class="badge t-general">plugin</span>` : ""}<span class="tick">✓</span></span>
       <span class="ds">${docHtml(m)}</span><span class="rf row"><span>${esc(refText(m.reference))}</span><span class="spacer"></span><span class="badge t-${m.task}" title="${esc(taskOf(m).tip)}">${taskOf(m).badge}</span></span></button>`;
   }
   $("#m-list").innerHTML = html || `<div class="empty">no method matches</div>`;
@@ -247,6 +259,31 @@ async function pickMethodTile(name) {
     S.started = null;
   }
   toggleMethod(name);
+}
+/* a method of your own: a Python file that registers it. The server checks it in a program of its own first */
+async function importMethod() {
+  const a = await ask("A method is a <b>Python file</b>. It is checked, kept in the folder <b>plugins/methods</b>, and then works like all others.<br><br>It is a program and can do everything that you can do on this computer. <b>Import only files that you trust.</b>",
+    [["file", "Choose a file", "a file ending in .py that registers one or more methods"], ["template", "Download a template", "a short working example to change"]]);
+  if (a === "file") $("#m-file").click();
+  if (a === "template") { const l = document.createElement("a"); l.href = "/static/method_template.py"; l.download = "my_method.py"; l.click(); }
+}
+async function sendMethod(name, code, replace) {
+  toast(`checking ${name} …`);
+  let r;
+  try { r = await api.post("/api/import_method", { name, code, replace: !!replace }); } catch (e) { return toast("not imported: " + e.message, true); }
+  if (r.exists) {
+    if (await ask(`<b>${esc(r.exists)}</b> is there already${r.methods.length ? ` (${esc(r.methods.join(", "))})` : ""}.`, [["yes", "Replace it", "the old file stays as .bak in the same folder"]])) return sendMethod(name, code, true);
+    return;
+  }
+  if (!r.ok) return toast(`not imported: ${r.why}`, true);
+  [S.cat, S.presetCompat] = await Promise.all([api.get("/api/catalog"), api.get("/api/presets")]);
+  S.compat = {}; S.problems.filter((p) => !p.spec.preset).forEach(fetchCompat); renderPresets(); renderSummary();
+  for (const m of S.methods) m.meta = S.cat.methods.find((x) => x.name === m.name) || m.meta;
+  $("#m-search").value = r.methods.length === 1 ? r.methods[0] : ""; S.fam = null; S.mtask = null;
+  $$("#m-fams button, #m-task button").forEach((b, i) => b.classList.remove("on"));
+  $$("#m-fams, #m-task").forEach((g) => g.firstElementChild && g.firstElementChild.classList.add("on"));
+  renderMethodList();
+  toast(`imported: ${r.methods.join(", ")} (${r.file})`);
 }
 function ask(html, options) {
   return new Promise((done) => {
@@ -285,15 +322,16 @@ function leaveYamlMode() {
   $("#y-edit").textContent = "edit by hand"; $("#y-mode").textContent = "generated from your choices";
 }
 function resetChoices() {
-  S.methods = []; S.problems = []; S.compat = {}; S.opt = { name: "bfgs", edits: {} }; S.device = "auto"; S.started = null;
+  S.methods = []; S.problems = []; S.compat = {}; S.opt = { name: "bfgs", edits: {} }; S.device = "auto"; S.started = null; S.home = null; S.description = "";
   leaveYamlMode();
   for (const [id, v] of Object.entries(S.defaults || {})) setSetting(id, v);
   S.nameTouched = false; $("#y-load").value = "";
   syncSettingViews();
   renderMethodList(); renderMethods(); renderPresets(); renderProblems(); changed(); goStep(0);
 }
-/* a saved config fills steps 1-4 (replacing the current choices); what the steps cannot show stays in the file */
-function applyCfg(cfg, path) {
+/* a saved config fills steps 1-4 (replacing the current choices). What the steps cannot show stays in the file: the
+   server compares both, and if they differ, Run uses the file as it is */
+async function applyCfg(cfg, path) {
   const left = [];
   const methods = [];
   for (const e of cfg.methods || []) {
@@ -328,18 +366,24 @@ function applyCfg(cfg, path) {
   if (d.monitor && "enabled" in d.monitor) setSetting("#c-monitor", d.monitor.enabled);
   setSetting("#c-noise", !!nz.enabled);
   for (const [k, id] of [["p2", "#c-noise-p2"], ["p1", "#c-noise-p1"], ["readout", "#c-noise-ro"], ["trajectories", "#c-noise-b"], ["every_step", "#c-noise-steps"]]) if (k in nz) setSetting(id, nz[k]);
-  if (cfg.output && "plots" in cfg.output) setSetting("#c-plots", cfg.output.plots);
-  const known = new Set(["name", "seeds_policy", "problems", "methods", "optimizers", "backend", "budget", "diagnostics", "output"]);
+  const out = cfg.output || {}, dir = String(out.dir || "").replace(/\/\{name\}$/, "");
+  if ("plots" in out) setSetting("#c-plots", out.plots);
+  const prepared = inExperiments(path) && inExperiments(dir);
+  if (!prepared && dir && dir !== "results") left.push(`output folder ${dir}`);
+  S.description = cfg.description || "";
+  const known = new Set(["name", "description", "seeds_policy", "problems", "methods", "optimizers", "backend", "budget", "diagnostics", "output"]);
   for (const k of Object.keys(cfg)) if (!known.has(k)) left.push(`setting “${k}”`);
   syncSettingViews();
   S.problems.filter((p) => !p.spec.preset).forEach(fetchCompat);
   S.started = path;
+  if (prepared) S.home = { path, dir: out.dir, steps: JSON.stringify(stepsCfg()) };
   $("#y-load").value = "";
   renderMethodList(); renderMethods(); renderPresets(); renderProblems(); changed(); goStep(0);
+  if (!left.length) try { left.push(...(await api.post("/api/compare_config", { path, cfg: buildCfg() })).differ); } catch (e) { left.push("(not compared: " + e.message + ")"); }
   if (left.length) {  // keep the file as it is: Run uses its text
     toggleYaml(); $("#y-text").value = S.loadedYaml; $("#y-mode").textContent = `loaded ${path}: Run uses this text`;
     toast(`Loaded ${path}. The steps cannot show: ${left.join(", ")}. Run uses the file as it is (step 5, edited by hand).`, true);
-  } else toast(`Loaded ${path}: steps 1–4 are filled. Check them, then Run in step 5.`);
+  } else toast(`Loaded ${path.replace(/^.*\//, "")}: steps 1–4 are filled. Check them, then Run in step 5.${S.description ? "\n" + S.description : ""}`);
 }
 function toggleMethod(name) {
   const i = S.methods.findIndex((m) => m.name === name);
@@ -422,15 +466,17 @@ function runMenu(ev, id) {
     [busy ? "Run again (still running)" : "Run again…", () => runAgain(r.dir, [r]), busy ? "off" : ""],
     lacksDla(r) ? ["Run dim(DLA) now", () => addDla([r])] : [dlaState(r), null, "off"],
     ["Open folder in file browser", () => openFolder(r.dir)],
-    [busy ? "Delete run (still running)" : "Delete run…", () => deleteRuns([id]), busy ? "off" : "danger"],
+    ...(inExperiments(r.dir) ? [] : [[busy ? "Delete run (still running)" : "Delete run…", () => deleteRuns([id]), busy ? "off" : "danger"]]),
     ...(known ? [["", null, "sep"], ...METHOD_TABS.map(([k, t]) => [`${t} (${lb.m})`, () => methodPanel(lb.m, k), "", k])] : []),
   ]);
 }
 function folderMenu(ev, dir) {
   const d = S.results.dirs.find((x) => x.dir === dir);
-  const busy = !!(d && d.running), run = (t, f) => (busy ? [t.replace("…", "") + " (still running)", null, "off"] : [t, f]);
+  // the jobs are asked for every 2 s; the folder list only every 8 s, and not while its box has the focus
+  const busy = S.jobsAll ? S.jobsAll.some((j) => j.state === "running" && j.dir === dir) : !!(d && d.running);
+  const run = (t, f) => (busy ? [t.replace("…", "") + " (still running)", null, "off"] : [t, f]);
   const n = d ? Math.max(d.runs, d.live) : 0, here = S.live.dir === dir && $("#view-live").classList.contains("active");
-  popupMenu(ev, `Folder ${dir.replace(/^results\//, "")}${n ? ` · ${n} run${n === 1 ? "" : "s"}` : ""}`, [
+  popupMenu(ev, `Folder ${expName(dir)}${n ? ` · ${n} run${n === 1 ? "" : "s"}` : ""}`, [
     ...(here ? [] : [["Open in Live", () => openLive(dir)]]),
     ["Add all its runs to the graphs", () => { if (!S.live.dir) openLive(dir); else { switchView("live"); addFolder(dir); } }],
     ["Show its table in Results", () => { S.results.sel = new Set([dir]); S.results.dirsKey = null; switchView("results"); renderDirList(); autoCompare(); }],
@@ -440,8 +486,7 @@ function folderMenu(ev, dir) {
     run("Run dim(DLA) now (runs without it)", () => addDlaFolder(dir)),
     run("Continue its unfinished runs…", () => runAgain(dir)),
     run("Run all its runs again…", () => runAgain(dir, null, true)),
-    ["", null, "sep"],
-    d && d.running ? ["Delete folder (still running)", null, "off"] : ["Delete folder…", () => deleteExperiment(dir, d ? Math.max(d.runs, d.live) : 0), "danger"],
+    ...(inExperiments(dir) ? [] : [["", null, "sep"], busy ? ["Delete folder (still running)", null, "off"] : ["Delete folder…", () => deleteExperiment(dir, d ? Math.max(d.runs, d.live) : 0), "danger"]]),
   ]);
 }
 /* dim(DLA) for finished runs that were made without it (hpcqc add-dla): nothing is run again, only the dim(DLA) graph
@@ -952,8 +997,11 @@ function autoName() {
   return name;
 }
 function nameHint() {
-  const n = $("#c-name").value.trim(), there = S.results.dirs.some((d) => d.dir.toLowerCase() === `results/${n}`.toLowerCase());
-  $("#c-out-hint").innerHTML = n ? (there ? `<span class="warn-text">This name exists already: runs with the same settings replace the old ones. Choose another name to keep both.</span>` : `Results go to <code>results/${esc(n)}</code>.`) : "";
+  const n = $("#c-name").value.trim(), h = home(), to = h ? h.dir.replace("{name}", n) : `results/${n}`;
+  const there = S.results.dirs.some((d) => d.dir.toLowerCase() === to.toLowerCase());
+  $("#y-cli").textContent = `hpcqc run ${h ? h.path : `configs/gui/${n || "<name>"}.yaml`}`;
+  const own = S.home && !h ? ` You changed <code>${esc(S.home.path)}</code>: this is now an experiment of your own, the prepared one stays as it is.` : "";
+  $("#c-out-hint").innerHTML = n ? (there ? `<span class="warn-text">${h ? "This prepared experiment has results already: running it here replaces them." : "This name exists already: runs with the same settings replace the old ones. Choose another name to keep both."}</span>` : `Results go to <code>${esc(to)}</code>.`) + own : "";
 }
 
 /* ---------------------------------------------------------------- step 4: run settings */
@@ -1043,8 +1091,13 @@ function renderSummary() {
 
 /* ---------------------------------------------------------------- config, validation, run */
 function buildCfg() {
+  const cfg = stepsCfg(), h = home();
+  if (h) cfg.output = { dir: h.dir, ...cfg.output };
+  return cfg;
+}
+function stepsCfg() {
   const num = (id) => { const v = parseVal($(id).value); return typeof v === "number" ? v : null; };
-  const cfg = { name: $("#c-name").value.trim() || autoName() };
+  const cfg = { name: $("#c-name").value.trim() || autoName(), ...(S.description ? { description: S.description } : {}) };
   const sp = $("#c-seeds").value;
   cfg.seeds_policy = sp === "null" ? null : sp;
   cfg.problems = S.problems.map(problemSpec);
@@ -1139,6 +1192,7 @@ async function run() {
     const r = await api.post("/api/run", payload());
     if (!r.ok) { renderValidation({ ok: false, errors: r.errors }); return; }
     S.started = (r.job && r.job.config) || r.name || "the last experiment";  // the next method click asks: new or edit
+    renderConfigList();  // its file is in the list from now on
     if (r.queued) { queued(r); return; }
     toast(`started: ${r.job.config}`);
     await refreshDirs();
@@ -1216,7 +1270,7 @@ async function refreshDirs(fresh) {
   const key = cur + JSON.stringify(dirs);
   if (key === S.results.dirsKey) return;  // nothing new: leave the lists (scroll position, keyboard focus) alone
   S.results.dirsKey = key;
-  $("#l-dir").innerHTML = `<option value="">choose a result folder…</option>` + S.results.dirs.map((d) => `<option value="${esc(d.dir)}" ${d.dir === cur ? "selected" : ""}>${d.running ? "● " : ""}${esc(d.dir)}  (${Math.max(d.runs, d.live)} run${Math.max(d.runs, d.live) === 1 ? "" : "s"})</option>`).join("");
+  $("#l-dir").innerHTML = `<option value="">choose a result folder…</option>` + S.results.dirs.map((d) => `<option value="${esc(d.dir)}" ${d.dir === cur ? "selected" : ""}>${d.running ? "● " : ""}${esc(expName(d.dir))}  (${Math.max(d.runs, d.live)} run${Math.max(d.runs, d.live) === 1 ? "" : "s"})</option>`).join("");
   renderDirList();
 }
 /* Browse a folder. The runs in the graphs stay. force = an experiment was just started into this folder: the graphs
@@ -1397,7 +1451,7 @@ function runLabel(run) {
   const seed = (rid.match(/-s(\d+)$/) || [])[1];
   return { m, p, pool, seed, group: rid.replace(/-s\d+$/, "").replace(/^[^-]+-/, ""), exp: expName(run.dir) };
 }
-const expName = (d) => String(d || "").replace(/^results\//, "");
+const expName = (d) => String(d || "").replace(/^results\//, "").replace(/^experiments\/([^/]+)\/results(\/|$)/, "$1/");
 /* the method part of a run id "<experiment>-<problem>-<method[settings]>-<optimizer>-s<seed>" (no problem, no seed) */
 function methodKey(r) { const g = runLabel(r).group, parts = g.split("-"); return parts.length >= 3 ? parts.slice(1).join("-") : g; }
 
@@ -1894,6 +1948,7 @@ function initCollapsibles() {
       card.classList.toggle("collapsed", on);
       b.textContent = on ? "▸" : "▾"; b.title = on ? "show" : "hide"; b.setAttribute("aria-expanded", String(!on));
       if (card.id === "l-runs-card") card.closest(".live-grid").classList.toggle("runs-off", on);  // the charts take the room
+      if (card.id === "e-list-card") card.closest(".e-grid").classList.toggle("list-off", on);  // the README takes the room
     };
     const toggle = () => { const on = !card.classList.contains("collapsed"); saved[card.id] = on; localStorage.setItem("hpcqc-collapsed", JSON.stringify(saved)); apply(on); };
     apply(!!saved[card.id]);
@@ -1904,7 +1959,7 @@ function initCollapsibles() {
 
 /* ================================================================== RESULTS */
 async function deleteExperiment(dir, n) {
-  if (!confirm(`Delete the experiment "${dir.replace(/^results\//, "")}" (${n} run${n === 1 ? "" : "s"})?\n\nThe folder is moved to results/_deleted/; you can restore it from there, or empty that folder to free the space.`)) return;
+  if (!confirm(`Delete the experiment "${expName(dir)}" (${n} run${n === 1 ? "" : "s"})?\n\nThe folder is moved to ${dir.replace(/(^|\/)results\/.*$/, "$1results")}/_deleted/; you can restore it from there, or empty that folder to free the space.`)) return;
   try { const r = await api.post("/api/delete_experiment", { dir }); toast(`moved to ${r.moved_to}`); }
   catch (e) { toast("delete: " + e.message, true); return; }
   S.results.sel.delete(dir);
@@ -1929,7 +1984,7 @@ function initResults() {
 function renderDirList() {
   const q = ($("#r-search").value || "").toLowerCase();
   const ds = S.results.dirs.filter((d) => !q || d.dir.toLowerCase().includes(q));
-  $("#r-dirs").innerHTML = ds.map((d) => `<label class="dir"><input type="checkbox" data-d="${esc(d.dir)}" ${S.results.sel.has(d.dir) ? "checked" : ""}><span class="p" title="${esc(d.dir)}">${d.running ? "● " : ""}${esc(d.dir.replace(/^results\//, ""))}</span><span class="faint">${Math.max(d.runs, d.live)}</span></label>`).join("") || `<div class="empty">no result folders</div>`;
+  $("#r-dirs").innerHTML = ds.map((d) => `<label class="dir"><input type="checkbox" data-d="${esc(d.dir)}" ${S.results.sel.has(d.dir) ? "checked" : ""}><span class="p" title="${esc(d.dir)}">${d.running ? "● " : ""}${esc(expName(d.dir))}</span><span class="faint">${Math.max(d.runs, d.live)}</span></label>`).join("") || `<div class="empty">no result folders</div>`;
   $$("#r-dirs .dir").forEach((row) => row.oncontextmenu = (e) => { e.stopPropagation(); folderMenu(e, $("input", row).dataset.d); });
   $$("#r-dirs input").forEach((i) => i.onchange = () => { i.checked ? S.results.sel.add(i.dataset.d) : S.results.sel.delete(i.dataset.d); $("#r-sel").textContent = S.results.sel.size ? `${S.results.sel.size} selected` : ""; autoCompare(); });
 }
@@ -2017,6 +2072,7 @@ function switchView(v) {
   if (location.hash.slice(1) !== v) history.replaceState(null, "", "#" + v);
   if (v === "live") { S.live.dirty = true; renderLive(); renderMachine(); }
   if (v === "results") refreshDirs().then(() => refreshDirs(true));  // instant from the server's last scan, then a new scan
+  if (v === "experiments") window.renderExperiments?.();
   if (v === "explore") { window.refreshExploreDirs?.().then(() => window.refreshExploreDirs(true)); window.renderExplore?.(); }
 }
 async function pollJobs() {
@@ -2029,13 +2085,13 @@ async function main() {
   document.documentElement.dataset.theme = saved;
   $("#theme").onclick = () => { const t = theme() === "dark" ? "light" : "dark"; document.documentElement.dataset.theme = t; localStorage.setItem("hpcqc-theme", t); S.live.dirty = true; renderLive(); renderMachine(); };
   $$("nav.tabs button").forEach((b) => b.onclick = () => switchView(b.dataset.view));
-  window.addEventListener("hashchange", () => { const v = location.hash.slice(1); if (["configure", "live", "results", "explore"].includes(v)) switchView(v); });
+  window.addEventListener("hashchange", () => { const v = location.hash.slice(1); if (["configure", "experiments", "live", "results", "explore"].includes(v)) switchView(v); });
   $("#drawer-close").onclick = closeDrawer; $("#drawer-bg").onclick = closeDrawer;
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeDrawer(); });
   $("#meters").onclick = () => { openDrawer("Machine", "", "machine"); renderMachineDrawer(); };
   initLive(); initResults(); initCollapsibles();
   const tab = location.hash.slice(1);
-  if (["live", "results", "explore"].includes(tab)) switchView(tab);  // show the tab of the address at once, fill it after
+  if (["experiments", "live", "results", "explore"].includes(tab)) switchView(tab);  // show the tab of the address at once, fill it after
   refreshDirs();
   const linked = new URLSearchParams(location.search).get("dir");  // deep link: ?dir=<result folder> opens it in Live
   if (linked) openLive(linked);

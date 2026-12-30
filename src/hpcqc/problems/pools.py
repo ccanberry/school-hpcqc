@@ -55,6 +55,21 @@ def multi_qubit(n):
     return out
 
 
+def multi_qubit_no_sum_y(n):
+    """The list of Zhu 2022 without the sum of all Y. Only to explain a result (idea 20), not a published pool."""
+    return [g for g in multi_qubit(n) if g.name != "sumY"]
+
+
+def multi_qubit_no_zz(n):
+    """The list of Zhu 2022 as Ugale 2026 (Q3SAT-GPT, ADAPT.jl) uses it: without the sum of all Y and without the
+    strings Z_i Z_j, which do nothing to a cost made of Z. Same order as in the first test of 22 December 2026."""
+    out = [single(n, f"{B}{q}") for B in "XY" for q in range(n)] + [sum_x(n)]
+    for i, j in itertools.combinations(range(n), 2):
+        for B, C in (("X", "X"), ("Y", "Y"), ("Y", "Z"), ("Z", "Y"), ("X", "Y"), ("Y", "X"), ("X", "Z"), ("Z", "X")):
+            out.append(single(n, f"{B}{i}{C}{j}"))
+    return out
+
+
 def multi_qubit_z2(n):
     """Zhu et al. 2022 Sec. II B as used in the paper: P_multi restricted to the strings that commute with
     F = X^{(x)n} (even number of Y and Z): {X_i} U {sumX} U {X_iX_j, Y_iY_j, Z_iZ_j, Y_iZ_j, Z_iY_j}. The removed
@@ -108,11 +123,28 @@ def ring_xy(n, pairs):
     return PauliSum("ringXY", n, terms)
 
 
+def tiled_chain(n, periodic=False):
+    """Van Dyke 2024 (2206.14215), list for the XXZ chain with Jz >= 1: on every three neighbouring spins one X, one Y,
+    and nothing or a Z on the third spin (IXY, IYX, XYI, YXI, XIY, YIX, ZXY,
+    ZYX, XYZ, YXZ, XZY, YZX), moved along the chain; on a ring also across its end."""
+    out = {}
+    for i in range(n if periodic else n - 2):
+        w = [(i + k) % n for k in range(3)]
+        for a, b, c in ((0, 1, 2), (1, 2, 0), (0, 2, 1)):
+            for p, q in (("X", "Y"), ("Y", "X")):
+                for z in ("", "Z"):
+                    t = sorted([(w[a], p), (w[b], q)] + ([(w[c], z)] if z else []))
+                    out["".join(f"{o}{k}" for k, o in t)] = None
+    return [single(n, k) for k in out]
+
+
 def qubit_pools(n):
     """Pools available on every n-qubit problem."""
     return {
         "multi_qubit": partial(multi_qubit, n),
         "multi_qubit_z2": partial(multi_qubit_z2, n),
+        "multi_qubit_no_sum_y": partial(multi_qubit_no_sum_y, n),
+        "multi_qubit_no_zz": partial(multi_qubit_no_zz, n),
         "qubit_minimal": partial(qubit_minimal, n),
         "x_single": partial(x_single, n),
         "zhu_single": partial(zhu_single, n),
@@ -131,6 +163,7 @@ POOL_DOC = {
     "x_plus": "{X_i} U {sumX} (spec 6.4)",
     "x_mixer": "standard mixer sumX only (fixed control)",
     "hea_pauli": "Pauli pool (Y_i, ZY, YZ, XY, YX)",
+    "tiled": "Van Dyke 2024 list for spin chains: strings on three neighbouring spins with one X and one Y",
     "exchange": "qubit exchange pool: (XY-YX)/2, (XX+YY)/2 per pair",
     "fermionic": "spin-conserving singles+doubles A = T - T^dag (spec 6.5)",
     "qubit": "Tang 2021 qubit pool: JW strings, Z removed, odd #Y (spec 6.5)",

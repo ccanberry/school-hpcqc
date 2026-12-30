@@ -51,8 +51,11 @@ can be used, or benchmarked, without the rest.
 
   It also provides `get` (with a "did you mean"), `compatible`, `make_policy` (unknown parameters are an error)
   and `by_family`.
-- **`methods/catalog.py`** is the only place where methods are registered. One `_m(...)` call per method.
+- **`methods/catalog.py`** holds the methods of the program. One `_m(...)` call per method.
   Variants are the same class with other parameter values.
+- **`plugins/methods/`** (outside `src/`, ignored by git) holds methods of your own. `methods/plugins.py` checks a file before
+  it is kept there; `registry.load_plugin` loads it. A plugin with a mistake is left out with a message. Start from
+  `gui/static/method_template.py`.
 - **`methods/explain.py`** builds `hpcqc explain` from the catalogue entry and the docstrings of exactly the rule
   functions the method's parameters select. The explanation is therefore always the code's own description.
 
@@ -92,6 +95,7 @@ behave the same from any directory.
 | variable | effect |
 |---|---|
 | `HPCQC_ROOT` | move the root |
+| `HPCQC_EXPERIMENTS`, `HPCQC_PLUGINS` | the folders `experiments/` and `plugins/` |
 | `HPCQC_CACHE` | molecule cache, default `~/.cache/hpcqc` |
 | `HPCQC_THREADS` | BLAS threads, default 1 |
 | `HPCQC_DEVICE`, `HPCQC_GPU_MIN_DIM` | engine device |

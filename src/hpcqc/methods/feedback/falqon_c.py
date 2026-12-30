@@ -4,7 +4,6 @@ import numpy as np
 
 from hpcqc.core.policy import Layer
 from hpcqc.methods.feedback.falqon import FalqonPolicy
-from hpcqc.sim import numpy_sv as sv
 
 
 class FalqonC(FalqonPolicy):
@@ -23,7 +22,7 @@ class FalqonC(FalqonPolicy):
         s = super().init_state(ctx)
         parts = getattr(pr, "parts", None)
         if not parts:
-            raise ValueError("falqon_c needs a problem with separate cost and penalty parts (one-hot TSP)")
+            raise ValueError("falqon_c needs a problem with separate cost and penalty parts (one-hot TSP, qcbo)")
         from hpcqc.core.generators import PauliSum
 
         g = parts["penalty_weight"] if self.p["gamma"] is None else float(self.p["gamma"])
@@ -53,9 +52,9 @@ class FalqonC(FalqonPolicy):
                 meta={"cost": True, "count_zero": True},
             )
         )
-        s.psi, s.E, _ = sv.feedback_step(self.Hp, self.drivers, self.betas, dt, s.psi, ctx.problem.H)
-        A = np.asarray(sv.cand_grads(s.psi, self.L, self.drivers))  # <i[H_m^(p), L]> = 2 Im <L H_m^(p)>
-        ctx.budget.charge("falqon_feedback", len(self.drivers))
+        s.psi, s.E, _ = ctx.engine.feedback_step(self.Hp, self.drivers, self.betas, dt, s.psi, ctx.problem.H)
+        A = np.asarray(ctx.engine.cand_grads(s.psi, self.L, self.drivers))  # <i[H_m^(p), L]> = 2 Im <L H_m^(p)>
+        ctx.budget.charge("falqon_feedback", 2 * len(self.drivers))  # each value is the slope of one driver
         self.betas = -self.p["K"] * A
         s.info["feedback"] = {"A_max": float(np.max(np.abs(A))), "beta_next": [round(float(b), 5) for b in self.betas]}
         return s

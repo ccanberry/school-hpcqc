@@ -31,6 +31,8 @@ from __future__ import annotations
 import numpy as np
 
 from hpcqc.core.policy import Candidate, Layer, Policy, State
+from hpcqc.core.ties import best as best_of
+from hpcqc.core.ties import not_smaller, ranking
 from hpcqc.problems.base import default_cost_layer, default_pmax
 from hpcqc.sim import numpy_sv as sv
 
@@ -54,6 +56,8 @@ class AdaptPolicy(Policy):
         pool=None,
         cost_layer="auto",
         select="gradient",
+        ties=None,  # equally good operators: None = rounding, "first" = first in the pool, "random" (core/ties.py)
+        first_operator="best",  # "drawn": the first one is drawn (seed), with a chance proportional to its slope
         step_rule="single",
         gamma0=0.01,
         init_gamma=0.01,
@@ -99,6 +103,7 @@ class AdaptPolicy(Policy):
         prune_alpha=10.0,
         prune_zero_tol=1e-8,
         prune_undo_tol=1e-6,
+        prune_cycle_stop=False,
         ha_alpha=0.1,
         angle_rule="gradient_step",
         nova_eta=1.0,
@@ -114,6 +119,7 @@ class AdaptPolicy(Policy):
         dyn_delta1=1e-10,
         dyn_delta2=1e-6,
         dyn_eps_E=0.0,
+        dyn_swaps=False,  # the test of Dynamic-ADAPT-QAOA also for a swap of two cities (see _dynamic_scores)
         stall_escape=None,
         stall_tau=1e-4,
         stall_delta=0.01,
@@ -157,7 +163,16 @@ class AdaptPolicy(Policy):
         self._reuse_left = 0
         self._last_order = None
         self._fb = None  # feedback mode: (drivers, betas)
+        self._drawn = (None, None)
         return State(pr)
+
+    def _draw(self, s, count):
+        """ties = "random": one random order of the candidates per step, the same for every rule of this step"""
+        if self.p["ties"] != "random":
+            return None
+        if self._drawn[0] != (s.step, count):
+            self._drawn = ((s.step, count), self.rng.permutation(count))
+        return self._drawn[1]
 
     # ------------------------------------------------------------ saturation stop (P4d)
     def _check_saturation(self, s, ctx):
@@ -211,8 +226,8 @@ class AdaptPolicy(Policy):
                 meta={"cost": True, "count_zero": True},
             )
         )
-        s.psi, s.E, A = sv.feedback_step(Hp, drivers, betas, dt, s.psi, pr.H)
-        ctx.budget.charge("falqon_feedback", len(drivers))
+        s.psi, s.E, A = ctx.engine.feedback_step(Hp, drivers, betas, dt, s.psi, pr.H)
+        ctx.budget.charge("falqon_feedback", 2 * len(drivers))  # each value is the slope of one driver
         self._fb = (drivers, -A)
         s.info["feedback"] = {"A_max": float(np.max(np.abs(A))) if len(A) else 0.0, "drivers": len(drivers)}
         return s
@@ -267,7 +282,7 @@ class AdaptPolicy(Policy):
 
     def trial_state(self, s, ctx):
         if self.cost_layer:
-            return ctx.problem.HC.expm(self.p["gamma0"] * self._gunit, s.psi)
+            return ctx.engine.step(ctx.problem.HC, self.p["gamma0"] * self._gunit, s.psi)
         return s.psi
 
     def score(self, s, cands, ctx):
@@ -288,7 +303,7 @@ class AdaptPolicy(Policy):
         if self.p["step_rule"] == "dynamic" and self.cost_layer:
             return self._dynamic_scores(s, cands, gens, ctx)
         psi_t = self.trial_state(s, ctx)
-        g = sv.cand_grads(psi_t, pr.H, gens)
+        g = ctx.engine.cand_grads(psi_t, pr.H, gens)
         ctx.budget.charge("pool_candidate", 2 * len(cands))
         self._g = g
         self._relative(psi_t, np.abs(g), cands, s, ctx)
@@ -337,7 +352,7 @@ class AdaptPolicy(Policy):
             return np.abs(g)  # no operator of this pool has the closed form: go on with the gradient
         ctx.budget.charge("expectation", n_eval)
         self._esc = {"theta": theta, "drop": drop}
-        j = int(np.argmax(drop))
+        j = best_of(drop, self.p["ties"], self._draw(s, len(cands)))
         s.info["extra"] = {"stall_escape": f"stalled (max s = {float(np.max(self._rel)):.2e}, dH/dH0 = "
                            f"{self._dH / self._dH0:.3g}): energy scores on {n_eval} candidates, best "
                            f"{cands[j].name} drop {drop[j]:.4g} at theta = {theta[j]:.4g}"}
@@ -355,14 +370,18 @@ class AdaptPolicy(Policy):
         Paper settings: delta1 = 0, delta2 in (0, 1e-4) tuned per graph. Here delta1 = 1e-10 and delta2 = 1e-6: with
         delta2 = 0 rounding noise (B * D about 1e-17 instead of 0) passes the test and all cost layers are dropped
         (FINDINGS 22.1; any delta2 from 1e-8 to 1e-4 gives the same runs). Stop when |E_(p-1) - E_p| < eps
-        (eps = 0, depth P = 12). The max|g| < eps stop is ours."""
+        (eps = 0, depth P = 12). The max|g| < eps stop is ours.
+        The paper makes the test for Pauli strings only ("if A_p is a Pauli-string"). On valid tours the operators swap
+        two cities, so there it is never made and every step gets a cost layer. The proof (App. B) uses only A^2 = 1
+        and that H = H- + H+ splits into parts that commute and anticommute with A, and with each other. This also holds
+        for a swap P and a diagonal H, with H+ = (H - P H P) / 2: dyn_swaps = True makes the test there, too (ours)."""
         pr = ctx.problem
         H = pr.HC
-        g0 = sv.cand_grads(s.psi, H, gens)
+        g0 = ctx.engine.cand_grads(s.psi, H, gens)
         ctx.budget.charge("pool_candidate", 2 * len(cands))
-        jm = int(np.argmax(np.abs(g0)))
+        jm = best_of(np.abs(g0), self.p["ties"], self._draw(s, len(cands)))
         A = gens[jm]
-        info = None
+        info, Hp = None, None
         if getattr(A, "kind", "") == "pauli" and len(A.terms) == 1 and getattr(H, "kind", "") == "pauli":
             _, xa, za = A.terms[0]
             plus = [(c, x, z) for c, x, z in H.terms if (bin((int(xa) & int(z)) ^ (int(za) & int(x))).count("1") & 1)]
@@ -370,33 +389,40 @@ class AdaptPolicy(Policy):
                 from hpcqc.core.generators import PauliSum
 
                 Hp = PauliSum("H+", H.n, plus)
-                psi = s.psi
-                v = Hp.matvec(psi)
-                w = Hp.matvec(v)
-                u = Hp.matvec(w)
-                Apsi = A.matvec(psi)
-                B = float((1j * np.vdot(Apsi, v)).real)
-                C = float(np.vdot(Apsi, w).real)
-                Dd = float((1j * np.vdot(Apsi, u)).real)
-                ctx.budget.charge("expectation", 3)
-                info = f"A_p={A.name} B={B:.4g} C={C:.4g} D={Dd:.4g}"
-                if abs(C) <= self.p["dyn_delta1"] and B * Dd > self.p["dyn_delta2"]:
-                    self._dyn = {"with_cost": False}
-                    self._g = g0
-                    self._relative(s.psi, np.abs(g0), cands, s, ctx)
-                    s.info["extra"] = {"dynamic": info + " -> gamma* = 0 is a local minimum: mixer only"}
-                    sc = np.zeros(len(cands))
-                    sc[jm] = abs(g0[jm])
-                    return sc
+        elif self.p["dyn_swaps"] and A.kind == "perm" and A.involutory and H.kind == "diag":
+            from hpcqc.core.generators import Diagonal
+
+            h = (H.diag - H.diag[A.perm]) / 2
+            Hp = Diagonal("H+", h) if np.any(h) else None
+        if Hp is not None:
+            psi = s.psi
+            v = Hp.matvec(psi)
+            w = Hp.matvec(v)
+            u = Hp.matvec(w)
+            Apsi = A.matvec(psi)
+            B = float((1j * np.vdot(Apsi, v)).real)
+            C = float(np.vdot(Apsi, w).real)
+            Dd = float((1j * np.vdot(Apsi, u)).real)
+            ctx.budget.charge("expectation", 3)
+            info = f"A_p={A.name} B={B:.4g} C={C:.4g} D={Dd:.4g}"
+            if abs(C) <= self.p["dyn_delta1"] and B * Dd > self.p["dyn_delta2"]:
+                self._dyn = {"with_cost": False}
+                self._g = g0
+                self._relative(s.psi, np.abs(g0), cands, s, ctx)
+                s.info["extra"] = {"dynamic": info + " -> gamma* = 0 is a local minimum: mixer only"}
+                sc = np.zeros(len(cands))
+                sc[jm] = abs(g0[jm])
+                return sc
         gt = self.p["dyn_gamma"]
-        gp = sv.cand_grads(H.expm(gt, s.psi), H, gens)
-        gm = sv.cand_grads(H.expm(-gt, s.psi), H, gens)
+        gp = ctx.engine.cand_grads(ctx.engine.step(H, gt, s.psi), H, gens)
+        gm = ctx.engine.cand_grads(ctx.engine.step(H, -gt, s.psi), H, gens)
         ctx.budget.charge("pool_candidate", 4 * len(cands))
         sc = np.maximum(np.abs(gp), np.abs(gm))
         self._relative(s.psi, sc, cands, s, ctx)
-        j = int(np.argmax(sc))
-        self._g = np.where(np.abs(gp) >= np.abs(gm), gp, gm)
-        self._dyn = {"with_cost": True, "gamma_init": gt if abs(gp[j]) >= abs(gm[j]) else -gt}
+        j = best_of(sc, self.p["ties"], self._draw(s, len(cands)))
+        plus = not_smaller(np.abs(gp), np.abs(gm), self.p["ties"])
+        self._g = np.where(plus, gp, gm)
+        self._dyn = {"with_cost": True, "gamma_init": gt if plus[j] else -gt}
         s.info["extra"] = {
             "dynamic": (info or f"A_p={A.name} not a Pauli string / no anticommuting terms")
             + f" -> cost + mixer, re-scored at gamma = +-{gt:g}: {cands[j].name}"
@@ -485,10 +511,16 @@ class AdaptPolicy(Policy):
             # symmetry ties (e.g. T(1,2) ~ T(3,4) under tour reversal) are broken by rounding noise, which depends on
             # the cost scale: treat scores equal to 10 relative digits as tied (stable sort: first index wins)
             key = np.round(scores / (float(np.max(np.abs(scores))) or 1.0), 10)
-        order = np.argsort(-key, kind="stable")
+        order = ranking(key, self.p["ties"], self._draw(s, len(cands)))
+        drawn = self.p["first_operator"] == "drawn" and not s.layers
+        if drawn:  # by the slopes, not by the scores: Dynamic-ADAPT-QAOA gives a score to its best operator only
+            w = np.nan_to_num(np.abs(np.asarray(g, float)), posinf=0.0)
+            k = int(self.rng.choice(len(w), p=w / w.sum())) if w.sum() > 0 else int(order[0])
+            order = np.concatenate([[k], order[order != k]])
         self._last_order = order
         top = [[cands[i].name, float(scores[i]), float(g[i])] for i in order[:10]]
-        s.info["selection"] = {"top": top, "rule": sel, "max_grad": float(np.max(np.abs(g))),
+        rule = sel + (", first operator drawn" if drawn else "")
+        s.info["selection"] = {"top": top, "rule": rule, "max_grad": float(np.max(np.abs(g))),
                                "grad_norm": float(np.linalg.norm(g))}
         if self._rel is not None:
             s.info["selection"].update(max_rel=float(np.max(self._rel)), dH=self._dH, dH0=self._dH0)
@@ -535,6 +567,8 @@ class AdaptPolicy(Policy):
 
             chosen = tetris_pick(cands, g, order, self.p["tetris_eps"])
             s.info["extra"] = {"tetris": ", ".join(f"{c.name}{list(c.gens[0].support)}" for c in chosen)}
+            if self.p["ceo_variant"] == "mixed":  # CEO-ADAPT-VQE* with all its parts (Ramoa 2025, Sec. II C 3)
+                chosen = [self._ceo_mvp(s, c, ctx) for c in chosen]
             return chosen, None
         best = cands[int(order[0])]
         if sel == "dla_cap":
@@ -558,7 +592,7 @@ class AdaptPolicy(Policy):
         qes = c.gens[0].meta.get("qes") or []
         if len(qes) < 2:
             return c
-        gq = sv.cand_grads(self.trial_state(s, ctx), ctx.problem.H, qes)
+        gq = ctx.engine.cand_grads(self.trial_state(s, ctx), ctx.problem.H, qes)
         nz = [q for q, v in zip(qes, gq) if abs(v) > self.p["ceo_zero_tol"]]
         info = s.info.get("extra") or {}
         if len(nz) < 2:

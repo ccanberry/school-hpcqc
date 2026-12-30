@@ -12,18 +12,28 @@ The paper rule of each method is written in the docstring of its class / rule mo
 
 from hpcqc.methods.feedback.falqon import FalqonPolicy, FqaPolicy, FqaPoolPolicy
 from hpcqc.methods.feedback.falqon_c import FalqonC
+from hpcqc.methods.feedback.large_steps import BlsFalqon, SoFalqon
 from hpcqc.methods.grow.adapt import AdaptPolicy
 from hpcqc.methods.grow.ahwo import AhwoPolicy
+from hpcqc.methods.grow.ama import AmaPolicy
 from hpcqc.methods.grow.dropout import DropoutPolicy
 from hpcqc.methods.grow.ha_adapt import HaAdaptPolicy
 from hpcqc.methods.grow.pect import PectPolicy
 from hpcqc.methods.grow.vans import VansPolicy
 from hpcqc.methods.registry import add
 from hpcqc.methods.search.adapter_base import AdapterPolicy
-from hpcqc.methods.static.qaoa import HeaVqePolicy, LayerwisePolicy, QaoaPolicy
+from hpcqc.methods.static.qaoa import (
+    HeaVqePolicy,
+    HvaPolicy,
+    LayerwisePolicy,
+    MaQaoaPolicy,
+    QaoaPolicy,
+    UccsdPolicy,
+    XqaoaPolicy,
+)
 
 ALL = {"qubit", "feasible", "molecule"}  # every problem kind
-COST = {"maxcut", "tsp", "chain", "feasible"}  # problems with a cost Hamiltonian H_C
+COST = {"maxcut", "tsp", "chain", "feasible", "qcbo", "nae3sat", "maxsat", "qubo"}  # problems with a cost Hamiltonian H_C
 
 
 def _m(
@@ -83,6 +93,54 @@ _m(
     code="this repo",
     doc="layerwise QAOA: one fixed-mixer layer per step, re-optimise all",
     demo=("maxcut6", {}, "one fixed-mixer layer per step, r rises step by step"),
+    dla="fixed",
+)
+_m(
+    "uccsd",
+    UccsdPolicy,
+    0,
+    applies={"molecule"},
+    ref="Peruzzo 2014, as the rival in Grimsley 2019",
+    code="this repo",
+    doc="UCCSD: all single and double excitations at once, one Trotter step, all angles trained together",
+    demo=("h4", {}, "a fixed circuit from chemistry, no growth"),
+    proxy={"molecule": "adapt_vqe[fermionic]"},
+    dla="fixed",
+)
+_m(
+    "ma_qaoa",
+    MaQaoaPolicy,
+    0,
+    applies={"maxcut", "qubo", "chain"},
+    ref="Herrman 2022",
+    code="this repo",
+    doc="Multi-angle QAOA: the circuit of QAOA with an angle of its own for every edge and every node",
+    demo=("maxcut6", {}, "a fixed circuit with many angles, no growth"),
+    proxy={"maxcut": "qaoa_layerwise"},
+    dla="fixed",
+)
+_m(
+    "xqaoa",
+    XqaoaPolicy,
+    0,
+    applies={"maxcut", "qubo"},
+    ref="Vijendran 2024",
+    code="this repo",
+    doc="XQAOA: multi-angle QAOA with a Y rotation on every node; one layer, many starts",
+    demo=("maxcut6", {}, "its two-qubit gates switch themselves off"),
+    proxy={"maxcut": "qaoa_layerwise"},
+    dla="fixed",
+)
+_m(
+    "hva",
+    HvaPolicy,
+    0,
+    applies={"spin"},
+    ref="Wiersema 2020",
+    code="this repo",
+    doc="Hamiltonian variational ansatz: the parts of the spin Hamiltonian in turn, one more layer per step, all angles trained",
+    demo=("heis6", {}, "a fixed circuit from physics, no growth"),
+    proxy={"maxcut": "qaoa_layerwise"},
     dla="fixed",
 )
 _m(
@@ -343,13 +401,27 @@ _m(
     "ahwo_qaoa",
     AhwoPolicy,
     1,
-    applies={"onehot"},
+    applies={"onehot", "qcbo"},
     ref="Hao 2026",
     code="paper (Sec. III C, Fig. 2, Eq. 9, 12)",
     doc="AHWO-QAOA: multi-angle QAOA, mixer sum grows by Hamming Weight Operators",
     needs={"feasible_start"},
     demo=("tsp4xy", {}, "multi-angle QAOA, mixer sum grows; feasibility stays exactly 1"),
     proxy={"maxcut": "adapt_qaoa[multi_qubit]"},
+)
+
+_m(
+    "ama_qaoa_plus",
+    AmaPolicy,
+    1,
+    applies={"mis"},
+    ref="Ni 2024",
+    code="paper (Algorithm 1, Table I); its code link is dead",
+    doc="AMA-QAOA+: layers of constraint-keeping moves, chosen by average slope and energy at random angles",
+    needs={"feasible_start"},
+    demo=("mis8", {}, "every answer obeys the rule; several moves per layer"),
+    proxy={"maxcut": "adapt_qaoa[multi_qubit]"},
+    rounds=30,
 )
 
 # ----------------------------------------------------------------------------------------------------
@@ -430,6 +502,7 @@ _m(
     DropoutPolicy,
     2,
     applies=COST,
+    needs={"cost_terms"},
     ref="Wang 2023",
     code="tensorcircuit tutorial (ported)",
     doc="QAOA with clause-thinned cost layers",
@@ -455,7 +528,7 @@ _m(
 _m(
     "nova_adapt",
     AdaptPolicy,
-    3,
+    1,  # chooses like ADAPT-VQE; only the angle comes from feedback
     applies=ALL,
     ref="Tang 2024",
     code="paper (Sec. III, Eq. 5)",
@@ -467,7 +540,7 @@ _m(
 _m(
     "nova_adapt_newton",
     AdaptPolicy,
-    3,
+    1,  # chooses like ADAPT-VQE; only the angle comes from feedback
     applies=ALL,
     ref="Tang 2024",
     code="paper (Eq. 10)",
@@ -479,7 +552,7 @@ _m(
 _m(
     "nova_adapt_linesearch",
     AdaptPolicy,
-    3,
+    1,  # chooses like ADAPT-VQE; only the angle comes from feedback
     applies=ALL,
     ref="this repo",
     code="variant (not in the paper)",
@@ -492,12 +565,38 @@ _m(
     "falqon",
     FalqonPolicy,
     3,
-    applies={"chain", "feasible", "maxcut", "spin", "tsp"},
+    applies={"chain", "feasible", "maxcut", "qcbo", "qubo", "spin", "tsp"},
     ref="Magann 2022",
     code="cross-check PennyLane FALQON demo",
     doc="FALQON: beta_{k+1} = -<i[H_d, H_p]>, no optimiser",
     demo=("maxcut6", {"layers": 200}, "beta_k+1 = -A_k; E falls layer by layer"),
     proxy={"molecule": "fqa"},
+    dla="fixed",
+    rounds=400,
+)
+_m(
+    "so_falqon",
+    SoFalqon,
+    3,
+    applies={"chain", "feasible", "maxcut", "qcbo", "qubo", "spin", "tsp"},
+    ref="Arai 2025",
+    code="paper (Eq. 11-13 of Huang 2026, Algorithm 2)",
+    doc="SO-FALQON: second-order feedback angle, larger time steps",
+    demo=("maxcut6", {"layers": 60, "dt": 0.1}, "larger steps: two more quantities are measured per layer"),
+    proxy={"maxcut": "falqon", "tsp": "falqon"},
+    dla="fixed",
+    rounds=400,
+)
+_m(
+    "bls_falqon",
+    BlsFalqon,
+    3,
+    applies={"chain", "feasible", "maxcut", "qcbo", "qubo", "spin", "tsp"},
+    ref="Huang 2026",
+    code="paper (Algorithm 3)",
+    doc="BLS-FALQON: FALQON that takes a step back when the energy rises",
+    demo=("maxcut6", {"layers": 60, "dt": 0.1}, "when E rises, the last angle is turned around and made 4 times smaller"),
+    proxy={"maxcut": "falqon", "tsp": "falqon"},
     dla="fixed",
     rounds=400,
 )
@@ -547,7 +646,7 @@ _m(
     "falqon_c",
     FalqonC,
     3,
-    applies={"onehot"},
+    applies={"onehot", "qcbo"},
     ref="Rahman 2024",
     code="paper (Sec. 3, Eq. 13, 15)",
     doc="FALQON-C: cost-only circuit, feedback on L = H_c + gamma * penalty",
@@ -622,6 +721,7 @@ _m(
     code="tensorcircuit applications (DQAS)",
     doc="Family 4: dqas (adapter)",
     demo=("h2", {"budget_evals": 2000}, "differentiable architecture search"),
+    params={"slopes": "free"},
 )
 _m(
     "evqe",
@@ -642,4 +742,5 @@ _m(
     code="github.com/mit-han-lab/torchquantum",
     doc="Family 4: quantumnas (adapter)",
     demo=("h2", {"budget_evals": 2000}, "SuperCircuit + evolutionary sub-circuit"),
+    params={"slopes": "free"},
 )

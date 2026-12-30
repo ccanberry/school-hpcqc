@@ -114,3 +114,23 @@ def test_tours_without_qubits_are_refused_clearly():
     pr = make_problem({"preset": "tsp4f"})
     with pytest.raises(ValueError, match="without qubits"):
         PennyLaneEngine("default.qubit").energy([], [], pr.psi0, pr.H)
+
+
+def test_the_simulator_is_one_setting(tmp_path):
+    """The same config with PennyLane: same operators, same energy; tours without qubits are left out with a reason."""
+    from hpcqc.experiments.config import expand, load_config
+    from hpcqc.experiments.runner import engine_factor, run_one
+
+    raw = {"name": "t", "problems": [{"preset": "maxcut6"}, {"preset": "tsp4f"}],
+           "methods": [{"name": "adapt_qaoa", "params": {"p_max": 3, "ties": "first"}}],
+           "diagnostics": {"dla": {"enabled": False}, "metric_rank": False}}  # fmt: skip
+    out = {}
+    for engine, device in (("numpy", "cpu"), ("pennylane", "lightning.qubit")):
+        cfg = load_config({**raw, "backend": {"engine": engine, "device": device}})
+        runs, skipped = expand(cfg)
+        assert len(runs) == (2 if engine == "numpy" else 1) and engine_factor(cfg) == (1 if engine == "numpy" else 20)
+        assert engine == "numpy" or "no qubits" in skipped[0][2]
+        r = run_one(runs[0], cfg, verbosity=0, out_dir=str(tmp_path / engine))
+        out[engine] = ([x["name"] for x in r["layers"]], r["final"]["E"])
+        assert r["backend"]["engine"] == engine
+    assert out["numpy"][0] == out["pennylane"][0] and abs(out["numpy"][1] - out["pennylane"][1]) < 1e-9

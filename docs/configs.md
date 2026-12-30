@@ -28,7 +28,8 @@ optimizers:                        # one run per optimizer for methods that use 
 backend: {engine: numpy, device: auto, sequential: true}   # device cpu | gpu | auto (GPU from 2^15 amplitudes)
                                          # sequential: true (default) = GPU runs one after another (one card), CPU
                                          # runs in parallel up to --jobs (default 20); false = 2 GPU runs at a time
-                                         # or {engine: pennylane, device: lightning.qubit, interface: autograd}
+                                         # or {engine: pennylane, device: lightning.qubit}: PennyLane computes the whole run
+                                         # (GUI: step 4, Simulator; not for tours with valid tours only)
 budget: {B: null, max_wall_s: null}      # B: measurement units per run (null = log only); max_wall_s: time limit
 
 diagnostics:

@@ -16,7 +16,7 @@ const api = {
 };
 const S = {
   cat: null, problems: [], methods: [], fam: null, compat: {}, uid: 0,
-  yamlMode: false, device: "auto",
+  yamlMode: false, device: "auto", engine: "numpy",
   // runs: every loaded run, keyed "<folder>::<run id>"; picked: the runs in the graphs (any folder), in the order added;
   // feeds: per folder what the page has read so far; focus: the active run (the detail panels show it)
   live: { dir: null, feeds: {}, runs: {}, order: [], picked: [], slots: {}, auto: null, dropped: new Set(), cleared: false, focus: null, focusPinned: false, step: null, metric: "auto", jobs: [], dirty: true },
@@ -151,6 +151,8 @@ async function initConfigure() {
   S.opt = { name: "bfgs", edits: {} };
   $("#c-opt").onchange = () => { S.opt = { name: $("#c-opt").value, edits: {} }; renderOptimizer(); changed(); };
   $("#h-reset").onclick = () => { if (!confirm("Set every hyperparameter back to its default?")) return; S.methods.forEach((m) => { m.edits = {}; }); S.opt = { name: "bfgs", edits: {} }; $("#c-opt").value = "bfgs"; renderHyper(); changed(); };
+  $$("#c-engine button").forEach((b) => b.onclick = () => { S.engine = b.dataset.v; syncEngine(); changed(); });
+  syncEngine();
   $$("#c-device button").forEach((b) => b.onclick = () => { S.device = b.dataset.v; $$("#c-device button").forEach((x) => x.classList.toggle("on", x === b)); changed(); });
   $("#c-seq").onchange = changed;
   $("#c-jobs").oninput = () => { S.jobsTouched = true; $("#c-jobs-v").textContent = $("#c-jobs").value; changed(); };
@@ -303,7 +305,17 @@ function setSetting(id, v) {
   const e = $(id); if (!e) return;
   if (e.type === "checkbox") e.checked = !!v; else e.value = v === null || v === undefined ? "" : v;
 }
+/* which program computes every state, energy and slope of a run. PennyLane runs on its own fast CPU simulator */
+function syncEngine() {
+  const pl = S.engine === "pennylane";
+  $$("#c-engine button").forEach((x) => x.classList.toggle("on", x.dataset.v === S.engine));
+  $("#c-engine-hint").textContent = pl
+    ? "PennyLane computes every state, energy and slope of the run: a second opinion, about 20 times slower with 6 to 10 qubits. Learned methods always use their own program."
+    : "The built-in simulator: exact, and fast for small problems.";
+  $("#c-device").classList.toggle("off", pl);
+}
 function syncSettingViews() {
+  syncEngine();
   $("#c-dla-more").classList.toggle("hidden", !$("#c-dla").checked);
   $("#c-noise-more").classList.toggle("hidden", !$("#c-noise").checked);
   $$("#c-device button").forEach((x) => x.classList.toggle("on", x.dataset.v === S.device));
@@ -316,7 +328,7 @@ function leaveYamlMode() {
   $("#y-edit").textContent = "edit by hand"; $("#y-mode").textContent = "generated from your choices";
 }
 function resetChoices() {
-  S.methods = []; S.problems = []; S.compat = {}; S.opt = { name: "bfgs", edits: {} }; S.device = "auto"; S.started = null; S.home = null; S.description = "";
+  S.methods = []; S.problems = []; S.compat = {}; S.opt = { name: "bfgs", edits: {} }; S.device = "auto"; S.engine = "numpy"; S.started = null; S.home = null; S.description = "";
   leaveYamlMode();
   for (const [id, v] of Object.entries(S.defaults || {})) setSetting(id, v);
   S.nameTouched = false;
@@ -349,7 +361,8 @@ async function applyCfg(cfg, path, text) {  // text: an imported file (it has no
   setSetting("#c-name", cfg.name || ""); S.nameTouched = !!cfg.name;
   if ("seeds_policy" in cfg) setSetting("#c-seeds", cfg.seeds_policy === null ? "null" : cfg.seeds_policy);
   const b = cfg.backend || {}, bu = cfg.budget || {}, d = cfg.diagnostics || {}, dla = d.dla || {}, nz = d.noise || {};
-  S.device = b.device || "auto";
+  S.engine = b.engine === "pennylane" ? "pennylane" : "numpy";
+  S.device = S.engine === "numpy" ? b.device || "auto" : "auto";
   if ("sequential" in b) setSetting("#c-seq", b.sequential);
   setSetting("#c-wall", bu.max_wall_s); setSetting("#c-budget", bu.B);
   if ("enabled" in dla) setSetting("#c-dla", dla.enabled);
@@ -1053,7 +1066,7 @@ const estimate = debounce(async () => {
     <table class="tbl est-tbl"><tr><th>method</th><th>problem</th><th class="r">qubits</th><th>device</th><th class="r">no DLA</th><th class="r">with DLA</th></tr>${rows}</table>
     ${v.runs.length > 40 ? `<div class="hint">first 40 of ${v.runs.length} runs shown</div>` : ""}
     <div class="hint">Click one of the two to choose. This is the longest it can take (every run goes to its last step); most runs stop earlier.</div>
-    ${v.skipped.length ? `<div class="hint" style="margin-top:6px">${v.skipped.length} method × problem pair(s) skipped: the method cannot run on that problem.</div>` : ""}`;
+    ${v.skipped.length ? `<div class="hint" style="margin-top:6px">${v.skipped.length} method × problem pair(s) skipped, for example: ${esc(v.skipped[0])}</div>` : ""}`;
 
   $$("#r-est .est-opt").forEach((b) => b.onclick = () => setDla(b.dataset.dla === "1"));
 }, 300);
@@ -1070,7 +1083,7 @@ function renderSummary() {
     ["Method", S.methods.length ? chips(S.methods.map((m) => m.name + (Object.keys(m.edits).length ? " *" : ""))) : `<span class="faint">not chosen</span>`, 0],
     ["Problem", S.problems.length ? chips(S.problems.map((p) => (p.spec.preset || p.spec.type) + (Object.keys(p.edits).length ? " *" : ""))) : `<span class="faint">not chosen</span>`, 1],
     ["Hyperparameters", S.methods.length ? (changedText() === "all at default" ? `<span class="faint">all at default</span>` : `<span class="chip static">${changedText()}</span>`) : `<span class="faint">–</span>`, 2],
-    ["Run settings", `${S.device === "auto" ? "automatic" : S.device.toUpperCase()} · ${jobs} at a time${$("#c-wall").value ? " · at most " + esc($("#c-wall").value) + " s each" : ""}${$("#c-budget").value ? " · budget " + esc($("#c-budget").value) : ""} · ${[$("#c-dla").checked ? "dim(DLA)" : null, $("#c-rank").checked ? "metric rank" : null].filter(Boolean).join(", ") || "no extra measurements"}`, 3],
+    ["Run settings", `${S.engine === "pennylane" ? "PennyLane" : S.device === "auto" ? "automatic" : S.device.toUpperCase()} · ${jobs} at a time${$("#c-wall").value ? " · at most " + esc($("#c-wall").value) + " s each" : ""}${$("#c-budget").value ? " · budget " + esc($("#c-budget").value) : ""} · ${[$("#c-dla").checked ? "dim(DLA)" : null, $("#c-rank").checked ? "metric rank" : null].filter(Boolean).join(", ") || "no extra measurements"}`, 3],
   ];
   $("#w-sum").innerHTML = rows.map(([k, v, s]) => `<div class="sum-row" data-s="${s}"><div class="k">${k}</div><div class="v">${v}</div></div>`).join("") +
     `<div class="sum-est">${est && est.ok ? `<div class="big-num">${est.runs.length}<span> run${est.runs.length === 1 ? "" : "s"}</span></div><div class="muted">≈ ${fmtT(wallTime(est, jobs, "est_s"))} wall time</div>` : est && !est.ok ? `<div class="alert bad" title="${esc(est.errors[0] || "")}">${esc(est.errors[0] || "")}</div>` : `<div class="hint">run count and time appear once a method and a problem are chosen</div>`}</div>`;
@@ -1078,7 +1091,7 @@ function renderSummary() {
   $("#ws-0").textContent = S.methods.map((m) => m.name).join(", ");
   $("#ws-1").textContent = S.problems.map((p) => p.spec.preset || p.spec.type).join(", ");
   $("#ws-2").textContent = S.methods.length && S.problems.length ? changedText() : "";
-  $("#ws-3").textContent = S.methods.length && S.problems.length ? `${S.device === "auto" ? "automatic" : S.device.toUpperCase()}, ${jobs} at a time` : "";
+  $("#ws-3").textContent = S.methods.length && S.problems.length ? `${S.engine === "pennylane" ? "PennyLane" : S.device === "auto" ? "automatic" : S.device.toUpperCase()}, ${jobs} at a time` : "";
   $("#ws-4").textContent = est && est.ok ? `${est.runs.length} runs` : "";
 }
 
@@ -1102,7 +1115,7 @@ function stepsCfg() {
     return e;
   });
   cfg.optimizers = [{ name: S.opt.name, ...Object.fromEntries(OPTIMIZER[S.opt.name].fields.map(([k, , , d]) => [k, k in S.opt.edits ? S.opt.edits[k] : d])) }];
-  cfg.backend = { engine: "numpy", device: S.device, sequential: $("#c-seq").checked };
+  cfg.backend = { engine: S.engine, device: S.engine === "pennylane" ? "lightning.qubit" : S.device, sequential: $("#c-seq").checked };
   cfg.budget = { B: num("#c-budget"), max_wall_s: num("#c-wall") };
   cfg.diagnostics = {
     dla: { enabled: $("#c-dla").checked, worker: $("#c-dla-worker").checked, time_cap_s: num("#c-dla-cap") ?? 30, ...($("#c-dla-dev").value !== "auto" ? { backend: $("#c-dla-dev").value } : {}) },
@@ -1875,6 +1888,7 @@ function renderNow() {
 
 function deviceBadge(r) {
   const used = r.header && r.header.backend && r.header.backend.device_used;
+  if (r.header && r.header.backend && r.header.backend.engine === "pennylane") return ` <span class="badge" data-tip="PennyLane computed every state, energy and slope of this run (${esc(r.header.backend.device || "")})">in PennyLane</span>`;
   if (r.fallback) return ` <span class="badge warn" data-tip="${esc(r.fallback)}">CPU (GPU not usable)</span>`;
   if (!used) return "";
   return used === "gpu" ? ` <span class="badge" data-tip="the statevector runs on the GPU (CuPy)">on GPU</span>` : ` <span class="badge" data-tip="the statevector runs on the CPU (small problems are faster there)">on CPU</span>`;

@@ -417,6 +417,7 @@ def expand(cfg):
     reg = load_methods()
     runs, skipped, cache = [], [], {}
     blocks = cfg.get("blocks") or [{"problems": cfg["problems"], "methods": cfg["methods"]}]
+    elsewhere = cfg.get("backend", {}).get("engine", "numpy") != "numpy"
     for blk in blocks:
         probs = expand_problems(blk["problems"])
         meths = expand_methods(blk["methods"])
@@ -433,6 +434,8 @@ def expand(cfg):
             for m in meths:
                 spec = reg[m["name"]]
                 ok, why = compatible(spec, pr)
+                if ok and elsewhere and pr.kind == "feasible":
+                    ok, why = False, "PennyLane cannot hold valid tours only: this short form has no qubits"
                 if not ok:
                     skipped.append((pid, method_id(m), why))
                     continue

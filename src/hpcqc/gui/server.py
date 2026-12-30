@@ -380,7 +380,7 @@ def validate_cfg(raw: dict) -> dict:
         "errors": [],
         "runs": rows,
         "gpu_parallel": 1 if cfg["backend"].get("sequential", True) else GPU_PARALLEL,
-        "skipped": [str(s) for s in skipped],
+        "skipped": [f"{m} on {p}: {why}" for p, m, why in skipped],
         "est_total_s": sum(v for v in est.values() if v),
         "est_total_nodla_s": sum(d.get("t_nodla") or 0 for d in det.values()),
         "est_total_dla_s": sum(d.get("t_dla") or 0 for d in det.values()),
@@ -457,6 +457,12 @@ def _estimate_detail(runs, cfg) -> dict:
     """Per run: worst-case time (to the step limit, no early stop) without and with the exact-DLA logging, the
     recommended device and why, memory, and whether it fits the laptop. Laptop basis (`hpcqc estimate`)."""
     from hpcqc.experiments.estimate import estimate
+    from hpcqc.experiments.runner import engine_factor
+
+    slower = engine_factor(cfg)
+
+    def times(t):
+        return None if t is None else t * slower
 
     cap = cfg["diagnostics"]["dla"].get("time_cap_s", 30)
     asked = cfg["backend"].get("device", "auto")
@@ -486,8 +492,8 @@ def _estimate_detail(runs, cfg) -> dict:
             rec, why = "cpu", f"{q} qubits: below 15 qubits GPU kernel-launch overhead makes it slower than the CPU"
         dla_hi = (e1.get("dla_range_s") or (None, None))[1]
         out[r["run_id"]] = {
-            "t_nodla": e0.get("rtx_s"),
-            "t_dla": dla_hi if dla_hi is not None else e1.get("rtx_s"),
+            "t_nodla": times(e0.get("rtx_s")),
+            "t_dla": times(dla_hi if dla_hi is not None else e1.get("rtx_s")),
             "rounds": e0.get("rounds"),
             "qubits": q,
             "qubits_hw": hw,

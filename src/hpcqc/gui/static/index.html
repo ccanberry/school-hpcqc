@@ -146,6 +146,9 @@
             <span class="hint">Without dim(DLA) the runs are faster. You can add it later: right-click the run in Live.</span>
           </div></div>
           <div class="card"><div class="hd"><h2>Computer</h2></div><div class="bd stack">
+            <div class="field"><label>Simulator</label>
+              <div class="seg big" id="c-engine"><button data-v="numpy" class="on">hpcqc (NumPy)</button><button data-v="pennylane">PennyLane</button></div>
+              <span class="hint" id="c-engine-hint"></span></div>
             <div class="field"><label>Simulate on</label>
               <div class="seg big" id="c-device"><button data-v="auto" class="on">automatic</button><button data-v="cpu">CPU</button><button data-v="gpu">GPU</button></div>
               <span class="hint">Automatic: the GPU from 15 qubits up, where it is faster; the CPU below.</span></div>

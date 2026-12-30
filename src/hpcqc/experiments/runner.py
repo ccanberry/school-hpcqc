@@ -264,15 +264,21 @@ def _parallel(runs, cfg, out_dir, jobs):
         yield rid, err
 
 
+def engine_factor(cfg) -> float:
+    """How many times longer a run takes than with the built-in simulator: 13 to 26 with PennyLane's lightning.qubit and
+    6 to 10 qubits, about 20 on average."""
+    return 20.0 if cfg["backend"].get("engine", "numpy") == "pennylane" else 1.0
+
+
 def estimate_runs(runs, cfg):
     """{run_id: estimated worst-case seconds or None} for expanded runs (laptop basis; see `hpcqc estimate`)."""
     from hpcqc.experiments.estimate import estimate, worst_seconds
 
     dl = cfg["diagnostics"]["dla"]
-    out = {}
+    out, slower = {}, engine_factor(cfg)
     for r in runs:
         try:
-            out[r["run_id"]] = worst_seconds(
+            t = worst_seconds(
                 estimate(
                     r["method"]["name"],
                     r["problem"],
@@ -281,6 +287,7 @@ def estimate_runs(runs, cfg):
                     dl.get("time_cap_s", 30),
                 )
             )
+            out[r["run_id"]] = None if t is None else t * slower
         except Exception:  # noqa: BLE001 - no estimate never blocks a run
             out[r["run_id"]] = None
     return out

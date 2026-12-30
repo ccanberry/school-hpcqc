@@ -12,9 +12,13 @@
 (function () {
   const $ = (s, el = document) => el.querySelector(s);
   const $$ = (s, el = document) => [...el.querySelectorAll(s)];
-  const PAL = {
-    light: ["#2a6fdb", "#e8710a", "#1a9e77", "#c2398a", "#7a5af8", "#8c6d1f", "#0e8fa6", "#5c6470"],
-    dark: ["#5b9bff", "#ff9a45", "#3cc79a", "#e46aaf", "#a08bff", "#c9a24a", "#33b8cf", "#9aa3ad"],
+  const PAL = {  // the first 7 as in the other graphs, then the colours farthest from all before (OKLab), grey last
+    light: ["#2a6fdb", "#e8710a", "#1a9e77", "#c2398a", "#7a5af8", "#8c6d1f", "#0e8fa6", "#4b0096", "#78000f", "#ff00ff", "#c396d2", "#0f4b00",
+      "#0000f0", "#a5b400", "#3cb4ff", "#c32d00", "#870078", "#0f7800", "#ff5ab4", "#b400e1", "#004b96", "#ff004b", "#c369ff", "#a57887",
+      "#00b400", "#784ba5", "#6900e1", "#2dc3b4", "#c3a578", "#694b0f", "#5a3c69", "#5c6470"],
+    dark: ["#5b9bff", "#ff9a45", "#3cc79a", "#e46aaf", "#a08bff", "#c9a24a", "#33b8cf", "#c3ff00", "#ffd2ff", "#c300f0", "#69ffff", "#f00f00",
+      "#4b9600", "#00e100", "#ffe196", "#b4695a", "#ff96ff", "#ff4bff", "#00ffa5", "#009687", "#a5c3ff", "#b4d24b", "#8778a5", "#f0a5b4",
+      "#e100a5", "#875aff", "#ff695a", "#87874b", "#a5d2b4", "#b45ac3", "#87b400", "#9aa3ad"],
   };
   const KEY = "hpcqc-explore";
   const ALL_METRICS = ["m_r", "m_err", "E", "m_p_opt", "m_feas", "m_leak", "dE", "dH_rel", "s_chosen", "sel_margin", "score_top",
@@ -82,14 +86,27 @@
     });
   }
 
-  /* colours: one per value of "colour by", fixed for the whole view (the same method has the same colour in every chart) */
+  /* colours: one per value of "colour by", the same in every chart of the view */
+  let SLOT = {};  // value -> number of its colour
   function colourMap() {
     const T = table(), ok = rowFilter(), gv = X.color && T.data[X.color] ? T.data[X.color] : null;
     if (!gv) return null;
     const keys = [...new Set(gv.filter((_, i) => ok(i)).map((v) => v || "(none)"))].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
     const pal = PAL[isDark() ? "dark" : "light"], map = {};
-    keys.forEach((k, n) => { map[k] = n < pal.length ? pal[n] : css("--ink-3"); });
-    return { keys, map, overflow: keys.length > pal.length, col: gv };
+    // a queue of colours: a value that is switched off gives its colour back. Whoever is shown and has none, or only one
+    // of the later colours, takes the first free one; the others keep theirs
+    const on = keys.filter((k) => !X.hidden.has(k)), slot = {}, FIRST = 7;
+    for (const k of on) if (k in SLOT) slot[k] = SLOT[k];
+    const used = new Set(Object.values(slot));
+    let n = 0;
+    for (const k of on) {
+      while (used.has(n)) n++;
+      const has = slot[k];
+      if (has === undefined || (has >= FIRST && n < FIRST) || (has >= pal.length && n < pal.length)) { used.delete(has); used.add(n); slot[k] = n; }
+    }
+    SLOT = slot;
+    keys.forEach((k) => { map[k] = k in slot && slot[k] < pal.length ? pal[slot[k]] : css("--ink-3"); });
+    return { keys, map, overflow: on.length > pal.length, col: gv };
   }
 
   function points(xk, yk, cm) {
@@ -244,13 +261,15 @@
   function renderLegend(cm) {
     const el = $("#x-legend");
     if (!cm) { el.innerHTML = ""; return; }
-    if (cm.keys.length > 16) {
+    if (cm.keys.length > 40) {
       el.innerHTML = `<span class="faint">${cm.keys.length} colours (${esc(label(X.color))}): too many for a legend; hover a point, or colour by something with fewer values</span>`;
       return;
     }
-    el.innerHTML = cm.keys.map((g) => `<span class="x-leg ${X.hidden.has(g) ? "off" : ""}" data-g="${esc(g)}"><i style="background:${cm.map[g]}"></i>${esc(g)}</span>`).join("")
-      + (cm.overflow ? `<span class="faint"> · more than 8 colours: the rest are grey, narrow with method / filter</span>` : "")
+    el.innerHTML = `<button class="btn sm" data-all="1">show all</button><button class="btn sm" data-all="">hide all</button>`
+      + cm.keys.map((g) => `<span class="x-leg ${X.hidden.has(g) ? "off" : ""}" data-g="${esc(g)}"><i style="background:${cm.map[g]}"></i>${esc(g)}</span>`).join("")
+      + (cm.overflow ? `<span class="faint"> · more than 32 colours: the rest are grey, narrow with method / filter</span>` : "")
       + `<span class="faint"> · click to hide / show</span>`;
+    $$("[data-all]", el).forEach((b) => b.onclick = () => { X.hidden.clear(); if (!b.dataset.all) cm.keys.forEach((g) => X.hidden.add(g)); render(); });
     $$(".x-leg", el).forEach((s) => s.onclick = () => { const g = s.dataset.g; X.hidden.has(g) ? X.hidden.delete(g) : X.hidden.add(g); render(); });
   }
 

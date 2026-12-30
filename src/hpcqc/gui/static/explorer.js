@@ -25,6 +25,8 @@
     "n_params", "cnots", "metric_rank", "redundant", "dla_dim", "budget", "budget_sel_share", "wall_s",
     "final_quality", "target_budget", "target_step", "final_budget", "final_n_params", "final_cnots", "dla_final", "steps"];
 
+  const GROWS = new Set(["budget", "step", "cnots", "n_params", "n_layers", "wall_s"]);  // these only grow during a run
+
   const isDark = () => document.documentElement.dataset.theme === "dark";
   const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
   const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -37,7 +39,7 @@
   const X = {
     dirs: [], sel: new Set(), open: new Set(), data: null, level: "steps", method: "",
     xs: ["budget"], ys: ["m_r"], color: "method", size: 3,
-    lines: true, median: false, logx: false, logy: false, filter: "", hidden: new Set(), panels: [],
+    lines: true, median: false, logx: false, logy: false, filter: "", hidden: new Set(), panels: [], zoom: {},
   };
   window.EXPLORE = X;
 
@@ -164,7 +166,10 @@
     const cat = isCat(pn.xk), cats = cat ? [...new Set(P.map((p) => p.x))].sort((a, b) => String(a).localeCompare(String(b), undefined, { numeric: true })) : null;
     const xNum = (p) => (cat ? cats.indexOf(p.x) : tv(p.x, X.logx));
     const L = big ? 64 : 54, R = 14, T = 10, B = cat ? Math.min(110, 18 + 6 * Math.max(...cats.map((v) => String(v).length))) : (big ? 44 : 36);
-    const [x0, x1] = cat ? [-0.6, cats.length - 0.4] : extent(P.map(xNum)), [y0, y1] = extent(P.map((p) => tv(p.y, X.logy)));
+    const z = X.zoom[zoomKey(pn)];
+    const [x0, x1] = cat ? [-0.6, cats.length - 0.4] : z ? z.x : extent(P.map(xNum)), [y0, y1] = z ? z.y : extent(P.map((p) => tv(p.y, X.logy)));
+    pn.view = { x0, x1, y0, y1, L, R, T, B, W, H, cat };
+    const inside = (u, v) => u >= L - 1 && u <= W - R + 1 && v >= T - 1 && v <= H - B + 1;
     const sx = (v) => L + ((v - x0) / (x1 - x0)) * (W - L - R), sy = (v) => H - B - ((v - y0) / (y1 - y0)) * (H - T - B);
     c.strokeStyle = css("--grid"); c.fillStyle = css("--ink-2"); c.lineWidth = 1;
     if (cat) {
@@ -172,7 +177,7 @@
       cats.forEach((v, k) => { const u = sx(k); c.save(); c.translate(u, H - B + 6); c.rotate(-Math.PI / 4); c.fillText(String(v), 0, 0); c.restore(); });
       c.restore();
     } else {
-      const xint = !X.logx && P.every((p) => Number.isInteger(p.x));
+      const xint = !X.logx && x1 - x0 > 4 && P.every((p) => Number.isInteger(p.x));
       c.textAlign = "center"; c.textBaseline = "top";
       for (const t of ticks(x0, x1, X.logx, big ? 7 : 5, xint)) { const u = sx(t); c.beginPath(); c.moveTo(u, T); c.lineTo(u, H - B); c.stroke(); c.fillText(tl(t, X.logx), u, H - B + 4); }
     }
@@ -185,6 +190,7 @@
       c.save(); c.translate(13, T + (H - T - B) / 2); c.rotate(-Math.PI / 2); c.fillText(label(pn.yk) + (X.logy ? "  (log)" : ""), 0, 0); c.restore();
     }
     const groups = [...new Set(P.map((p) => p.g))];
+    c.save(); c.beginPath(); c.rect(L, T, W - L - R, H - T - B); c.clip();  // after a zoom nothing is drawn outside
     if (cat) {  // strip plot: one column per category, colours side by side, a bar at each median
       const ng = groups.length, w = Math.min(0.8, 0.25 * ng) / Math.max(ng, 1);
       groups.forEach((g, gi) => {
@@ -193,13 +199,14 @@
           const off = (gi - (ng - 1) / 2) * w;
           a.forEach((p, j) => {
             const u = sx(k + off + (a.length > 1 ? ((j % 7) / 6 - 0.5) * w * 0.6 : 0)), y = sy(tv(p.y, X.logy));
-            c.globalAlpha = 0.8; c.fillStyle = p.col; c.beginPath(); c.arc(u, y, X.size, 0, 7); c.fill(); pn.proj.push({ p, u, v: y });
+            c.globalAlpha = 0.8; c.fillStyle = p.col; c.beginPath(); c.arc(u, y, X.size, 0, 7); c.fill(); if (inside(u, y)) pn.proj.push({ p, u, v: y });
           });
           c.globalAlpha = 1; c.strokeStyle = a[0].col; c.lineWidth = 2.5;
           const m = sy(tv(median(a.map((p) => p.y)), X.logy)), u0 = sx(k + off - w * 0.4), u1 = sx(k + off + w * 0.4);
           c.beginPath(); c.moveTo(u0, m); c.lineTo(u1, m); c.stroke();
         }
       });
+      c.restore();
       return;
     }
     const px = (p) => [sx(xNum(p)), sy(tv(p.y, X.logy))];
@@ -216,14 +223,37 @@
       }
     }
     c.globalAlpha = X.median ? 0.2 : 0.85;
-    for (const p of P) { const [u, v] = px(p); c.fillStyle = p.col; c.beginPath(); c.arc(u, v, X.size, 0, 7); c.fill(); pn.proj.push({ p, u, v }); }
+    for (const p of P) {
+      const [u, v] = px(p);
+      if (!inside(u, v)) continue;
+      if (X.size) { c.fillStyle = p.col; c.beginPath(); c.arc(u, v, X.size, 0, 7); c.fill(); }  // size 0: no dots, only lines
+      pn.proj.push({ p, u, v });
+    }
     c.globalAlpha = 1;
-    if (X.median) {  // median of y per colour: at each x when x takes few values (steps), else in 30 bins along x
+    if (X.median) {  // median of y per colour; without an order in x: at each x when x takes few values, else in 30 bins
       c.lineWidth = 2.5;
-      const nx = new Set(P.map((p) => p.x)).size, nb = 30, bin = (v) => Math.min(nb - 1, Math.floor(((v - x0) / (x1 - x0)) * nb));
+      const Q = z ? P.filter((p) => xNum(p) >= x0 && xNum(p) <= x1) : P;  // the bins follow the zoom along x
+      const nx = new Set(Q.map((p) => p.x)).size, nb = 30, bin = (v) => Math.min(nb - 1, Math.floor(((v - x0) / (x1 - x0)) * nb));
       for (const g of groups) {
+        if (GROWS.has(pn.xk) && X.level === "steps") {  // every run counts at every place: with the last value that it had there
+          const runs = new Map();
+          for (const p of P) if (p.g === g) { if (!runs.has(p.run)) runs.set(p.run, []); runs.get(p.run).push([xNum(p), tv(p.y, X.logy)]); }
+          const R = [...runs.values()].map((r) => r.sort((u, v) => u[0] - v[0])), end = Math.min(x1, Math.max(...R.map((r) => r[r.length - 1][0]))), at = R.map(() => 0);
+          c.strokeStyle = P.find((p) => p.g === g).col; c.beginPath();
+          let begun = false;
+          for (let k = 0; k <= 240; k++) {
+            const x = x0 + ((x1 - x0) * k) / 240;
+            if (x > end + (x1 - x0) / 240) break;
+            const ys = [];
+            R.forEach((r, i) => { while (at[i] < r.length && r[at[i]][0] <= x) at[i]++; if (at[i]) ys.push(r[at[i] - 1][1]); });
+            if (ys.length * 2 < R.length) continue;  // fewer than half of the runs have begun
+            const u = sx(Math.min(x, end)), v = sy(median(ys)); begun ? c.lineTo(u, v) : c.moveTo(u, v); begun = true;
+          }
+          c.stroke();
+          continue;
+        }
         const m = new Map();
-        for (const p of P) if (p.g === g) {
+        for (const p of Q) if (p.g === g) {
           const k = nx <= 60 ? xNum(p) : bin(xNum(p));
           if (!m.has(k)) m.set(k, { xs: [], ys: [] });
           m.get(k).xs.push(xNum(p)); m.get(k).ys.push(tv(p.y, X.logy));
@@ -234,7 +264,43 @@
         c.stroke();
       }
     }
+    c.restore();
   }
+
+  /* ------------------------------------------------------------ zoom: draw a rectangle; double click = everything again */
+  const zoomKey = (pn) => [pn.xk, pn.yk, X.logx, X.logy].join("|");
+  function redraw(pn) {
+    drawPanel(pn, X.panels.length === 1);
+    pn.canvas.parentElement.querySelector(".x-unzoom").classList.toggle("hidden", !X.zoom[zoomKey(pn)]);
+  }
+  function startZoom(ev) {
+    const cv = ev.target, pn = X.panels[+cv.dataset.n], w = pn?.view;
+    if (!w || ev.button) return;
+    ev.preventDefault();
+    const r = cv.getBoundingClientRect(), clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+    const at = (e) => [clamp(e.clientX - r.left, w.L, w.W - w.R), clamp(e.clientY - r.top, w.T, w.H - w.B)];
+    const a = at(ev), band = document.createElement("div");
+    band.className = "x-band"; cv.parentElement.appendChild(band);
+    let b = a;
+    const wide = () => !w.cat && Math.abs(b[0] - a[0]) > 8, high = () => Math.abs(b[1] - a[1]) > 8;
+    const move = (e) => {
+      b = at(e); $("#x-tip").classList.add("hidden");
+      const x = wide() ? [a[0], b[0]] : [w.L, w.W - w.R], y = high() ? [a[1], b[1]] : [w.T, w.H - w.B];  // a flat rectangle zooms one axis only
+      Object.assign(band.style, { left: cv.offsetLeft + Math.min(...x) + "px", top: cv.offsetTop + Math.min(...y) + "px", width: Math.abs(x[1] - x[0]) + "px", height: Math.abs(y[1] - y[0]) + "px", display: wide() || high() ? "block" : "none" });
+    };
+    const up = () => {
+      window.removeEventListener("mousemove", move); window.removeEventListener("mouseup", up); band.remove();
+      if (!wide() && !high()) return;
+      const vx = (u) => w.x0 + ((u - w.L) / (w.W - w.L - w.R)) * (w.x1 - w.x0), vy = (v) => w.y0 + ((w.H - w.B - v) / (w.H - w.T - w.B)) * (w.y1 - w.y0);
+      X.zoom[zoomKey(pn)] = {
+        x: wide() ? [vx(Math.min(a[0], b[0])), vx(Math.max(a[0], b[0]))] : [w.x0, w.x1],
+        y: high() ? [vy(Math.max(a[1], b[1])), vy(Math.min(a[1], b[1]))] : [w.y0, w.y1],
+      };
+      redraw(pn);
+    };
+    window.addEventListener("mousemove", move); window.addEventListener("mouseup", up);
+  }
+  function unzoom(pn) { delete X.zoom[zoomKey(pn)]; redraw(pn); }
 
   /* ------------------------------------------------------------ render */
   function render() {
@@ -247,9 +313,9 @@
     for (const yk of X.ys) for (const xk of X.xs) pairs.push([xk, yk]);
     const big = pairs.length === 1, cols = big ? 1 : box.clientWidth > 1250 ? 3 : 2;
     box.style.gridTemplateColumns = `repeat(${cols}, minmax(0, 1fr))`;
-    box.innerHTML = pairs.map(([xk, yk], n) => `<div class="x-plot">${big ? "" : `<h4>${esc(label(yk))}${X.logy ? " (log)" : ""} <span class="faint">vs ${esc(label(xk))}${X.logx && !isCat(xk) ? " (log)" : ""}</span></h4>`}<canvas data-n="${n}"></canvas></div>`).join("");
+    box.innerHTML = pairs.map(([xk, yk], n) => `<div class="x-plot">${big ? "" : `<h4>${esc(label(yk))}${X.logy ? " (log)" : ""} <span class="faint">vs ${esc(label(xk))}${X.logx && !isCat(xk) ? " (log)" : ""}</span></h4>`}<canvas data-n="${n}" title=""></canvas><button class="btn sm x-unzoom hidden">zoom out</button></div>`).join("");
     X.panels = pairs.map(([xk, yk], n) => ({ xk, yk, canvas: $$("#x-panels canvas")[n], pts: points(xk, yk, cm), proj: [] }));
-    X.panels.forEach((pn) => drawPanel(pn, big));
+    X.panels.forEach((pn) => { redraw(pn); pn.canvas.onmousedown = startZoom; pn.canvas.ondblclick = () => unzoom(pn); pn.canvas.parentElement.querySelector(".x-unzoom").onclick = () => unzoom(pn); });
     $$("#x-panels canvas").forEach((cv) => { cv.onmousemove = hover; cv.onmouseleave = () => $("#x-tip").classList.add("hidden"); });
     renderLegend(cm);
     const runs = new Set(); X.panels.forEach((pn) => pn.pts.forEach((p) => runs.add(p.run)));
@@ -268,7 +334,7 @@
     el.innerHTML = `<button class="btn sm" data-all="1">show all</button><button class="btn sm" data-all="">hide all</button>`
       + cm.keys.map((g) => `<span class="x-leg ${X.hidden.has(g) ? "off" : ""}" data-g="${esc(g)}"><i style="background:${cm.map[g]}"></i>${esc(g)}</span>`).join("")
       + (cm.overflow ? `<span class="faint"> · more than 32 colours: the rest are grey, narrow with method / filter</span>` : "")
-      + `<span class="faint"> · click to hide / show</span>`;
+      + `<span class="faint"> · click to hide / show · draw a rectangle in the graph to zoom in, double click to zoom out</span>`;
     $$("[data-all]", el).forEach((b) => b.onclick = () => { X.hidden.clear(); if (!b.dataset.all) cm.keys.forEach((g) => X.hidden.add(g)); render(); });
     $$(".x-leg", el).forEach((s) => s.onclick = () => { const g = s.dataset.g; X.hidden.has(g) ? X.hidden.delete(g) : X.hidden.add(g); render(); });
   }
@@ -353,7 +419,7 @@
     try {
       const data = unpack(await post("/api/explore", { dirs, where: null, packed: true }));
       if (seq !== loadSeq) return;  // a newer selection is already loading
-      X.data = data; X.hidden.clear(); autoColour();
+      X.data = data; X.hidden.clear(); X.zoom = {}; autoColour();
     } catch (e) { if (seq === loadSeq) { X.data = null; window.toast?.("explore: " + e.message, true); } }
     render();
   }

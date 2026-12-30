@@ -442,6 +442,8 @@ svg .axis line, svg .axis path { stroke: var(--axis); }
 .x-plot { position: relative; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); }
 .x-plot h4 { margin: 0; padding: 6px 10px 0; font-size: 12px; font-weight: 600; color: var(--ink); }
 .x-plot canvas { display: block; width: 100%; cursor: crosshair; }
+.x-band { position: absolute; display: none; border: 1px solid var(--accent); background: rgba(42, 111, 219, .15); pointer-events: none; }
+.x-unzoom { position: absolute; top: 14px; right: 20px; }
 .x-plot .x-empty { padding: 60px 10px; text-align: center; color: var(--ink-3); font-size: 12.5px; }
 .x-tip { position: fixed; pointer-events: none; background: var(--surface); border: 1px solid var(--border-strong); border-radius: 6px;
   box-shadow: var(--shadow-lg); padding: 6px 9px; font-size: 12px; max-width: 300px; z-index: 5; }

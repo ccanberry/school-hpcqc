@@ -1,0 +1,18 @@
+# hpcqc run experiments/02_benchmark/configs/small_benchmark.yaml
+name: small_benchmark
+description: Five methods on three graphs with 8 nodes, the same budget for everybody
+seeds_policy: learn
+budget: {B: 24036}                      # measured values per run: an energy = 1, a slope = 2
+problems:
+  - {type: maxcut, n: 8, graph: 3regular, weighted: true, target: best_cut, seeds: [9100, 9102, 9103]}
+methods:
+  - {name: qaoa_layerwise, params: {p_max: 200, stop_at_target: true}}
+  - {name: falqon, params: {dt: 0.04, layers: 2000, stop_at_target: true}}
+  - {name: adapt_qaoa, params: {pool: multi_qubit_z2, p_max: 200, stop_at_target: true}}
+  - {name: tetris_adapt, params: {pool: multi_qubit_z2, p_max: 200, stop_at_target: true}}
+  - {name: random_adapt, params: {pool: multi_qubit_z2, p_max: 200, stop_at_target: true}}
+diagnostics:
+  dla: {enabled: false}
+  metric_rank: false
+output:
+  dir: experiments/02_benchmark/results/{name}

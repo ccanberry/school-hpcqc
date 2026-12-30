@@ -1,7 +1,7 @@
 # hpcqc: static and dynamic variational ansätze in one harness
 
 `hpcqc` runs fixed ansätze (QAOA, hardware-efficient VQE) and growing ansätze through one loop. The growing
-methods are the ADAPT family, pruning, feedback, and outer search with the official codes. All 46 methods and
+methods are the ADAPT family, pruning, feedback, and outer search with the official codes. More than 50 methods and
 variants are in one catalogue. You can:
 - configure experiments in YAML;
 - run them on the laptop or on the A100 nodes;
@@ -9,6 +9,11 @@ variants are in one catalogue. You can:
 - watch any method explain itself step by step (`-vv`).
 
 An exact logger computes the dynamical Lie algebra (DLA) of the ansatz at every step.
+
+**New here?** [docs/GUI_INTRODUCTION.md](docs/GUI_INTRODUCTION.md) goes from the installation to a first benchmark of five methods, with pictures.
+[docs/THE_CODE.md](docs/THE_CODE.md) shows how the code is built and how to add a method.
+
+![Five methods compared on the page Explore](docs/img/guide_8_explore.png)
 
 ## Install and run
 
@@ -147,7 +152,7 @@ hpcqc figures results/pools                 # 6. the standard metric dashboards;
 
 ## Your experiments
 
-Two small examples are included (`examples/experiments/`; page **Experiments**). Your own go into a folder `experiments/`, or any folder that you open on that page.
+Three small examples are included (`examples/experiments/`; page **Experiments**). Your own go into a folder `experiments/`, or any folder that you open on that page.
 A single file from somewhere else: *New experiment*, **import YAML…**, or `hpcqc run my.yaml`.
 
 ## Commands
@@ -173,7 +178,9 @@ Every command has `--help`.
 
 | page | content |
 |---|---|
-| [docs/USER_GUIDE.md](docs/USER_GUIDE.md) | **start here:** run experiments from the browser and the terminal, with screenshots |
+| [docs/GUI_INTRODUCTION.md](docs/GUI_INTRODUCTION.md) | **start here:** the browser pages and a first benchmark, step by step with pictures |
+| [docs/THE_CODE.md](docs/THE_CODE.md) | **the code:** the way of a run, the one loop for all methods, the simulator, adding a method |
+| [docs/USER_GUIDE.md](docs/USER_GUIDE.md) | run experiments from the browser and the terminal, with screenshots |
 | [docs/gui.md](docs/gui.md) | the browser page: configure, run, watch live, compare |
 | [docs/workflow.md](docs/workflow.md) | explain → try → config → run → results → figures, with examples |
 | [docs/configs.md](docs/configs.md) | every config key, expansion, blocks, overrides, seeds |
@@ -196,7 +203,7 @@ src/hpcqc/
   analysis/      results / compare tables, figures, plots, CSV export
   gui/           `hpcqc gui`: web server, machine sampler, the page (static/)
   cli.py, paths.py
-examples/        two small experiments to start from
+examples/        three small experiments to start from
 adapters/        Family 4: the official codes, each in its own venv
 scripts/         slurm/ (job arrays for the A100 nodes), e2e.sh (browser tests)
 reports/         written by the report commands (not in the repository)

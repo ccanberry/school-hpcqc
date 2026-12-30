@@ -1,14 +1,15 @@
 # User guide: running experiments
 
+For a first visit with pictures, read [GUI_INTRODUCTION.md](GUI_INTRODUCTION.md).
+
 This page is the short path from "I want to run something" to results, in the browser and from the terminal. The
 details live in [gui.md](gui.md), [workflow.md](workflow.md) and [configs.md](configs.md).
 
 ## 0. Once per terminal
 
 ```bash
-cd ~/…/TUM/Thesis/school-hpcqc            # the repo, branch `thesis`
-export UV_PROJECT_ENVIRONMENT=$HOME/.venvs/hpcqc
-alias hpcqc='uv run --no-sync hpcqc'       # never a plain `uv run`: it rebuilds a 4.9 GB .venv inside the repo
+cd school-hpcqc                            # the folder of the program
+alias hpcqc='uv run hpcqc'                 # Linux, macOS; or type `uv run hpcqc ...` every time
 hpcqc list methods                         # check that it works
 ```
 

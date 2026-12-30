@@ -89,7 +89,7 @@ def test_every_shipped_config_is_valid():
 
     probes = paths.ROOT / "src" / "hpcqc" / "experiments" / "probe_configs"
     files = [*(paths.ROOT / "examples").rglob("*.yaml"), *probes.glob("*.yaml")]
-    assert len(files) == 6
+    assert len(files) == 7
     for f in files:
         assert validate(__import__("yaml").safe_load(open(f))) == [], f
 

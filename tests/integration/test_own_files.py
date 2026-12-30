@@ -206,4 +206,4 @@ def test_the_examples_load():
     from hpcqc.experiments.config import expand, load_config
 
     files = sorted((paths.ROOT / "examples" / "experiments").glob("*/configs/*.yaml"))
-    assert len(files) == 2 and all(expand(load_config(str(f)))[0] for f in files)
+    assert len(files) == 3 and all(expand(load_config(str(f)))[0] for f in files)

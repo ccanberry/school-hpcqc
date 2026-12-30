@@ -14,5 +14,5 @@ experiments/
 
 A config writes into its own experiment with this line: `output: {dir: "experiments/00_example/results/{name}"}`.
 
-These two are only examples. Your own experiments go into a folder `experiments/` next to `src/` (git ignores it), or anywhere else: `hpcqc gui --experiments DIR`.
+These three are only examples. Your own experiments go into a folder `experiments/` next to `src/` (git ignores it), or anywhere else: `hpcqc gui --experiments DIR`.
 Methods of your own are plugins: GUI, *New experiment*, step 1, **Import a method** (docs/architecture.md).

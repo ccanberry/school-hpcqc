@@ -34,16 +34,13 @@ def _cfg(**kw):
     return {**CFG, "output": {"dir": "experiments/01_x/results/{name}"}, **kw}
 
 
-def test_folders_configs_and_results_are_listed(root):
-    tmp, e, _ = root
+def test_folders_and_results_are_listed(root):
+    _, e, _ = root
     (e / "configs" / "a.yaml").write_text(yaml.safe_dump(_cfg()))
-    (tmp / "configs" / "learn").mkdir(parents=True)
-    (tmp / "configs" / "learn" / "b.yaml").write_text(yaml.safe_dump(CFG))
     (e / "results" / "a").mkdir(parents=True)
     (e / "results" / "a" / "run.json").write_text("{}")
     r = server.experiment_folders()
     assert r["exists"] and r["folders"] == [{"name": "01_x", "title": "Experiment 1: a title"}]
-    assert [(c["group"], c["name"]) for c in server.config_files()] == [("01_x", "a.yaml"), ("configs/learn", "b.yaml")]
     assert [d["dir"] for d in server.experiments()] == ["experiments/01_x/results/a"]  # and nothing from the archive
 
 
@@ -180,3 +177,15 @@ def test_a_new_server_takes_over_the_read_configs(root, monkeypatch, tmp_path):
     f.write_text(yaml.safe_dump(_cfg(description="second")))
     os.utime(f, (1, 1))
     assert server.experiment_page("01_x")["configs"][0]["description"] == "second" and calls
+
+
+def test_an_imported_yaml_does_not_write_into_an_experiment(root):
+    text = "# a comment\n" + yaml.safe_dump(_cfg())
+    r = server.read_imported({"yaml": text})
+    assert r["cfg"]["methods"] == CFG["methods"] and "output" not in r["cfg"] and "experiments/" not in r["yaml"]
+    assert server.compare_config({"text": r["yaml"], "cfg": CFG})["differ"] == []
+    own = "# a comment\n" + yaml.safe_dump(CFG)
+    assert server.read_imported({"yaml": own})["yaml"] == own  # nothing to change: the text stays as it is
+    for bad in ("just text", "a: 1", "[1, 2]", "# x\n---\na: b: c"):
+        with pytest.raises(ValueError, match="not a config"):
+            server.read_imported({"yaml": bad})

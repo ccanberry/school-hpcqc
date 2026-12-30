@@ -61,10 +61,11 @@ run table, and **Make figures**.
 - **One folder per experiment.** The page shows what is in the folder `experiments/`: each experiment is a folder with a `README.md` (its first heading is the
   title) and `configs/*.yaml`; its runs go to `results/` next to them. **run** starts a config as it is, **results** opens its runs in Live, **look at it** fills
   steps 1 to 4 of *New experiment* from the file.
-- **You manage the files, the page only shows and runs them.** Add, rename and delete experiments and YAML files in your file browser ("open folder"). The page
+- **You manage the files, the page only shows and runs them.** Add, rename and delete experiments and YAML files in your file browser (a click on the path below the list shows the folder there). The page
   reads the folder again when you come back to it. If you change a loaded config in the steps, your version becomes an experiment of your own in `results/`.
 - **Your experiments are a folder of their own.** The program has none, only an example (`examples/experiments`). Make a folder `experiments/` next to it (git
-  ignores it, so it can be a repository of its own), or attach a folder from anywhere: `hpcqc gui --experiments DIR` (or `$HPCQC_EXPERIMENTS`). Whoever gets
+  ignores it, so it can be a repository of its own), or choose a folder from anywhere: **open folder…** on
+  the page, or `hpcqc gui --experiments DIR` (or `$HPCQC_EXPERIMENTS`). Nothing is copied; the page remembers the folder. Whoever gets
   the folder sees the same experiments and results. In the configs, `output: {dir: "experiments/<name>/results/{name}"}` means this folder.
 - **A method of your own is a plugin.** *New experiment*, step 1, **Import a method**: choose a Python file (the same dialog has a template to start from), or in
   the terminal `hpcqc import-method my_method.py`. The file is checked and kept in `plugins/methods/`, which git ignores. A plugin can also be a folder there, with
@@ -74,21 +75,15 @@ run table, and **Make figures**.
   one row per run into the folder; with `--missing` it computes only runs without a row, or runs that changed since. For a large folder
   `hpcqc replay ... --missing --at-most 100` does the next 100 runs and stores them, so it can be repeated until nothing is left.
 
-### Example: static against the four dynamic families (about 5 minutes)
+### Example: does growing pay off? (less than a minute)
 
-`configs/learn/families_maxcut10.yaml` runs five methods on the same 10-node weighted MaxCut graph (`maxcut10`):
-layerwise QAOA (static), ADAPT-QAOA (family 1), Pruned-ADAPT (2), FALQON (3) and Conditional-GQE (4, with a short
-training budget of 2,000 evaluations).
+1. **Experiments** → *Example: does growing pay off on a small graph?* → **run** next to `first_look`: QAOA with 1 to 3 layers against ADAPT-QAOA on a graph with 6 nodes.
+2. **Live** opens with one coloured line per run. Compare in **Quality against measurement cost** (who reaches a good cut with fewest measurements) and
+   **Quality against circuit CNOTs** (whose circuit is cheapest to run). Click a point to see that step in the inspector.
+3. **Results** → tick `first_look` → **Compare** for the table.
 
-1. **New experiment** → step 5 → **load a saved config…** → pick the file → **Run experiment**.
-2. **Live** opens with one coloured line per method. Families 1–3 finish in seconds to a minute; Conditional-GQE
-   trains for a few minutes, so come back to it.
-3. Compare in **Quality against measurement cost** (who reaches a good cut with fewest measurements) and **Quality
-   against circuit CNOTs** (whose circuit is cheapest to run). Click a point to see that step in the inspector.
-4. **Results** → tick `families_maxcut10` → **Compare** for the table.
-
-Conditional-GQE's training evaluations are logged separately as `offline_cost`, not in the measurement budget. Terminal
-equivalent: `hpcqc run configs/learn/families_maxcut10.yaml`.
+To change something first, press **look at it**: it fills steps 1 to 4 of *New experiment*. **import YAML…** at the top of that page does the same with any YAML file; its
+results always go to `results/<name>`.
 
 ## 2. From the terminal
 

@@ -1,6 +1,6 @@
 """`hpcqc probe p1|p2|p3|p4` (plan Section 6) and the feasibility report builder.
 
-Each probe (unless --summarize-only) runs its config in configs/probe/, then reduces the run JSONs to
+Each probe (unless --summarize-only) runs its config in probe_configs/, then reduces the run JSONs to
 reports/generated/probe_pX.json. `hpcqc report feasibility` turns those JSONs (and D1) into
 reports/generated/feasibility.md.
 Figures and tables are built from JSON only.
@@ -27,7 +27,7 @@ import numpy as np
 
 from hpcqc import paths
 
-CFG_DIR = paths.configs("probe")
+CFG_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "probe_configs")
 
 # spec 10, E1 table: arm -> seeds per instance; instances per size
 E1_SEEDS = {"qaoa_layerwise": 3, "random_adapt": 5}

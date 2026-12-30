@@ -1,6 +1,6 @@
 #!/bin/bash
 # Run one YAML config as a SLURM array: task i of N executes `hpcqc run CFG --shard i/N --resume`.
-# Usage:  sbatch --array=0-19 scripts/slurm/run_array.sbatch configs/probe/p1.yaml
+# Usage:  sbatch --array=0-19 scripts/slurm/run_array.sbatch configs/myexp.yaml
 # Edit the variables below for the TUM cluster (partition / account / time limit / GPU).
 #SBATCH --job-name=hpcqc
 #SBATCH --partition=PARTITION_NAME

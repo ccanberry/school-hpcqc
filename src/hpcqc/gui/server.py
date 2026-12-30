@@ -541,18 +541,6 @@ def method_info(name: str) -> dict:
     }
 
 
-def config_files() -> list[dict]:
-    """Every config the page can load, with the group it is listed under: the numbered experiments first."""
-    out = []
-    for d in paths.experiment_folders():
-        for f in sorted(glob.glob(str(d / "configs" / "**" / "*.yaml"), recursive=True)):
-            out.append({"path": _rel(f), "mtime": os.path.getmtime(f), "group": d.name, "name": os.path.basename(f)})
-    for f in sorted(glob.glob(str(paths.CONFIGS / "**" / "*.yaml"), recursive=True)):
-        out.append({"path": _rel(f), "mtime": os.path.getmtime(f), "group": _rel(os.path.dirname(f)),
-                    "name": os.path.basename(f)})  # fmt: skip
-    return out
-
-
 def experiment_folders() -> dict:
     """The experiments folder for the page: where it is, and its experiments (name, title = first heading of the
     README). Read again at every call: the folders are managed in the file browser."""
@@ -1013,6 +1001,27 @@ def _settings(cfg: str | dict) -> dict | None:
         return None
 
 
+def read_imported(body: dict) -> dict:
+    """A YAML file that was chosen on the page: its settings, and its text without an output folder in the experiments
+    (its results go to results/<name>, so an import never replaces stored results of an experiment)."""
+    from hpcqc.experiments.config import read_yaml
+
+    text = str(body["yaml"])
+    try:
+        cfg = read_yaml(text)
+    except yaml.YAMLError:
+        cfg = None
+    if not isinstance(cfg, dict) or not {"methods", "blocks"} & set(cfg):
+        raise ValueError("this is not a config of an experiment (it needs problems: and methods:)")
+    out = cfg.get("output")
+    if isinstance(out, dict) and str(out.get("dir", "")).startswith("experiments"):
+        out.pop("dir")
+        if not out:
+            cfg.pop("output")
+        text = to_yaml(cfg)
+    return {"yaml": text, "cfg": cfg}
+
+
 def compare_config(body: dict) -> dict:
     """Do the steps of the page (cfg) say the same as the file they were filled from? differ: names of the settings
     that would change."""
@@ -1024,7 +1033,8 @@ def compare_config(body: dict) -> dict:
             return [x for i, (u, v) in enumerate(zip(a, b)) for x in walk(u, v, f"{at}[{i + 1}]")]
         return [] if a == b else [at]
 
-    return {"differ": walk(_settings(_inside_root(body["path"])), _settings(_cfg_from(body)), "")}
+    file = yaml.safe_load(body["text"]) if "text" in body else _inside_root(body["path"])
+    return {"differ": walk(_settings(file), _settings(_cfg_from(body)), "")}
 
 
 def _by_gui(path: str) -> bool:
@@ -1460,6 +1470,74 @@ def open_folder(body: dict) -> dict:
     return {"ok": True, "path": d}
 
 
+def _folder_of(text: str) -> Path:
+    """The folder that somebody typed or chose; under WSL also in the Windows form (C:\\Users\\...)."""
+    text = text.strip().strip("'\"")
+    if re.match(r"^([A-Za-z]:|\\\\)", text) and shutil.which("wslpath"):
+        r = subprocess.run(["wslpath", "-u", text], capture_output=True, text=True)
+        text = r.stdout.strip() or text
+    d = Path(text).expanduser()
+    if not d.is_absolute() or not d.is_dir():
+        raise FileNotFoundError(f"there is no folder {text}")
+    return d.resolve()
+
+
+def _count_experiments(d: Path) -> int:
+    """Folders with a folder configs/ (a program like this one has configs/, too, but is no experiment)."""
+    try:
+        return sum((x / "configs").is_dir() and not (x / "pyproject.toml").exists() for x in d.iterdir() if x.is_dir())
+    except OSError:
+        return 0
+
+
+def browse(body: dict) -> dict:
+    """One folder for the dialog "open folder": what is in it, and how many experiments it holds."""
+    d = _folder_of(body["path"]) if body.get("path") else paths.EXPERIMENTS.resolve()
+    if not d.is_dir():
+        d = paths.ROOT.resolve()
+    try:
+        with os.scandir(d) as it:
+            subs = sorted((e.name for e in it if e.is_dir() and not e.name.startswith((".", "$"))), key=str.lower)
+    except PermissionError:
+        raise PermissionError(f"no permission to read {d}") from None
+    return {"path": str(d), "parent": str(d.parent) if d.parent != d else None, "folders": subs[:500],
+            "experiments": _count_experiments(d), "one": (d / "configs").is_dir(),
+            "now": str(paths.EXPERIMENTS), "default": str(paths._default_experiments())}  # fmt: skip
+
+
+def _chosen_file() -> Path:
+    import hashlib
+
+    return paths.CACHE / f"gui_folder_{hashlib.sha1(str(paths.ROOT).encode()).hexdigest()[:8]}.txt"
+
+
+def choose_folder(body: dict) -> dict:
+    """Show and run the experiments of another folder from now on, also after a restart. Nothing is copied."""
+    d = _folder_of(body["path"])
+    if not _count_experiments(d):
+        raise ValueError(f"{d} holds no experiments: an experiment is a folder with a folder configs/ in it")
+    if any(j.alive() for j in JOBS.values()) or EXP.waiting or DLA.items:
+        raise RuntimeError("something is still running or waiting: wait for it or stop it before you change the folder")
+    _attach(d)
+    f = _chosen_file()
+    if d == paths._default_experiments().resolve():
+        f.unlink(missing_ok=True)
+    else:
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(str(d), encoding="utf-8")
+    return {"ok": True, "path": str(d), "experiments": _count_experiments(d)}
+
+
+def _attach(d: Path) -> None:
+    global _EXP_SIG
+    paths.attach(experiments=d)
+    for k in [k for k, j in JOBS.items() if not j.alive()]:  # their paths belong to the old folder
+        JOBS.pop(k)
+    with _EXP_FILE_LOCK:
+        _EXP_SIG = None
+    _EXP.update(t=0.0, rows=None)
+
+
 def delete_runs(body: dict) -> dict:
     return _move_runs(_own(_inside_root(body["dir"])), body.get("runs") or [])
 
@@ -1627,8 +1705,6 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json([j.status() for j in JOBS.values()])
             if u.path == "/api/experiments":
                 return self._json(experiments(cached=q.get("cached") == "1"))
-            if u.path == "/api/configs":
-                return self._json(config_files())
             if u.path == "/api/experiment":
                 return self._json(experiment_page(q["name"]))
             if u.path == "/api/folders":  # the experiments folder and what is in it
@@ -1665,10 +1741,13 @@ class Handler(BaseHTTPRequestHandler):
                 if j:
                     j.stop()
                 return self._json({"ok": bool(j)})
-            if u.path == "/api/import_method":
+            if u.path in ("/api/import_method", "/api/browse", "/api/choose_folder"):
                 if not self._own_page():
-                    return self._json({"error": "only the page on this computer can import a method"}, 403)
-                return self._json(import_method(body))
+                    return self._json({"error": "only the page on this computer can do this"}, 403)
+                f = {"import_method": import_method, "browse": browse, "choose_folder": choose_folder}
+                return self._json(f[u.path.rsplit("/", 1)[1]](body))
+            if u.path == "/api/read_yaml":
+                return self._json(read_imported(body))
             if u.path == "/api/compare_config":
                 return self._json(compare_config(body))
             if u.path == "/api/compat":
@@ -1707,6 +1786,11 @@ class Handler(BaseHTTPRequestHandler):
 def serve(host="127.0.0.1", port=8765, open_browser=False):
     from hpcqc.gui.system import SystemSampler
 
+    if not os.environ.get("HPCQC_EXPERIMENTS"):  # no folder given: the one that was chosen on the page last time
+        try:
+            _attach(_folder_of(_chosen_file().read_text(encoding="utf-8")))
+        except (OSError, ValueError):
+            pass
     Handler.sampler = SystemSampler().start()
     attach_running()
     DLA.dir = str(paths.CACHE / "gui_dla" / str(port))
@@ -1726,6 +1810,7 @@ def serve(host="127.0.0.1", port=8765, open_browser=False):
     httpd.daemon_threads = True
     url = f"http://{host}:{port}/"
     print(f"hpcqc gui: {url}   (Ctrl+C to stop; runs started here keep running)", flush=True)
+    print(f"experiments: {paths.EXPERIMENTS}", flush=True)
     if open_browser:
         import webbrowser
 

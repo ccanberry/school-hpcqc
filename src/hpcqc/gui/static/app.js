@@ -170,19 +170,13 @@ async function initConfigure() {
   $("#w-reset").onclick = () => { if ((S.methods.length || S.problems.length || S.yamlMode) && !confirm("Start a new experiment? All current choices are cleared.")) return; resetChoices(); };
   $("#btn-run").onclick = run;
   $("#y-edit").onclick = toggleYaml;
-  $("#y-load").onchange = loadConfigFile;
-  await renderConfigList();
+  $("#y-import").onclick = () => $("#y-file").click();
+  $("#y-file").onchange = async (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) importYaml(f.name, await f.text()); };
   renderMethodList(); renderMethods(); renderProblems(); goStep(0);
   S.defaults = snapshotSettings();
   api.get("/api/presets").then((r) => { S.presetCompat = r; renderPresets(); renderSummary(); }).catch((e) => toast("could not check the presets: " + e.message, true));
 }
 
-/* the saved configs, grouped: the numbered experiments first, then the examples and your own */
-async function renderConfigList() {
-  const groups = new Map();
-  for (const c of await api.get("/api/configs")) { if (!groups.has(c.group)) groups.set(c.group, []); groups.get(c.group).push(c); }
-  $("#y-load").innerHTML = `<option value="">load a saved config…</option>` + [...groups].map(([g, cs]) => `<optgroup label="${esc(g)}">${cs.map((c) => `<option value="${esc(c.path)}">${esc(c.name)}</option>`).join("")}</optgroup>`).join("");
-}
 /* A prepared config (from the experiments folder) runs as its own file, with its results next to it, as long as the
    steps still say the same. Changed, it is an experiment of your own: configs/gui/ and results/. */
 const home = () => (S.home && S.home.steps === JSON.stringify(stepsCfg()) ? S.home : null);
@@ -325,13 +319,13 @@ function resetChoices() {
   S.methods = []; S.problems = []; S.compat = {}; S.opt = { name: "bfgs", edits: {} }; S.device = "auto"; S.started = null; S.home = null; S.description = "";
   leaveYamlMode();
   for (const [id, v] of Object.entries(S.defaults || {})) setSetting(id, v);
-  S.nameTouched = false; $("#y-load").value = "";
+  S.nameTouched = false;
   syncSettingViews();
   renderMethodList(); renderMethods(); renderPresets(); renderProblems(); changed(); goStep(0);
 }
 /* a saved config fills steps 1-4 (replacing the current choices). What the steps cannot show stays in the file: the
    server compares both, and if they differ, Run uses the file as it is */
-async function applyCfg(cfg, path) {
+async function applyCfg(cfg, path, text) {  // text: an imported file (it has no path that the server knows)
   const left = [];
   const methods = [];
   for (const e of cfg.methods || []) {
@@ -377,9 +371,8 @@ async function applyCfg(cfg, path) {
   S.problems.filter((p) => !p.spec.preset).forEach(fetchCompat);
   S.started = path;
   if (prepared) S.home = { path, dir: out.dir, steps: JSON.stringify(stepsCfg()) };
-  $("#y-load").value = "";
   renderMethodList(); renderMethods(); renderPresets(); renderProblems(); changed(); goStep(0);
-  if (!left.length) try { left.push(...(await api.post("/api/compare_config", { path, cfg: buildCfg() })).differ); } catch (e) { left.push("(not compared: " + e.message + ")"); }
+  if (!left.length) try { left.push(...(await api.post("/api/compare_config", { ...(text ? { text } : { path }), cfg: buildCfg() })).differ); } catch (e) { left.push("(not compared: " + e.message + ")"); }
   if (left.length) {  // keep the file as it is: Run uses its text
     toggleYaml(); $("#y-text").value = S.loadedYaml; $("#y-mode").textContent = `loaded ${path}: Run uses this text`;
     toast(`Loaded ${path}. The steps cannot show: ${left.join(", ")}. Run uses the file as it is (step 5, edited by hand).`, true);
@@ -1143,14 +1136,21 @@ function toggleYaml() {
   $("#y-mode").textContent = S.yamlMode ? "edited by hand: Run uses this text" : "generated from your choices";
   if (!S.yamlMode) changed();
 }
-async function loadConfigFile() {
-  const p = $("#y-load").value;
-  if (!p) return;
+/* one YAML file from anywhere. Its results go to results/<name>: an imported file never writes into an experiment */
+async function importYaml(name, text) {
+  let r;
+  try { r = await api.post("/api/read_yaml", { yaml: text }); } catch (e) { return toast(`could not read ${name}: ${e.message}`, true); }
+  fillFrom(r, name, r.yaml);
+}
+async function loadConfigFile(p) {
   let r;
   try { r = await api.get(`/api/config?path=${encodeURIComponent(p)}`); } catch (e) { return toast("could not load the config: " + e.message, true); }
-  if ((S.methods.length || S.problems.length) && !confirm(`Replace your current choices with ${p}?`)) { $("#y-load").value = ""; return; }
+  fillFrom(r, p);
+}
+function fillFrom(r, p, text) {
+  if ((S.methods.length || S.problems.length) && !confirm(`Replace your current choices with ${p}?`)) return;
   S.loadedYaml = r.yaml;
-  if (r.cfg) return applyCfg(r.cfg, p);
+  if (r.cfg) return applyCfg(r.cfg, p, text);
   // not readable as a config: show the text in step 5
   if (!S.yamlMode) toggleYaml();
   $("#y-text").value = r.yaml;
@@ -1192,7 +1192,6 @@ async function run() {
     const r = await api.post("/api/run", payload());
     if (!r.ok) { renderValidation({ ok: false, errors: r.errors }); return; }
     S.started = (r.job && r.job.config) || r.name || "the last experiment";  // the next method click asks: new or edit
-    renderConfigList();  // its file is in the list from now on
     if (r.queued) { queued(r); return; }
     toast(`started: ${r.job.config}`);
     await refreshDirs();

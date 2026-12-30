@@ -127,7 +127,7 @@ Each group (default `method,pool`) is drawn as the median over its runs with the
 ```bash
 hpcqc estimate adapt_qaoa --problem maxcut8
 hpcqc estimate adapt_vqe,qubit_adapt --type molecule --size 16 --dla
-hpcqc estimate --config configs/learn/group_B.yaml --jobs 6
+hpcqc estimate --config configs/pools_maxcut.yaml --jobs 6
 hpcqc estimate --table [--dla]         # family x problem x size grid -> reports/generated/estimates*.md
 ```
 

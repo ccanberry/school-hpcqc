@@ -1,13 +1,15 @@
-"""Browser tests (2026-12-21): "load a saved config…" in the top bar fills steps 1-4 from the file without picking
+"""Browser tests (2026-12-21): "import YAML…" in the top bar fills steps 1-4 from the file without picking
 anything first; "↺ New experiment" restores the defaults; after a load or a run, the first method click asks
 "New experiment" or "Edit it"."""
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from playwright.sync_api import expect
 from test_user_flows import _next
 
-CFG = "configs/learn/families_maxcut10.yaml"
+CFG = Path(__file__).parents[1] / "data" / "families_maxcut10.yaml"
 FIVE = ["qaoa_layerwise", "adapt_qaoa", "pruned_adapt", "falqon", "conditional_gqe"]
 
 
@@ -16,8 +18,7 @@ def _load(page):
     page.fill("#m-search", "")  # a second load in the same page: clear the filter of the last click
     page.wait_for_selector('[data-m="adapt_qaoa"]')
     page.once("dialog", lambda d: d.accept())  # "Replace your current choices?" when something is picked
-    page.wait_for_function(f"[...document.querySelectorAll('#y-load option')].some(o => o.value === '{CFG}')")
-    page.select_option("#y-load", CFG)
+    page.set_input_files("#y-file", CFG)
     expect(page.locator("#ws-0")).to_have_text(", ".join(FIVE))
 
 

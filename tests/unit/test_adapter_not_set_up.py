@@ -38,9 +38,9 @@ def test_gui_review_warns_before_the_run(monkeypatch):
     assert validate_cfg(dict(CFG))["warnings"] == []
 
 
-@pytest.mark.parametrize("f", ["learn/families_maxcut10.yaml"])
+@pytest.mark.parametrize("f", ["families_maxcut10.yaml"])
 def test_demo_config_loads_in_the_wizard(f):
     """the GUI fills steps 1-4 from the parsed file: it must be a plain mapping with the keys the wizard knows"""
-    cfg = yaml.safe_load(open(paths.CONFIGS / f))
+    cfg = yaml.safe_load(open(paths.ROOT / "tests" / "data" / f))
     assert set(cfg) <= {"name", "seeds_policy", "problems", "methods", "optimizers", "backend", "budget",
                         "diagnostics", "output"}

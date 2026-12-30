@@ -426,7 +426,7 @@ def build_parser():
     p.add_argument("--out", default=paths.results("dla_scaling"))
     p.set_defaults(f=cmd_dla_scaling)
 
-    p = sub.add_parser("probe", help="feasibility probes P1-P4 (configs/probe/)")
+    p = sub.add_parser("probe", help="feasibility probes P1-P4 (experiments/probe_configs/)")
     p.add_argument("which", choices=["p1", "p2", "p3", "p4"])
     p.add_argument("--jobs", type=int, default=1)
     p.add_argument("--quick", action="store_true")

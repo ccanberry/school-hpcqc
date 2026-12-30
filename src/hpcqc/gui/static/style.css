@@ -606,6 +606,11 @@ details.hp-card:not([open]) > summary { border-bottom: 0; }
 .ask-bg { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; background: rgba(0, 0, 0, .45); }
 .ask { max-width: 460px; width: calc(100% - 40px); box-shadow: 0 12px 40px rgba(0, 0, 0, .35); }
 .ask p { margin: 0 0 12px; }
+.f-pick { max-width: 640px; }
+.f-list { height: 280px; overflow: auto; margin: 10px 0; border: 1px solid var(--line, #d8dde3); border-radius: 8px; }
+.f-list button { display: block; width: 100%; text-align: left; padding: 7px 12px; background: none; border: 0; color: inherit; font: inherit; cursor: pointer; }
+.f-list button:hover { background: rgba(120, 130, 150, .15); }
+.f-pick .hint { min-height: 20px; margin-bottom: 10px; }
 .ask-opts { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
 .ask .hint { margin-top: 4px; }
 

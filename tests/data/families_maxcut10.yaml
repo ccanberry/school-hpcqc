@@ -1,6 +1,5 @@
 # A static baseline and one method per dynamic family (1-4) on the same 10-node weighted MaxCut graph;
 # about 5 minutes on a laptop.
-# GUI: New experiment -> step 5 "load a saved config". Terminal: hpcqc run configs/learn/families_maxcut10.yaml
 name: families_maxcut10
 seeds_policy: learn
 problems:

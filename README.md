@@ -145,25 +145,10 @@ hpcqc figures results/pools                 # 6. the standard metric dashboards;
 
 [docs/workflow.md](docs/workflow.md) walks through every step.
 
-## All reviewed methods on the same problem
+## Your experiments
 
-No single problem fits all 25 reviewed methods: chemistry-only pools, constraint methods and QAOA-type methods need
-different problems. The configs in `configs/learn/` group them so every method runs where it is defined:
-
-| config | problem | methods that run |
-|---|---|---|
-| `all_maxcut.yaml` | weighted 3-regular MaxCut, 6 qubits (`maxcut6`) | 19 of 25 |
-| `all_vqe_h4.yaml` + `all25_fqa.yaml` | H4 chain at 1.5 Å, 8 qubits (`h4`; FQA from its driver start, `h4d`) | all 18 VQE-type |
-| `all25_same_problem.yaml` | one-hot TSP, 4 cities, 9 qubits (`tsp4xy`) and H4 | 21 of 25 on the TSP |
-| `families_maxcut10.yaml` | weighted MaxCut, 10 qubits (`maxcut10`), about 5 min | static QAOA + one per dynamic family |
-
-```bash
-hpcqc run configs/learn/all_maxcut.yaml --dry-run     # lists the runs and the skipped (method, problem) pairs
-hpcqc run configs/learn/all_maxcut.yaml --jobs 2
-hpcqc compare results/all_maxcut && hpcqc figures results/all_maxcut
-```
-
-Families 1–3 take seconds per run at this size; the Family 4 searches take minutes to about two hours each.
+Two small examples are included (`examples/experiments/`; page **Experiments**). Your own go into a folder `experiments/`, or any folder that you open on that page.
+A single file from somewhere else: *New experiment*, **import YAML…**, or `hpcqc run my.yaml`.
 
 ## Commands
 
@@ -211,7 +196,7 @@ src/hpcqc/
   analysis/      results / compare tables, figures, plots, CSV export
   gui/           `hpcqc gui`: web server, machine sampler, the page (static/)
   cli.py, paths.py
-configs/         learn/ (groups A–F), probe/ (P1–P4), static/
+examples/        two small experiments to start from
 adapters/        Family 4: the official codes, each in its own venv
 scripts/         slurm/ (job arrays for the A100 nodes), e2e.sh (browser tests)
 reports/         written by the report commands (not in the repository)

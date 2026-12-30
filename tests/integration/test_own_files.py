@@ -127,6 +127,39 @@ def test_only_the_own_page_can_import(folder):
         server._CATALOG = server._PRESET_COMPAT = None
 
 
+def test_choose_another_experiments_folder(tmp_path, monkeypatch):
+    from hpcqc.gui import server
+
+    monkeypatch.setattr(paths, "CACHE", tmp_path / "cache")
+    monkeypatch.setattr(server, "JOBS", {})
+    old, given = paths.EXPERIMENTS, os.environ.get("HPCQC_EXPERIMENTS")
+    for n in ("a", "b"):
+        (tmp_path / "mine" / n / "configs").mkdir(parents=True)
+        (tmp_path / "mine" / n / "README.md").write_text(f"# Title {n}\n")
+    (tmp_path / "program" / "configs").mkdir(parents=True)
+    (tmp_path / "program" / "pyproject.toml").touch()
+    try:
+        r = server.browse({"path": str(tmp_path)})
+        assert r["folders"] == ["mine", "program"] and r["experiments"] == 0 and r["parent"] == str(tmp_path.resolve().parent)
+        assert server.browse({"path": f' "{tmp_path}/mine" '})["experiments"] == 2
+        assert server.browse({"path": f"{tmp_path}/mine/a"})["one"]
+        for bad in (str(tmp_path), str(tmp_path / "nothing"), "relative"):
+            with pytest.raises((ValueError, OSError)):
+                server.choose_folder({"path": bad})
+        assert paths.EXPERIMENTS == old
+        assert server.choose_folder({"path": str(tmp_path / "mine")})["experiments"] == 2
+        assert [f["title"] for f in server.experiment_folders()["folders"]] == ["Title a", "Title b"]
+        assert server._chosen_file().read_text() == str((tmp_path / "mine").resolve())
+        monkeypatch.setattr(server.EXP, "waiting", [{"id": "x"}])
+        with pytest.raises(RuntimeError, match="running or waiting"):
+            server.choose_folder({"path": str(tmp_path / "mine")})
+    finally:
+        paths.attach(experiments=old)
+        if given is None:
+            os.environ.pop("HPCQC_EXPERIMENTS", None)
+        server._EXP_SIG = None
+
+
 def test_the_examples_are_shown_as_long_as_there_is_no_folder(tmp_path, monkeypatch):
     monkeypatch.setattr(paths, "ROOT", tmp_path)
     (tmp_path / "examples" / "experiments").mkdir(parents=True)

@@ -49,7 +49,7 @@
   async function act(a, c) {
     try {
       if (a === "show") return openLive(c.dir);
-      if (a === "load") { switchView("configure"); await renderConfigList(); $("#y-load").value = c.path; return loadConfigFile(); }
+      if (a === "load") { switchView("configure"); return loadConfigFile(c.path); }
       const all = c.done >= c.total;
       if (all && !confirm(`Run all ${c.total} runs of ${c.file} again?\n\nThe results of now move to the folder _deleted next to them, so you can still get them back.`)) return;
       const r = c.done ? await api.post("/api/run_again", { dir: c.dir, fresh: all })
@@ -64,7 +64,6 @@
     const f = E.root.folders.find((x) => x.name === name), n = p.configs.length, done = p.configs.filter((c) => !c.error && c.done >= c.total).length;
     $("#e-title").textContent = (f && f.title) || name;
     $("#e-count").textContent = n ? `${done} of ${n} config${n === 1 ? "" : "s"} done` : "";
-    $("#e-open").classList.remove("hidden"); $("#e-open").onclick = () => openFolder(p.folder);
     $("#e-configs").innerHTML = p.configs.map(row).join("") || (/<!--\s*runs with scripts\s*-->/.test(p.readme)  // a line in the README says so (experiments with programs of others)
       ? `<div class="empty">This experiment runs with scripts, see the README below.</div>`
       : `<div class="empty">No configs yet. Put YAML files into the folder configs/ of this experiment, and they appear here.</div>`);
@@ -98,24 +97,61 @@
     E.seen = seen; E.shown = p ? p.name : "";
     list(r);
     if (p) return show(p.name, p);
-    $("#e-title").textContent = "No experiment"; $("#e-count").textContent = ""; $("#e-open").classList.add("hidden");
+    $("#e-title").textContent = "No experiment"; $("#e-count").textContent = "";
     $("#e-configs").innerHTML = $("#e-readme").innerHTML = "";
   };
   function wait(r, n) {
     list(r); E.seen = E.shown = "";
     $$("#e-list button").forEach((b) => b.classList.toggle("on", b.dataset.e === n));
     $("#e-title").textContent = (r.folders.find((f) => f.name === n) || {}).title || n;
-    $("#e-count").textContent = ""; $("#e-open").classList.add("hidden"); $("#e-readme").innerHTML = "";
+    $("#e-count").textContent = ""; $("#e-readme").innerHTML = "";
     $("#e-configs").innerHTML = `<div class="empty">Reading the configs of this experiment… The first time this can take a minute.</div>`;
   }
   function list(r) {
     E.root = r;
-    $("#e-root").classList.toggle("hidden", !r.exists); $("#e-root").onclick = () => openFolder("experiments");
-    $("#e-where").innerHTML = `This page shows and runs what is in <code>${esc(r.root)}</code>. Add, rename and delete experiments in your file browser.`;
+    $("#e-where").innerHTML = `This page shows and runs what is in <a href="#" id="e-root" title="show it in the file browser"><code>${esc(r.root)}</code></a>. Add, rename and delete experiments in your file browser.`;
+    $("#e-root").onclick = (e) => { e.preventDefault(); if (r.exists) openFolder("experiments"); };
     $("#e-list").innerHTML = r.folders.map((f) => `<button data-e="${esc(f.name)}">${esc(f.title || f.name)}<span class="faint mono">${esc(f.name)}</span></button>`).join("")
       || `<div class="empty">No experiments yet. An experiment is a folder with a README.md and a folder configs/ with YAML files.</div>`;
     $$("#e-list button").forEach((b) => b.onclick = () => window.renderExperiments(b.dataset.e));
   }
+  /* another experiments folder: walk to it or paste its path. The server looks into the folders (a page cannot) */
+  async function choose() {
+    const bg = document.createElement("div"); bg.className = "ask-bg";
+    bg.innerHTML = `<div class="ask card f-pick"><div class="bd"><p><b>Which folder holds your experiments?</b></p>
+      <div class="row" style="gap:8px"><input class="input" id="f-path" spellcheck="false" placeholder="a path, for example C:\\Users\\me\\experiments"><button class="btn sm" id="f-go">go</button></div>
+      <div class="f-list" id="f-list"></div><div class="hint" id="f-info"></div>
+      <div class="ask-opts"><button class="btn primary" id="f-use" disabled>Use this folder</button><button class="btn" id="f-default">Back to the standard folder</button><button class="btn ghost" id="f-no">Cancel</button></div></div></div>`;
+    const el = (s) => bg.querySelector(s), key = (e) => { if (e.key === "Escape") close(); };
+    const close = () => { bg.remove(); document.removeEventListener("keydown", key); };
+    let at = null, std = null, call = 0;
+    async function go(path) {
+      const c = ++call;
+      el("#f-info").textContent = "reading…"; el("#f-use").disabled = true;
+      let r;
+      try { r = await api.post("/api/browse", { path }); } catch (e) { if (c === call) el("#f-info").textContent = e.message.replace(/^\w+: /, ""); return; }
+      if (c !== call) return;
+      at = r.path; std = r.default; el("#f-path").value = at;
+      const sep = at.endsWith("/") || at.endsWith("\\") ? "" : at.includes("\\") ? "\\" : "/";
+      el("#f-list").innerHTML = (r.parent ? `<button data-p="${esc(r.parent)}">↑ one folder up</button>` : "") + r.folders.map((f) => `<button data-p="${esc(at + sep + f)}">▸ ${esc(f)}</button>`).join("");
+      el("#f-list").scrollTop = 0;
+      bg.querySelectorAll("#f-list button").forEach((b) => b.onclick = () => go(b.dataset.p));
+      el("#f-use").disabled = !r.experiments;
+      el("#f-default").classList.toggle("hidden", r.now === r.default);
+      el("#f-info").innerHTML = r.experiments ? `<b>${r.experiments} experiment${r.experiments === 1 ? "" : "s"}</b> in this folder.` : r.one ? "This is a single experiment. Go one folder up to use the folder that holds it." : "No experiments in this folder. Click a folder to open it.";
+    }
+    async function use(path) {
+      try { const r = await api.post("/api/choose_folder", { path }); localStorage.removeItem("hpcqc-experiment"); location.hash = "experiments"; location.reload(); return r; }
+      catch (e) { el("#f-info").textContent = e.message.replace(/^\w+: /, ""); }
+    }
+    bg.onclick = (e) => { if (e.target === bg) close(); };
+    document.addEventListener("keydown", key); document.body.appendChild(bg);
+    el("#f-go").onclick = () => go(el("#f-path").value);
+    el("#f-path").onkeydown = (e) => { if (e.key === "Enter") go(el("#f-path").value); };
+    el("#f-use").onclick = () => use(at); el("#f-default").onclick = () => use(std); el("#f-no").onclick = close;
+    go("");
+  }
+  $("#e-choose").onclick = choose;
   const active = () => $("#view-experiments").classList.contains("active");
   window.addEventListener("focus", () => { if (active()) window.renderExperiments(); });  // back from the file browser
   if (active()) window.renderExperiments();  // opened here: app.js switched before this script was there

@@ -87,8 +87,9 @@ def test_shards_are_disjoint_and_complete():
 def test_every_shipped_config_is_valid():
     from hpcqc import paths
 
-    files = sorted(paths.CONFIGS.rglob("*.yaml"))
-    assert files
+    probes = paths.ROOT / "src" / "hpcqc" / "experiments" / "probe_configs"
+    files = [*(paths.ROOT / "examples").rglob("*.yaml"), *probes.glob("*.yaml")]
+    assert len(files) == 6
     for f in files:
         assert validate(__import__("yaml").safe_load(open(f))) == [], f
 

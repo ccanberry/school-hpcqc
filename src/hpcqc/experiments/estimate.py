@@ -3,7 +3,7 @@
   hpcqc estimate adapt_qaoa --problem maxcut8                 one method on a preset
   hpcqc estimate adapt_vqe --type molecule --size 16 --dla    by problem type and size (qubits; cities for TSP)
   hpcqc estimate --table                                      family x problem type x size grid (RTX and A100)
-  hpcqc estimate --config configs/learn/group_B.yaml --jobs 6 every run of a config, summed
+  hpcqc estimate --config configs/myexp.yaml --jobs 6 every run of a config, summed
 
 Where the numbers come from (measured on one laptop, not taken from papers; files in timings/ next to this module, a
 newer local copy in reports/generated/ wins):
